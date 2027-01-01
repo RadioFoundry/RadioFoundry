@@ -579,9 +579,7 @@ after its hold time. With transmit inhibited the radio never wakes the site, and
 A site that is already asleep when you turn the radio on, or pick one of its channels, sends nothing the radio could
 find. Mark its control channels **Hibernates** in the editor's system page: the radio then listens first, and when it
 hears nothing it wakes the marked control channels one after another and registers. If none answers, it goes to the
-fallback channel at once. The radio also marks a control channel by itself the first time it hears that site say it is
-going to sleep (the editor shows it as **Learned**; clear it there if the site changes). In the system's
-**Hibernation** section you can choose:
+fallback channel at once. In the system's **Hibernation** section you can choose:
 
 - **Wake on PTT only**: the radio never wakes the site by itself. It shows **Site asleep** until you press **PTT**,
   and doesn't go to the fallback channel meanwhile.

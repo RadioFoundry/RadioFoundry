@@ -367,10 +367,10 @@ static void t3_roam(const radio_t3_view_t *x, void *ctx)
 	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking.
 	// A hibernating TSCC (dmr-trunking.md 7.19): it said so, or a marked one the entry's wakes hunt from; waking it; wakes set
 	// out on, and failed; entering the system, the marked control channels' wakes (0 none, 1 listening first, 2 waking,
-	// 3 none answered, 4 parked on one until PTT); control channels the radio marked in the codeplug
+	// 3 none answered, 4 parked on one until PTT)
 	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\nhib=%u\nwake=%u\nwakes=%u\n"
-		"wake_fails=%u\ncold=%u\nhib_marks=%u\n", x->sys, x->unavail, x->fallback, (unsigned)x->fallbacks,
-		(unsigned)x->backs, x->hib, x->wake, x->wakes, x->wake_fails, x->cold, (unsigned)x->hib_marks);
+		"wake_fails=%u\ncold=%u\n", x->sys, x->unavail, x->fallback, (unsigned)x->fallbacks, (unsigned)x->backs,
+		x->hib, x->wake, x->wakes, x->wake_fails, x->cold);
 	// Searching and hearing only another system: its C_SYScode (0: none), the FID of one of another kind (0: none); the
 	// last refused PTT's RADIO_TRUNK_WHY_*.
 	// Accept invalid CRC: PDUs taken with a failed CRC, and 1 while the last one taken failed (listen-only)

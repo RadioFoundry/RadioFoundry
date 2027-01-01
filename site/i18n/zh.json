@@ -2101,7 +2101,6 @@
  "editor.t3.hib_retry": "重试（分钟）",
  "editor.t3.hib_retry_help": "若没有已标记的控制信道应答，则按此间隔再次唤醒全部信道，在备用信道上也是如此。0：仅在再次选择系统或按下 PTT 时。",
  "editor.t3.hibernates": "休眠",
- "editor.t3.hib_learned": "已学习",
  "editor.t3.opt.noRoaming": "停留在一个站点",
  "editor.t3.opt.acceptStun": "允许远程遥晕",
  "editor.t3.opt.ipGateway": "通过系统网关传输 IP 数据",

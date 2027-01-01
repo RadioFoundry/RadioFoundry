@@ -2101,7 +2101,6 @@
  "editor.t3.hib_retry": "Riprova (minuti)",
  "editor.t3.hib_retry_help": "Se nessun canale di controllo segnato ha risposto, risvegliali tutti di nuovo con questa cadenza, anche dal canale di riserva. 0: solo quando scegli di nuovo il sistema o premi PTT.",
  "editor.t3.hibernates": "Iberna",
- "editor.t3.hib_learned": "Appreso",
  "editor.t3.opt.noRoaming": "Resta su un sito",
  "editor.t3.opt.acceptStun": "Consenti lo stordimento remoto (stun)",
  "editor.t3.opt.ipGateway": "Dati IP tramite il gateway del sistema",

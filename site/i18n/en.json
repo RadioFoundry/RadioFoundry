@@ -2101,7 +2101,6 @@
  "editor.t3.hib_retry": "Retry (minutes)",
  "editor.t3.hib_retry_help": "When no marked control channel answered, wake them all again this often, also from the fallback channel. 0: only when you pick the system again or press PTT.",
  "editor.t3.hibernates": "Hibernates",
- "editor.t3.hib_learned": "Learned",
  "editor.t3.opt.noRoaming": "Stay on one site",
  "editor.t3.opt.acceptStun": "Allow remote stun",
  "editor.t3.opt.ipGateway": "IP data through the system's gateway",

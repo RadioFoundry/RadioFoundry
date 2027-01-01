@@ -96,7 +96,6 @@ void settings_power_levels_keep_loaded(void) { }
 void storage_lock(void) { locked = true; }
 void storage_unlock(void) { locked = false; }
 void storage_job_poll(void) { }
-void radio_t3_mark_poll(void) { }
 void codeplug_accept(bool on) { (void)on; }
 bool codeplug_accept_take(codeplug_accept_t *a) { (void)a; return false; }
 void radio_core_locks(void) { }

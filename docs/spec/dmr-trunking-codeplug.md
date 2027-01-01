@@ -57,10 +57,9 @@ the identity its codeplug names, never on whichever system it heard first. With 
 ## 2. System channels
 
 Generic entries ([channel-modes.md](channel-modes.md) 7.2) of class 0, group 0xFF. Flag bit 0 marks a control
-channel, hunted in entry order. On a control channel, flag 0x10 says its site may hibernate (the user's) and 0x20 that
-the radio heard it say so and marked it (written by the radio, cleared only by an editor); either makes the radio wake it
-when it finds no control channel on entering the system ([dmr-trunking.md](dmr-trunking.md) 7.19). Body: LCN (2), MS receive Hz (4), MS transmit Hz (4), then one octet: the color code,
-0xFF = the system's. An entry shorter than this body is skipped. Every control channel is hunted. The
+channel, hunted in entry order. On a control channel, flag 0x10 says its site may hibernate: the radio wakes it when it
+finds no control channel on entering the system ([dmr-trunking.md](dmr-trunking.md) 7.19). Body: LCN (2), MS receive
+Hz (4), MS transmit Hz (4), then one octet: the color code, 0xFF = the system's. An entry shorter than this body is skipped. Every control channel is hunted. The
 channel plan's table takes the first `RADIO_T3_CHANS` (8) channels in entry order; the numbers of later ones are not
 known to it. A system without a control channel is not usable.
 

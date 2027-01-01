@@ -2101,7 +2101,6 @@
  "editor.t3.hib_retry": "Reintentar (minutos)",
  "editor.t3.hib_retry_help": "Si ningún canal de control marcado respondió, despertarlos todos de nuevo con esta frecuencia, también desde el canal de respaldo. 0: solo al volver a elegir el sistema o pulsar PTT.",
  "editor.t3.hibernates": "Hiberna",
- "editor.t3.hib_learned": "Aprendido",
  "editor.t3.opt.noRoaming": "Quedarse en un sitio",
  "editor.t3.opt.acceptStun": "Permitir aturdimiento remoto (stun)",
  "editor.t3.opt.ipGateway": "Datos IP por la pasarela del sistema",

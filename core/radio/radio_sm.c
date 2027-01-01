@@ -5053,31 +5053,6 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	return false;
 }
 
-// The TSCC said it would hibernate on a control channel the codeplug didn't mark: marked now (dmr-trunking.md 7.19),
-// once, by the housekeeping task. Done, the system goes on (the write is the radio's own) and counts it as marked
-static void t3_mark_hib(radio_sm_t *sm)
-{
-	if (t3m.hib_learn_hz != 0 && (!sm->t3_tagged || radio_t3_mark_post(t3s.sys, t3m.hib_learn_hz))) {
-		t3m.hib_learn_hz = 0;	// (the debug link's system: nothing of the codeplug's)
-	}
-	uint8_t n, was, now;
-	uint32_t rx_hz;
-	bool wrote;
-	if (!radio_t3_mark_take(&n, &rx_hz, &wrote, &was, &now) || !wrote) {
-		return;		// failed: the next time it says so; marked already: nothing changed
-	}
-	for (uint8_t i = 0; sm->t3_tagged && n == t3s.sys && i < t3s.cfg.nctrl; i++) {
-		if (t3s.cfg.ctrl[i].rx_hz == rx_hz && t3s.cfg.ctrl[i].flags == 0) {
-			t3s.cfg.ctrl[i].flags = T3_CHAN_HIB_LEARNED;
-			t3s.cfg.nctrl_hib++;
-		}
-	}
-	if (sm->t3_kv == was) {
-		sm->t3_kv = now;	// nothing else written meanwhile: the system stays
-	}
-	radio_t3v.hib_marks++;
-}
-
 // To the fallback channel (12.5): the engine stops, the radio works the channel as any conventional one
 static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -5857,7 +5832,6 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			t3_wake(sm, &a, now_ms);	// never asked without TX: the wake code drops out
 		}
 	}
-	t3_mark_hib(sm);
 	t3_rx_sleep(sm, t3_ms_asleep(&t3m) && board.radio->rx_sleep_dmr && board.radio->rx_sleep != NULL &&
 		    sm->board_mode == RADIO_MODE_DMR && sm->view.state == RS_IDLE && !sm->ptt, now_ms);
 #if CONFIG_DMR_DATA_CORE && CONFIG_DMR_TRUNK_TX

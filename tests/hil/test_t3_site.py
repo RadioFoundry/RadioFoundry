@@ -183,6 +183,7 @@ HIB_S = 20          # the bench site's T_BS_Inactive for test_t3_hibernate (serv
                     # the radio to learn the payload carriers from Chan_Freq (every 10 s) before the site sleeps
 HIB_HUNT_S = 45.0   # what is left of HIB_S idle, the site's Gen_Site_Params with the flag, T_Nosig (10 s)
 HIB_IDLE_S = 5.0    # hunting from the sleeping control channel: nothing sent, no fallback
+HIB_WAKE_S = 10.0   # entering with the site asleep: a listen pass, the wake's tries and its Aloha
 MODELS = ("tiny", "small", "large", "huge")
 CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
@@ -881,16 +882,17 @@ def cp_system(trunk_tx, pytestconfig):
         time.sleep(0.5)
         L.zone_pos(pos)
 
-    def write(opts, needs_key=False):
+    def write(opts, needs_key=False, hib=False):
         L.cpkv_set(keys[0], DebugLink.t3_system_record("HIL site", s["model"], s["net"], par="a", cc=s["cc"],
                                                        opts=opts, own_id=s["own_id"], sites=(s["site"],),
                                                        needs_key=needs_key))
-        L.cpkv_set(keys[1], DebugLink.t3_chan_record(CP_SYS, s["lcn"], s["rx"], s["tx"], ctrl=True))
+        L.cpkv_set(keys[1], DebugLink.t3_chan_record(CP_SYS, s["lcn"], s["rx"], s["tx"], ctrl=True, hib=hib))
         # base_own: the tag goes on the user's channel as it is, so removing the tag leaves it as it was
         L.cpkv_set(keys[2], DebugLink.t3_tag_record(CP_SYS, ch.get("ch.name", ""), base_own=True))
         select()
         return s, other
 
+    write.select = select       # back on the trunked channel, from the other
     try:
         yield write
     finally:
@@ -918,6 +920,33 @@ def test_t3_cp_channel(trunk_tx, cp_system):
             f"left without a de-registration the site took: {v.get('t3.ax_svc')} {v.get('t3.ax_result')}"
     except AssertionError:
         print("t3 view:", t3(trunk_tx))
+        raise
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+def test_t3_cp_hibernate(trunk_tx, cp_system, hib_site):
+    """dmr-trunking.md 7.19: a control channel marked as hibernating in the codeplug; entering the system again with
+    the site asleep, the radio listens, wakes it and registers"""
+    s, other = cp_system(OPT_PRIVATE, hib=True)
+    L = trunk_tx.link
+    secs = (SECTION, "t3_roam")
+    try:
+        wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok", CAMP_S + REG_S, "camped and registered")
+        L.zone_pos(other)
+        wait_t3(trunk_tx, lambda x: x.get("t3.on") == "0", DEREG_S, "the system stopped on another channel")
+        time.sleep(HIB_S + 5)   # idle: the site asleep
+        cp_system.select()
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.on") == "1", 3.0, "the system started again")
+        wakes0 = num(v, "t3.wakes")
+        r = wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok" and x.get("t3.state") == "camped",
+                    CAMP_S + HIB_WAKE_S + REG_S, "woken and registered on entering")
+        assert num(r, "t3.wakes") > wakes0 and r.get("t3.fallback") == "0" and r.get("t3.cold") == "0", \
+            f"wakes {r.get('t3.wakes')} (from {wakes0}), fallback {r.get('t3.fallback')}, cold {r.get('t3.cold')}"
+        print(f"woken on entering: {num(r, 't3.wakes') - wakes0} wake(s)")
+    except AssertionError:
+        print("t3 view:", L.view(list(secs)))
         raise
 
 

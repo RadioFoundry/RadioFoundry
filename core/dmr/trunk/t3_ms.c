@@ -146,17 +146,6 @@ static bool cold_next(t3_ms_t *ms, uint32_t now);
 // on a marked one, not woken (T3_OPT_HIB_PTT, or the radio may not send) until PTT
 enum { T3_COLD_NONE, T3_COLD_LISTEN, T3_COLD_WAKE, T3_COLD_FAILED, T3_COLD_PARKED };
 
-// The codeplug's marks (T3_CHAN_HIB*) of the control channel on rx_hz, 0 for one ctrl[] doesn't hold now
-static uint8_t ctrl_marks(const t3_ms_t *ms, uint32_t rx_hz)
-{
-	for (uint8_t i = 0; i < ms->cfg->nctrl; i++) {
-		if (ms->cfg->ctrl[i].rx_hz == rx_hz) {
-			return ms->cfg->ctrl[i].flags & (T3_CHAN_HIB | T3_CHAN_HIB_LEARNED);
-		}
-	}
-	return 0;
-}
-
 static bool hib_on(const t3_ms_t *ms)
 {
 	return ms->hib || ms->hib_known;
@@ -2400,12 +2389,6 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		}
 		if (p->u.bcast.type == T3_ANN_GEN_SITE) {
 			ms->hib = (p->u.bcast.parms2 >> 22 & 1u) != 0;	// Hibernating_Flag (7.2.40, table 7.80)
-			// Sent only just before it sleeps, and only if it chooses (6.1.1.2): a control channel of the
-			// codeplug's not yet marked is marked for the next entry (its 0 says nothing, so nothing unmarks)
-			// (one ctrl[] doesn't hold now is looked up by the radio, which writes nothing when it's marked)
-			if (ms->hib && ms->state == T3_CAMPED && ctrl_marks(ms, ms->tscc.rx_hz) == 0) {
-				ms->hib_learn_hz = ms->tscc.rx_hz;
-			}
 		}
 		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
 			// CallTimer_Parms (7.2.19.2): T_EMERG_TIMER (9 bits) and T_PACKET_TIMER (5) in Parms 1, T_MS-MS_TIMER

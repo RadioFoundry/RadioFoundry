@@ -153,9 +153,9 @@ export const t3System = {
 	classes: [
 		{
 			cls: 0, name: "channels", group: false, control: true,
-			// a control channel's site may hibernate: the user's mark, and the radio's once it heard it say so
-			flags: { hibernates: 0x10, hibLearned: 0x20 },
-			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null, hibernates: false, hibLearned: false }),
+			// a control channel whose site may hibernate: woken when the radio hears no control channel
+			flags: { hibernates: 0x10 },
+			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null, hibernates: false }),
 			decode: (body) => ({ cc: u8(body, 10) === 0xFF || body.length < 11 ? null : u8(body, 10) & 0x0F }),
 			encode: (e, body) => {
 				const v = grow(body, 11);
@@ -169,7 +169,6 @@ export const t3System = {
 				{ key: "txHz", label: "editor.col.tx", type: "freq" },
 				{ key: "cc", label: "editor.col.cc", type: "select", options: () => [[null, "editor.t3.cc_system"], ...[...Array(16).keys()].map((n) => [n, String(n)])] },
 				{ key: "hibernates", label: "editor.t3.hibernates", type: "bool" },
-				{ key: "hibLearned", label: "editor.t3.hib_learned", type: "bool" },
 			],
 		},
 	],
@@ -182,11 +181,6 @@ export const t3System = {
 		],
 		valid: (k) => validKey(k.key) && Number.isInteger(k.psn) && k.psn >= 0 && k.psn <= 0xFFFFFF,
 		empty: () => ({ key: "", psn: 0 }),
-	},
-	// Another network (model or NET changed): what the radio learned of the old one's control channels goes
-	edited(was, work) {
-		if (was.fields.model === work.fields.model && was.fields.net === work.fields.net) return;
-		work.entries = (work.entries ?? was.entries).map((e) => (e.hibLearned ? { ...e, hibLearned: false } : e));
 	},
 	// the records of the type's own family (keys 0x0800 and 0x0900 + n: the poll setting and the supplementary data),
 	// kept as stored, written at the system's number wherever it goes, and removed with the system

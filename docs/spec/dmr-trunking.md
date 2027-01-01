@@ -974,11 +974,8 @@ channels (`t3.cold`):
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
   with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
-- **The radio marks a control channel** of the codeplug's when its TSCC says it is about to hibernate and the channel
-  isn't marked yet (`t3.hib_marks`): the entry's flag 0x20, written once by the housekeeping task
-  (`radio_t3_mark_post`), so the radio task never waits for the flash; a write that fails is asked again the next time
-  the site says so. The system runs on without a restart. Nothing unmarks it (the flag's 0 says nothing); the user clears it in the editor. A
-  control channel the codeplug doesn't list (learned from the plan or a move) keeps the flag only until power off.
+- **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
+  says it is about to hibernate as above.
 
 Home's state while hunting from a sleeping TSCC: **Waking site** (a wake under way), **Site asleep** (PTT wakes it),
 **Asleep, no TX** (the radio may not transmit: TX inhibit, listen only, stunned or killed, or a refusal such as a

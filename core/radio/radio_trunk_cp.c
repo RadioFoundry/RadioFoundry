@@ -23,9 +23,8 @@ _Static_assert(RADIO_T3_SYSTEMS == CODEPLUG_SYSTEMS_RUN, "an imported system lan
 #define BLOCK_MIN	23u
 #define BLOCK_SITES	(BLOCK_MIN + 2u * T3_SITES_MAX)
 #define BLOCK_LEN	(BLOCK_SITES + 1u)
-// A control channel entry's flags of the type's (2): its site may hibernate, as the codeplug says and as the radio heard
+// A control channel entry's flag of the type's (2): its site may hibernate
 #define ENTRY_HIB		0x10u
-#define ENTRY_HIB_LEARNED	0x20u
 #define PLAN_TX_LOW	0x01u
 #define PLAN_NO_LEARN	0x02u
 #define CHAN_BODY	11u		// a system channel's body (2): LCN, MS receive Hz, MS transmit Hz, color code
@@ -163,13 +162,12 @@ static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool cha
 			}
 			if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0 && all < 255u) {
 				all++;		// every list's, for the entry wakes (t3_cfg_t.nctrl_all)
-				hib = (uint8_t)(hib + ((e.flags & (ENTRY_HIB | ENTRY_HIB_LEARNED)) != 0));
+				hib = (uint8_t)(hib + ((e.flags & ENTRY_HIB) != 0));
 			}
 			i = (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 ?
 				codeplug_page_slot(&pc, num, s->cfg.ctrl, sizeof s->cfg.ctrl[0]) : -1;
 			if (i >= 0) {
-				ch.flags = (uint8_t)(((e.flags & ENTRY_HIB) != 0 ? T3_CHAN_HIB : 0u) |
-						     ((e.flags & ENTRY_HIB_LEARNED) != 0 ? T3_CHAN_HIB_LEARNED : 0u));
+				ch.flags = (e.flags & ENTRY_HIB) != 0 ? T3_CHAN_HIB : 0u;
 				s->cfg.ctrl[i] = ch;
 			}
 		}
@@ -193,77 +191,6 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 	channels_load(n, 0, s, true);
 	radio_t3_fix(s);
 	return s->cfg.nctrl > 0 && key_ok;
-}
-
-// 1 written, 0 marked already or no such channel, -1 the write failed
-static int mark_hib(uint8_t n, uint32_t rx_hz)
-{
-	uint8_t r[CHAN_BODY];
-	codeplug_sys_entry_t e;
-	codeplug_kv_cursor_t c;
-	int num;
-	codeplug_sys_entries_begin(&c);
-	while ((num = codeplug_sys_entries_next(&c, n, &e, r, sizeof r)) >= 0) {
-		if (e.cls == CODEPLUG_ENTRY_CHANNEL && e.len >= CHAN_BODY && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 &&
-		    rd32(&r[2]) == rx_hz) {
-			if ((e.flags & (ENTRY_HIB | ENTRY_HIB_LEARNED)) != 0) {
-				return 0;
-			}
-			// The header alone: the body stays as stored
-			uint8_t h[CODEPLUG_SYS_ENTRY_HDR] = { e.system, e.cls, e.group, (uint8_t)(e.flags | ENTRY_HIB_LEARNED) };
-			codeplug_kv_op_t op = { (uint16_t)(CODEPLUG_KEY_SYS_CHAN + num),
-						(uint16_t)(CODEPLUG_SYS_ENTRY_HDR | CODEPLUG_KV_HEAD), h };
-			return codeplug_kv_write(&op, 1) ? 1 : -1;
-		}
-	}
-	return 0;
-}
-
-// One mark at a time, from the radio task to the housekeeping task and back; volatile, so each side sees the fields
-// before the state that hands them over
-enum { MARK_IDLE, MARK_POSTED, MARK_DONE, MARK_FAILED };
-static volatile struct {
-	uint8_t state, sys, serial_was, serial_now;
-	bool wrote;
-	uint32_t rx_hz;
-} mark;
-
-bool radio_t3_mark_post(uint8_t n, uint32_t rx_hz)
-{
-	if (mark.state != MARK_IDLE) {
-		return false;
-	}
-	mark.sys = n;
-	mark.rx_hz = rx_hz;
-	mark.state = MARK_POSTED;
-	return true;
-}
-
-void radio_t3_mark_poll(void)
-{
-	if (mark.state != MARK_POSTED) {
-		return;
-	}
-	mark.serial_was = codeplug_kv_area_serial();
-	int r = mark_hib(mark.sys, mark.rx_hz);
-	mark.serial_now = codeplug_kv_area_serial();
-	mark.wrote = r > 0;
-	mark.state = r >= 0 ? MARK_DONE : MARK_FAILED;
-}
-
-bool radio_t3_mark_take(uint8_t *n, uint32_t *rx_hz, bool *wrote, uint8_t *serial_was, uint8_t *serial_now)
-{
-	uint8_t s = mark.state;
-	if (s != MARK_DONE && s != MARK_FAILED) {
-		return false;
-	}
-	*n = mark.sys;
-	*rx_hz = mark.rx_hz;
-	*wrote = mark.wrote;
-	*serial_was = mark.serial_was;
-	*serial_now = mark.serial_now;
-	mark.state = MARK_IDLE;
-	return s == MARK_DONE;
 }
 
 bool radio_t3_next_ctrl(radio_t3_setup_t *s)

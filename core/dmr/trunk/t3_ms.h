@@ -65,7 +65,7 @@
 // same block failed recently (fec/rx_seen.h), so a system whose PDUs all fail the standard check can be listened to. While the
 // last PDU taken failed it the radio is listen-only (may_send): it never answers or asks on the strength of one
 #define T3_OPT_ACCEPT_BAD_CRC	0x0800
-// A control channel marked as hibernating (T3_CHAN_HIB*) is woken only for a request of the user's: not on entering
+// A control channel marked as hibernating (T3_CHAN_HIB) is woken only for a request of the user's: not on entering
 // the system, for a registration due or by hib_retry_min (dmr-trunking.md 7.19)
 #define T3_OPT_HIB_PTT		0x2000
 
@@ -171,7 +171,7 @@ typedef struct {
 	uint32_t psn;
 	uint8_t ps_rq;			// power save asked for at registration (6.4.7, table 6.13): 0 off, 1-7 = 1:2-1:128
 	uint8_t hib_retry_min;		// no marked control channel answered a wake: all are woken again this often, 0 never
-	uint8_t nctrl_all;		// control channels in every ctrl[] list (next_ctrl), and of them marked T3_CHAN_HIB*:
+	uint8_t nctrl_all;		// control channels in every ctrl[] list (next_ctrl), and of them marked T3_CHAN_HIB:
 	uint8_t nctrl_hib;		// the entry wakes' (dmr-trunking.md 7.19); 0 nctrl_all: ctrl[] has them all
 	uint32_t ip_addr;		// the radio's IPv4 address, advised at registration (6.4.11); 0: none
 	uint16_t awake_ms;		// T_Awake, 0 = default
@@ -356,7 +356,7 @@ typedef struct {
 	// It said it is about to hibernate (Gen_Site_Params, 7.2.40). Kept while the radio is on it and through the hunt
 	// from it (6.7.1.8), until it says otherwise, another TSCC is confirmed or waking it failed
 	bool hib;
-	bool hib_known;		// its control channel is marked as hibernating (T3_CHAN_HIB*): as hib, whatever it says
+	bool hib_known;		// a marked one (T3_CHAN_HIB) the entry's wakes hunt from: as hib, whatever it says
 	bool hib_away;		// hunting from it: a pass over the other candidates, before listening on it again
 	uint8_t wake;		// T3_HIB_* (t3_ms.c): waking it for an access (wake_ms)
 	// Entering the system with no TSCC heard: the marked control channels woken in turn (T3_COLD_*, t3_ms.c)
@@ -364,7 +364,6 @@ typedef struct {
 	uint8_t cold_idx;	// the next ctrl[] to wake
 	uint8_t cold_left;	// candidates the first pass still listens to before the wakes
 	uint32_t cold_retry_ms;	// none answered: woken again then (hib_retry_min), 0 never
-	uint32_t hib_learn_hz;	// the TSCC on this marked-less control channel said it would hibernate: the radio marks it
 
 	// where the radio is
 	t3_chan_t tuned;

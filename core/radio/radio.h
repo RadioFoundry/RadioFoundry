@@ -395,7 +395,6 @@ typedef struct {
 	uint8_t wake;		// waking it: 0 no, 1 due, 2 sent, 3 its Aloha awaited
 	uint8_t cold;		// entering the system: 0 no marked control channel woken, 1 listening first, 2 waking, 3 none
 				// answered, 4 parked on one (woken only by PTT)
-	uint16_t hib_marks;	// control channels the radio marked as hibernating in the codeplug
 	uint32_t own_id;
 	uint8_t ax_info;	// Response_Info of the last final acknowledgement (a poll's answer)
 	uint8_t own_status;	// sent in answer to a poll

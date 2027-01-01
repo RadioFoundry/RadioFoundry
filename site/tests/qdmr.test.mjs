@@ -469,12 +469,12 @@ test("radioFoundry block: every mode's systems and channels read, save and read 
 	assert.deepEqual(d.systems.map((s) => [s.name, s.fields, s.entries.length]), m.systems.map((s) => [s.name, s.fields, s.entries.length]));
 
 	// a control channel's hibernation marks: written only when set, and read again
-	Object.assign(m.systems[0].entries[1], { hibernates: true, hibLearned: true });
+	Object.assign(m.systems[0].entries[1], { hibernates: true });
 	const out3 = exportQdmr(m);
-	assert.match(out3.text, /chan: 2, rxHz: 441\.15 MHz, txHz: 446\.15 MHz, cc: ~, hibernates: true, hibLearned: true\}/);
+	assert.match(out3.text, /chan: 2, rxHz: 441\.15 MHz, txHz: 446\.15 MHz, cc: ~, hibernates: true\}/);
 	const m3 = empty();
 	importQdmr(m3, out3.text);
-	assert.deepEqual(m3.systems[0].entries.map((e) => [e.hibernates, e.hibLearned]), [[false, false], [true, true]]);
+	assert.deepEqual(m3.systems[0].entries.map((e) => e.hibernates), [false, true]);
 });
 
 test("radioFoundry block: keys are never written; a system read back keeps the keys the model had", () => {

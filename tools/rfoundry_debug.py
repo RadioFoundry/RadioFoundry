@@ -1208,10 +1208,11 @@ class DebugLink:
         return DebugLink.tag_record(KIND_DMR_TRUNK, system, name, flags, fb_chan, fb_name)
 
     @staticmethod
-    def t3_chan_record(system, lcn, rx_hz, tx_hz, ctrl=False, cc=0xFF):
+    def t3_chan_record(system, lcn, rx_hz, tx_hz, ctrl=False, cc=0xFF, hib=False):
         """A Tier III system's channel (docs/spec/dmr-trunking-codeplug.md 2): a system entry, key CPKV_SYS_CHAN + any
-        free number; the entries are read in key order"""
-        return struct.pack("<BBBBHIIB", system, 0, 0xFF, 1 if ctrl else 0, lcn, rx_hz, tx_hz, cc)
+        free number; the entries are read in key order. hib: a control channel whose site may hibernate"""
+        return struct.pack("<BBBBHIIB", system, 0, 0xFF, (1 if ctrl else 0) | (0x10 if hib else 0), lcn, rx_hz, tx_hz,
+                           cc)
 
     def t3(self, cmd):
         """start | stop | dereg | end"""

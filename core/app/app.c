@@ -25,7 +25,6 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
-#include "radio/radio_trunk.h"
 #include "radio/battery.h"
 #include "input/input.h"
 #include "ui/ui.h"
@@ -196,9 +195,6 @@ static void startup_task(void *arg)
 			settings_poll(hal_millis());	// saves here, so no other task waits for the flash
 		}
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
-#if CONFIG_DMR_TRUNK
-		radio_t3_mark_poll();		// a Tier III control channel the radio marks (dmr-trunking.md 7.19)
-#endif
 #if CONFIG_BT
 		static uint8_t bt_passes;
 		if (++bt_passes >= 1000u / HOUSEKEEPING_MS) {

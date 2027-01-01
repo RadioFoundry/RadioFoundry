@@ -115,10 +115,11 @@ function sample() {
 	return { m, plain, conv, t3, p25t, s1, s3 };
 }
 
-test("Tier III hibernation: control channel marks (0x10 the user's, 0x20 the radio's), PTT only (0x2000), retry (byte 39)", () => {
+test("Tier III hibernation: the control channel mark (0x10), PTT only (0x2000), retry (byte 39)", () => {
 	const { m, s1 } = sample();
 	s1.entries[0].hibernates = true;
-	s1.entries.push({ cls: 0, group: 0xFF, control: true, flags: 0, chan: 13, rxHz: 451500000, txHz: 456500000, cc: null, hibernates: false, hibLearned: true });
+	// another bit of the type's the editor doesn't name (0x20) is kept as it was
+	s1.entries.push({ cls: 0, group: 0xFF, control: true, flags: 0x20, chan: 13, rxHz: 451500000, txHz: 456500000, cc: null, hibernates: false });
 	s1.fields.wakePttOnly = true;
 	s1.fields.hibRetry = 15;
 	const img = encode(m);
@@ -130,18 +131,11 @@ test("Tier III hibernation: control channel marks (0x10 the user's, 0x20 the rad
 	const flags = [0, 1].map((i) => getValue(e, MODE_KEY.entry + i)[3]);
 	assert.deepEqual(flags, [0x11, 0x21]);
 	const d = decode(img).systems.find((s) => s.type === 1);
-	assert.deepEqual(d.entries.map((x) => [x.hibernates, x.hibLearned, x.flags]), [[true, false, 0], [false, true, 0]]);
+	assert.deepEqual(d.entries.map((x) => [x.hibernates, x.flags]), [[true, 0], [false, 0x20]]);
 	assert.equal(d.fields.hibRetry, 15);
 	assert.equal(d.fields.wakePttOnly, true);
 	// a block written before byte 39: no retry
 	assert.equal(t3System.decode(sys.block.subarray(0, 39)).hibRetry, 0);
-	// another network: what the radio learned of the old one goes, the user's marks stay
-	const work = { fields: { ...d.fields, net: d.fields.net + 1 }, entries: d.entries };
-	t3System.edited(d, work);
-	assert.deepEqual(work.entries.map((x) => [x.hibernates, x.hibLearned]), [[true, false], [false, false]]);
-	const same = { fields: { ...d.fields }, entries: d.entries };
-	t3System.edited(d, same);
-	assert.equal(same.entries, d.entries, "the same network: nothing changes");
 });
 
 test("model: channels of every kind, systems, entries, the key and the unit ID round-trip", () => {
