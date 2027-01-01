@@ -111,6 +111,41 @@ static void reset_out(void)
 
 // --- tests ---
 
+static void test_json_name(void)
+{
+	static const struct {
+		const char *input;
+		const char *expected;
+	} cases[] = {
+		{"", "\"\""},
+		{"FM 439.500", "\"FM 439.500\""},
+		{"\xe5\xa5\xbd\xe5\x8f\x8b\xe4\xb8\x80\xe7\xbb\x84",
+		 "\"\\u597d\\u53cb\\u4e00\\u7ec4\""},
+		{"\xe7\x83\xad\xe7\x82\xb9\xe7\x9b\x92\xe5\xad\x90",
+		 "\"\\u70ed\\u70b9\\u76d2\\u5b50\""},
+		{"\xc2\xa9", "\"\\u00c2\\u00a9\""},	// two Latin-1 letters, as on the screen
+		{"caf\xe9", "\"caf\\u00e9\""},
+		{"\xf0\x9f\x98\x80", "\"\\u00f0\\u009f\\u0098\\u0080\""},
+		{"\xe4\xb8", "\"\\u00e4\\u00b8\""},
+		{"\xe0\x80\xaf", "\"\\u00e0\\u0080\\u00af\""},
+		{"\xe4X", "\"\\u00e4X\""},
+		{"\xed\xa0\x80", "\"\\u00ed\\u00a0\\u0080\""},	// U+D800-U+DFFF: half a pair, not a character
+		{"\xed\xbf\xbf", "\"\\u00ed\\u00bf\\u00bf\""},
+		{"\xed\x9f\xbf\xee\x80\x80", "\"\\ud7ff\\ue000\""},	// the characters on either side
+		{"\"\\\n\x7f", "\"\\\"\\\\\\u000a\\u007f\""},
+	};
+	char b[256];
+	dl_text_t t;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		dl_text_init(&t, b, sizeof(b));
+		dl_json_str(&t, cases[i].input);
+		CHECK(!t.full && t.len == strlen(cases[i].expected) &&
+		      memcmp(b, cases[i].expected, t.len) == 0,
+		      "JSON name case %zu: %s", i, b);
+	}
+}
+
 static void test_fmt(void)
 {
 	char b[64];
@@ -121,6 +156,10 @@ static void test_fmt(void)
 	CHECK(strcmp(b, "[   42][-0042][00001234][ ab][%q]") == 0, "fmt width, unknown conversion shown as is: %s", b);
 	dl_fmt(b, sizeof(b), "%ld %lu %d", -2147483647L - 1, 4294967295UL, 0);
 	CHECK(strcmp(b, "-2147483648 4294967295 0") == 0, "fmt extremes: %s", b);
+	dl_fmt(b, sizeof(b), "net.tcp_\1open=%u\nin=%s\nout=%u\n", 1u, "x\ny", 2u);
+	CHECK(strcmp(b, "net.tcp_open=1\nnet.tcp_in=x\ny\nnet.tcp_out=2\n") == 0, "fmt key prefix on every line: %s", b);
+	dl_fmt(b, sizeof(b), "a=%u\nb=%u\n", 1u, 2u);
+	CHECK(strcmp(b, "a=1\nb=2\n") == 0, "fmt lines without a key prefix: %s", b);
 	size_t n = dl_fmt(b, 6, "%s", "truncated");
 	CHECK(n == 5 && strcmp(b, "trunc") == 0, "fmt truncation: %zu %s", n, b);
 	dl_fmt(b, sizeof(b), "%s", (const char *)NULL);
@@ -497,6 +536,7 @@ static void test_chip(void)
 int main(void)
 {
 	test_fmt();
+	test_json_name();
 	test_deg();
 	test_crc();
 	test_parser();

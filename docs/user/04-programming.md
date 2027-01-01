@@ -27,6 +27,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
    The editor tells from the port which of the two it is.
+   If your cable isn't in the list, close the list and choose **Show All Serial Ports**.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The
@@ -80,13 +81,13 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 
 | Tab | Holds |
 |---|---|
-| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
+| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway, APRS destination |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
 | Contacts | Talkgroups and private-call contacts |
 | RX Group Lists | The talkgroups each channel listens to |
 | DTMF Contacts, APRS | DTMF contacts and APRS configurations |
-| Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Shown when the radio reports such a mode, or the codeplug has one ([below](#digital-modes-and-systems)) |
+| Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Always shown; with a radio connected, only the types its firmware runs can be added ([below](#digital-modes-and-systems)) |
 | DMR ID Database | Names for DMR IDs that aren't contacts, built from RadioID.net ([below](#dmr-id-database-and-contacts-from-radioidnet)) |
 | Problems | Errors and warnings, each with a link to the record |
 
@@ -99,12 +100,15 @@ a number you enter, as a block in the order shown. If another row holds that num
 room; if no row holds it, the moved rows take it and the free numbers after it, and no other row moves. If the rows don't
 fit from that number, the dialog shows the nearest lower number they fit at. Zones, lists and channels
 that use a moved record keep it. **Undo** and **Redo**
-cover every change, including an import.
+cover every change, including an import. **New**, **Read from Radio** and opening a codeplug file or a backup put
+another codeplug in place of the open one. **Undo** can't bring that back, so they ask first when there are unsaved
+changes.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
 ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)). **IP gateway** is the DMR ID of the radio
 that takes the computer's packets to other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)).
-Leave a field empty and the radio keeps its own setting; enter 0 to turn it off. qdmr doesn't have these settings and
+**APRS Destination (DMR)** is the ID the radio sends its position to over DMR ([APRS](13-aprs.md)).
+Leave a field empty and the radio keeps its own setting; for the first two, enter 0 to turn it off. qdmr doesn't have these settings and
 leaves them as they are on the radio. Other programming software that writes the radio's whole memory can't erase them
 either: the radio keeps its own unless the software writes them in RadioFoundry's format.
 
@@ -134,6 +138,16 @@ Per system:
 
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
+After a save without them, unsaved changes still count as unsaved, because the file doesn't hold the keys.
+If the codeplug's settings area is damaged, or newer or other firmware wrote it, the editor can't tell whether it
+holds keys. It then leaves out the whole area, with the systems and settings in it, unless you tick the box. An area
+written by newer firmware takes no changes either: systems, channel modes and other settings that you add for it are in
+no codeplug file, and the codeplug still counts as unsaved. A qdmr file does hold the systems and channel
+modes, without keys. When you
+open a radio backup, the editor leaves out the radio's own settings, which can hold privacy keys. Data that other
+firmware left in unused parts of the codeplug, which can include keys, is never in a saved file. Neither are a boot
+PIN, a programming password or DTMF kill and wake codes set by other firmware: set them again if you go back to that
+firmware.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
 hold neither: a channel of another mode goes into one as a receive-only DMR channel, and comes back from one as that.
 Keep a codeplug file for them.
@@ -260,8 +274,10 @@ never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#y
 **Open File** takes:
 
 - a codeplug file (`.bin`) saved by the editor, `tools/cps_client.py read` or a TFTP read;
-- a backup from the web installer (`.zip`);
+- a backup from the web installer (`.zip`) that includes the radio's data flash;
+- a dump of the radio's data flash. On a radio with NAND storage a dump can't be opened: use **Read from Radio**;
 - a qdmr codeplug (`.yaml`);
+- a codeplug saved by the OpenGD77 CPS (`.g77`);
 - a channel list saved by CHIRP (`.csv`), or a CHIRP image (`.img`) of a radio the editor can read;
 - CSV files, one table each, or a `.zip` of them;
 - the original firmware's codeplug, where the editor reads that radio's format: in an installer backup, a dump of the
@@ -274,6 +290,13 @@ contacts, RX group lists, the DMR ID, the radio name and the boot text. Afterwar
 scan lists and names that were shortened. A zone with an A and a B list becomes two zones, "Name A" and "Name B".
 Check the result before writing it to the radio. The radio's codeplug stays as it is until you write it. A CPS file
 the editor can't open yet can be converted with qdmr first (`dmrconf decode`), then opened as YAML.
+
+A `.g77` file is converted too: channels, zones, contacts, DTMF contacts, TG lists, APRS configurations, the DMR ID,
+the callsign and the boot text. FM Broadcast and AM channels outside the bands where RadioFoundry receives those modes
+are left out. So is the position masking of an APRS configuration, so beacons can give the exact position. The editor
+lists these, and the channels, IDs, tones and characters it couldn't keep. It doesn't list what it never converts: the
+VFOs, the boot picture and password, the band limits, the DTMF timing and DTMF contacts without digits. It refuses a
+file that holds other values it can't read.
 
 **Save** writes a codeplug file, a qdmr codeplug (`.yaml`), a CHIRP channel list (`.csv`), the open table as CSV, every table as a `.zip` of CSV files,
 or `codeplug.bin` for USB network mode. Every save but `codeplug.bin` is named after the codeplug with the date and time
@@ -292,11 +315,17 @@ Values the editor can't take are listed by row and column after the import. A ch
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 
 A qdmr file replaces the channels, zones, contacts, DTMF contacts, RX group lists, APRS configurations and the Radio
-tab's settings other than the ARS server and IP gateway in one change, so one **Undo** reverses it. The VFOs and the DMR ID database stay as they were.
+tab's settings other than the ARS server, IP gateway and APRS destination in one change, so one **Undo** reverses it. The VFOs and the DMR ID database stay as they were.
 Afterwards the editor lists what it changed or left out, such as scan lists, encryption keys and names that were
 shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings, power levels qdmr has no name for,
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
-and codeplug files too, and converts an original firmware codeplug to either.
+and codeplug files too, and converts an original firmware codeplug to either. It takes the same codeplug files, dumps
+and backups as the editor.
+
+The Tools page also saves the codeplug in a radio backup as a codeplug file, with its DMR ID database. One conversion
+leaves out the encryption keys. The other, whose file name ends in `-keys`, includes the keys of the codeplug's systems,
+and anyone with that file can read them. The privacy keys set on the radio are in neither file. In a backup from
+before RadioFoundry was installed, both conversions give the same file, with no keys.
 
 Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.

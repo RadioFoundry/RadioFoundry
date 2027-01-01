@@ -52,6 +52,7 @@ typedef enum
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
+#define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
 
 // Channel codeplug encoding (the CPS doesn't know these; set on the radio, Channel details):
 //   flag 1 (offset 0x26) bit 0x02: SFR set for this channel (the other two bytes are only read with it)
@@ -153,6 +154,7 @@ int sfrUserRxColorCode(const sfrConfig_t *cfg, uint8_t rxCC);
 
 #define SFR_BURST_FLAG_MCU_CRC		0x01		// the payload has its CRC and mask: the HR-C6000 sends it as is
 #define SFR_BURST_FLAG_NET			0x02		// from the network (hotspot), not repeated from RF
+#define SFR_BURST_FLAG_LATE			0x04		// of a call that was held (rfPiHold), so it goes out later than 90 ms
 
 #define SFR_VOICE_LENGTH			27			// three AMBE frames
 #define SFR_LC_LENGTH				9
@@ -171,6 +173,7 @@ typedef enum
 	SFR_RX_REPEATED = 0,		// queued for the outbound slot
 	SFR_RX_IGNORED,				// not for the repeater: other color code, the outbound / a repeater's sync, idle
 	SFR_RX_DUPLICATE,			// a voice burst already queued
+	SFR_RX_COPY,				// a header of the call not sent: the one before it does (it still goes to a host)
 	SFR_RX_TOT,					// the inbound call is longer than the TOT: not repeated until it's over
 	SFR_RX_FULL
 } sfrRxResult_t;
@@ -208,6 +211,11 @@ typedef struct
 	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
+	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
+	bool        rfHeld;			// the call was held so
+	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
+	bool        rfHdrWaits;		// set by the glue: a copy of the burst taken before isn't on air yet
+	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
 	// The network stream (hotspot)
@@ -221,11 +229,15 @@ typedef struct
 	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
+	uint8_t     txNext;			// of a call sent late, in which a lost burst keeps its slot: the next voice burst (0-5)
+	uint8_t     txSkipped;		// and the slots left empty since the last one
+	uint8_t     txDepth;		// and the bursts queued as its voice began: more than that, and no slot is left empty
 	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);
 sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs);
+void          sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b);// b before what is queued of the call heard last
 void          sfrEngineRfLc(sfrEngine_t *e, const uint8_t *lc);
 uint8_t       sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc, uint32_t nowMs);
 void          sfrEngineNetAbort(sfrEngine_t *e);
@@ -239,6 +251,18 @@ uint8_t       sfrEngineSpace(const sfrEngine_t *e);
 static inline bool sfrEngineRfBusy(const sfrEngine_t *e)
 {
 	return e->rfBusy;
+}
+
+// A call is being heard with the repeater not sending
+static inline bool sfrEngineHolding(const sfrEngine_t *e)
+{
+	return (e->rfHold || e->rfPiHold) && (e->rfTail == 0);
+}
+
+// While keyed: for the hang time only
+static inline bool sfrEngineInHang(const sfrEngine_t *e)
+{
+	return !e->rfCall && !e->netStream && (e->count == 0);
 }
 
 static inline bool sfrEngineKeyed(const sfrEngine_t *e)
