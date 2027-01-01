@@ -74,8 +74,8 @@ arguments. Bit positions below count from the first argument bit.
 | `0x3B` | network status broadcast | LRA 8, WACN 20, system 12, channel 16, service class 8 | identity |
 | `0x3A` | RFSS status broadcast | LRA 8, flags 4, system 12, RFSS 8, site 8, channel 16, service class 8 | identity, view |
 | `0x3C` | adjacent site status broadcast | as `0x3A` | learn a control channel |
-| `0x39` | secondary control channel broadcast | RFSS 8, site 8, channel 16, class 8, channel 16, class 8 | learn a control channel |
-| `0x29` | secondary control channel broadcast, explicit | RFSS 8, site 8, channel (T) 16 | learn a control channel |
+| `0x39` | secondary control channel broadcast | RFSS 8, site 8, channel 16, class 8, channel 16, class 8 | learn a control channel, view |
+| `0x29` | secondary control channel broadcast, explicit | RFSS 8, site 8, channel (T) 16 | learn a control channel, view |
 | `0x38` | system service broadcast | services available 24, supported 24, priority 8 | view only |
 
 Service options: bit 7 emergency, bit 6 protected (encrypted), bit 5 duplex, bit 4 packet mode, bits 2-0 priority.
@@ -373,6 +373,29 @@ follower's `tdma` count last moved; the notice lasts 3 s past the last refused g
 grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
+
+The chips show the site on the control channel, whatever the talk line says: `p25.rfss` and `p25.site`, the follower's
+`rfss` and `site` (4), as "001-002" ([ui.md](ui.md) 1). They are 0xFF until the RFSS status broadcast is heard, and
+again from the moment the control channel is lost, so a hunt and the next control channel never show the last site.
+During a call the follower keeps them, but the screen shows the call.
+
+After the site, "-P" or "-S" says which of its control channels the radio is on (`p25.cc_role`, the follower's `cc_role`,
+`P25_CC_*`), by what the site broadcasts on it:
+
+| Broadcast | Mark |
+|---|---|
+| The network or RFSS status with the backup bit (0x04) in its service class | S |
+| A secondary control channel broadcast of this site that lists the channel held | S |
+| One that doesn't, and no backup bit | P |
+| No secondary control channel broadcast of this site yet, and no backup bit | none |
+
+It starts again on the next control channel. On a live system, two sites gave the control channel in use the class 0x70
+(data, voice and registration requests) and listed two secondary ones with the class 0x04. What a site broadcasts after
+it moved to one of those hasn't been seen: one that then names it as an ordinary control channel reads as P. The order
+of the control channels in the codeplug isn't used: a system's sites can share one list.
+
+The NAC beside them, `p25.rx_nac`, is the follower's `nac` from the moment a control channel is held, and on the calls
+followed from it. While hunting it is the system's `cc_nac`, where "any" shows as F7E.
 
 `groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
 takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.

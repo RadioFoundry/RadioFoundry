@@ -221,6 +221,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "emergency", "emergency:9991234" },
 	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
 	{ "home_t3_requesting", "t3 dlpos:3 wait:500 t3state:requesting" },
+	{ "home_p25_trunked", "p25 chkind:3,p25tr,County_P25 dlpos:4 dlpos:3 p25t:2,0,0,0,0,0,1,2,1" },	// on a site's control channel
 	{ "tx_denied_trunked", "tscc pttdown" },
 	{ "volume", "softvol volkey up up" },
 	// A knob radio: the knob turned, over Home and over a call (#354)

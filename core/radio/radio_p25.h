@@ -90,12 +90,15 @@ typedef struct {
 	uint8_t flags;		// RADIO_P25_*
 	uint8_t tx;		// air_tx_state_t of the engine
 	uint16_t nac;
-	uint16_t rx_nac;	// the NAC received (the settings' rx_nac; 0xF7E: any)
-	uint8_t trunk;		// RADIO_P25_TRUNK_*
-	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
-	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	uint16_t rx_nac;	// the NAC received: the settings' rx_nac (0xF7E: any), a held control channel's own
+	// Packed, with every bit used (radio_p25_poll compares the bytes): the radio view has six copies
+	uint8_t trunk : 7;	// RADIO_P25_TRUNK_*
+	uint8_t tsys_ok : 1;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)
+	uint8_t treg : 4, treq : 4;	// ... registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
+	uint8_t twhy : 6;	// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	uint8_t cc_role : 2;	// P25_CC_* of p25_follow.h: the site's primary control channel or a secondary one
 	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
-	uint8_t tsys_ok;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)
+	uint8_t rfss, site;	// the site a trunked channel is on, 0xFF until heard: for RADIO_P25_TRUNK_CONTROL only
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT

@@ -124,6 +124,8 @@ typedef struct {
 } p25_follow_hooks_t;
 
 enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
+// Which of its site's control channels the one held is, as the site says (p25-trunking.md 4). UNKNOWN until it has
+enum { P25_CC_UNKNOWN, P25_CC_PRIMARY, P25_CC_SECONDARY };
 // Why the last grant we wanted was not followed
 enum {
 	P25_REFUSE_NONE,
@@ -180,7 +182,8 @@ typedef struct {
 	uint32_t blocks, crc_fail;
 	uint16_t crc_taken;	// blocks taken with a failed CRC (P25_FOLLOW_BAD_CRC)
 	bool unverified;	// ... and the last block taken was one
-	bool sys_ok;		// a network status broadcast verified the control channel held: nothing is sent before
+	uint8_t sys_ok : 1;	// a network status broadcast verified the control channel held: nothing is sent before
+	uint8_t cc_role : 2;	// P25_CC_* of the control channel held
 	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma /* refused */, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
 	uint8_t op[P25_OPCODES];	// blocks of the standard's table by opcode (saturating at 255)

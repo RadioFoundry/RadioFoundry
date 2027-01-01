@@ -1331,6 +1331,9 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
 		n.tsys_ok = tview.v.sys_ok;
+		n.rfss = tview.v.rfss;
+		n.site = tview.v.site;
+		n.cc_role = tview.v.cc_role;
 		n.twhy = twhy;
 		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
 		// the view's last refusal: another wanted call refused for another reason would make the notice flicker
@@ -1349,6 +1352,11 @@ bool radio_p25_poll(radio_p25_view_t *v)
 	}
 #endif
 	settings_view(&n);
+#if CONFIG_P25_TRUNK
+	// The system's setting is often "any NAC": once its control channel is held, the one that channel sends
+	if (n.trunk >= RADIO_P25_TRUNK_CONTROL)
+		n.rx_nac = tview.v.nac;
+#endif
 	bool changed = memcmp(&n, v, sizeof(n)) != 0;
 	*v = n;
 	return changed;

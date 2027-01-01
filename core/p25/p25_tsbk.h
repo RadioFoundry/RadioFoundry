@@ -62,6 +62,9 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 #define P25_SVC_EMERGENCY	0x80
 #define P25_SVC_PROTECTED	0x40	// encrypted
 
+// The system service class of a control channel, in the broadcasts that name one (ssc below)
+#define P25_SSC_BACKUP		0x04	// a backup control channel only
+
 // What a parse made of a block
 enum {
 	P25_TSBK_OTHER,		// a standard opcode not decoded here: counted and skipped

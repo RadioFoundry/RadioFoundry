@@ -304,6 +304,38 @@ static const flow_t flows[] = {
 	// still reads "Following TG n"
 	{ "P25 trunked home: control channel, listen only", "dlmode:p25", "p25t:2",
 	  "screen=home shows=RX_only hides=Control_channel", 0, false },
+	// The site of the control channel held, RFSS and site: between the power and the NAC, beside every state of the talk
+	// line. None until it is heard, while finding the system or on a voice channel (the numbers are the last site's)
+	{ "P25 trunked home: the site, listen only", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2",
+	  "screen=home shows=RX_only shows=001-002 shows=NAC_293", 0, false },
+	{ "P25 trunked home: the highest site", "dlmode:p25", "p25t:2,0,0,0,0,0,254,254",
+	  "screen=home shows=RX_only shows=254-254", 0, false },
+	// ... with the control channel it is on there: P the primary, S a secondary one, nothing until the site has said
+	{ "P25 trunked home: the site's primary control channel", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,1",
+	  "screen=home shows=001-002-P shows=293", 0, false },
+	{ "P25 trunked home: a secondary control channel", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,2",
+	  "screen=home shows=001-002-S shows=293", 0, false },
+	{ "P25 trunked home: the control channel not told apart", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,0",
+	  "screen=home shows=001-002 hides=001-002-", 0, false },
+	{ "P25 trunked home: no mark without a site", "dlmode:p25", "p25t:2,0,0,0,0,0,255,255,1",
+	  "screen=home shows=NAC_293 hides=-P", 0, false },
+	{ "P25 trunked home: the site, transmit on", "dlmode:p25", "p25t:2,0,4,1,0,0,1,2",
+	  "screen=home shows=TG_1 shows=001-002", 0, false },
+	{ "P25 trunked home: the site, registering", "dlmode:p25", "p25t:2,0,3,1,0,0,1,2",
+	  "screen=home shows=Registering shows=001-002", 0, false },
+	{ "P25 trunked home: the site, registration denied", "dlmode:p25", "p25t:2,0,5,1,0,0,1,2",
+	  "screen=home shows=Reg._denied shows=001-002", 0, false },
+	{ "P25 trunked home: the site, Phase 2 call skipped", "dlmode:p25", "p25t:2,0,0,0,0,1,1,2",
+	  "screen=home shows=Phase_2 shows=001-002", 0, false },
+	{ "P25 trunked home: the site not heard yet", "dlmode:p25", "p25t:2",
+	  "screen=home shows=RX_only shows=NAC_293 hides=255", 0, false },
+	{ "P25 trunked home: no site while finding the system", "dlmode:p25", "p25t:1,0,0,0,0,0,1,2",
+	  "screen=home shows=Finding_system shows=NAC_293 hides=001-002", 0, false },
+	{ "P25 trunked home: no site while following a call", "dlmode:p25", "p25t:3,201,0,0,0,0,1,2",
+	  "screen=home shows=Following_TG_201 hides=001-002", 0, false },
+	{ "P25 trunked home: another site", "dlmode:p25 p25t:2,0,0,0,0,0,1,2", "p25t:2,0,0,0,0,0,1,3",
+	  "screen=home shows=001-003 hides=001-002", 0, false },
+	{ "P25 home: no site on a conventional channel", "dlmode:p25", "", "screen=home shows=NAC_293 hides=000-000", 0, false },
 	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201 hides=RX_only",
 	  0, false },
 	// Transmit on, registered: what PTT calls. Transmit on, no inbound frequency (reg 7, NO_TX): "Control channel"
@@ -2453,9 +2485,11 @@ static void about_checks(void)
 // Receiving and Home's last heard, at every display class: the caller's whole ID database text (not cut to a contact
 // name's 16 characters), its callsign first on a line of its own, a text with no callsign whole; on 128x64 the last
 // heard has one line, the callsign alone
+typedef struct { const char *name, *geom, *script, *expect; } geom_case_t;
+static void geom_cases(const char *what, const geom_case_t *cases, size_t count);
 static void caller_checks(void)
 {
-	static const struct { const char *name, *geom, *script, *expect; } cases[] = {
+	static const geom_case_t cases[] = {
 		{ "call: callsign, name, town", NULL, "rx:3196212,31266,g",
 		  "shows=KC8WXM shows=Steven shows=Petoskey hides=KC8WXM_Steven" },
 		{ "call: no callsign", NULL, "rx:3100006,31266,g", "shows=Steven_Peters" },
@@ -2475,9 +2509,34 @@ static void caller_checks(void)
 		{ "last heard: one line, the callsign", "128x64", "call:3196212,31266,g wait:11000",
 		  "shows=KC8WXM hides=Steven" },
 	};
+	geom_cases("caller", cases, sizeof cases / sizeof cases[0]);
+}
+
+#if CONFIG_P25_TRUNK
+// The site and the NAC of a trunked P25 channel at every display class, with the longest power name too: the NAC gives
+// up its word before anything is left out
+static void p25_site_checks(void)
+{
+	static const geom_case_t cases[] = {
+		{ "all three", NULL, "dlmode:p25 p25t:2,0,0,0,0,0,254,254", "shows=1W shows=254-254 shows=NAC_293" },
+		{ "the longest power", NULL, "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254",
+		  "shows=500mW shows=254-254 shows=293" },
+		{ "no room for the word", "240x320i10x5", "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254", "shows=293 hides=NAC" },
+		{ "the mark", NULL, "dlmode:p25 p25t:2,0,0,0,0,0,254,254,2", "shows=1W shows=254-254-S shows=293" },
+		{ "the mark goes before the NAC", "240x320i10x5", "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254,2",
+		  "shows=500mW shows=254-254 shows=293 hides=254-254-S" },
+		{ "room for it without a site", "240x320i10x5", "worst dlmode:p25 p25t:2", "shows=500mW shows=NAC_293" },
+	};
+	geom_cases("P25 site", cases, sizeof cases / sizeof cases[0]);
+}
+#endif
+
+// Runs each case at its display class, or at all of them
+static void geom_cases(const char *what, const geom_case_t *cases, size_t count)
+{
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {
-		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		for (size_t i = 0; i < count; i++) {
 			if (cases[i].geom != NULL && strcmp(cases[i].geom, sim_geoms[g].name) != 0)
 				continue;
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
@@ -2497,7 +2556,7 @@ static void caller_checks(void)
 			if (ok)
 				ok = sim_run(buf, err, sizeof err);
 			if (!ok) {
-				printf("FAIL caller %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+				printf("FAIL %s %s [%s]: %s\n", what, cases[i].name, sim_geoms[g].name, err);
 				fails++;
 			}
 		}
@@ -3266,6 +3325,9 @@ int main(void)
 	about_checks();
 	call_screen_checks();
 	caller_checks();
+#if CONFIG_P25_TRUNK
+	p25_site_checks();
+#endif
 #if CONFIG_CONTACT_EDIT
 	caller_contact_check();
 #endif
