@@ -94,11 +94,11 @@ test("a file that is not a .bin, or a folder, is not taken and is reported", asy
 	const { el, got, rejected } = zone();
 	assert.equal(await fire(el, "drop", { files: [file("manifest.json", [1])] }), true);
 	assert.equal(await fire(el, "drop", { files: [file("build.zip", [1])] }), true);
-	const folder = { name: "build_dm1701.bin", arrayBuffer: async () => { throw new Error("a folder"); } };
+	const folder = { name: "build_radio.bin", arrayBuffer: async () => { throw new Error("a folder"); } };
 	await fire(el, "drop", { files: [folder] });
 	assert.equal(got.length, 0);
-	assert.deepEqual(rejected, ["manifest.json", "build.zip", "build_dm1701.bin"]);
-	await fire(el, "drop", { files: [file("RFOUNDRY_MD380.BIN", [1])] });
+	assert.deepEqual(rejected, ["manifest.json", "build.zip", "build_radio.bin"]);
+	await fire(el, "drop", { files: [file("RFOUNDRY_RADIO.BIN", [1])] });
 	assert.equal(got.length, 1, "the ending in any case");
 });
 
