@@ -125,6 +125,8 @@ items = [
 		# a display without room under the details: the most telling of the call's other lines in their place
 		{ text = "call_why", role = "detail", color = "warn", when = "rx_call", panel = "!act" },
 		{ text = "caller", part = "tail", slot = 0, role = "detail", when = "rx_call", panel = "!act" },
+		# ... and DTMF heard on FM, once the reception is over (during it the call line has the digits)
+		{ text = "rx_dtmf", role = "detail", when = "dtmf_heard", when2 = "!rx_call", panel = "!act" },
 		{ row = [
 			{ text = "call_pos", role = "detail", side = "end" },
 			{ text = "call_info", role = "detail", color = "dim", side = "end", fill = true, gap = "cell" },
@@ -159,6 +161,9 @@ items = [
 		], when = "rx_call" },
 		# a call sent: DTMF sent
 		{ stack = [{ text = "tx_dtmf", role = "detail" }], when = "tx_call", optional = true },
+		# FM: DTMF heard (radio-features.md 3.7a) after the reception, while the radio core holds it (during it the
+		# call line has the digits)
+		{ stack = [{ text = "rx_dtmf", role = "detail" }], when = "dtmf_heard", optional = true },
 		# each of these: the first of its forms, most lines first, the activity area has the room for
 		{ one_of = [
 			{ stack = [

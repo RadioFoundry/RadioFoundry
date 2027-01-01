@@ -879,6 +879,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_YSF_ROOMS:
 		debuglink_view_ysf_rooms(t);
 		break;
+	case DL_VIEW_DTMF:
+		debuglink_view_dtmf(v, t);
+		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);

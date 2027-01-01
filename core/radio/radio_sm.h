@@ -16,6 +16,9 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/volume_pot.h"
 #include "radio/sigtone.h"	// SIG_STEPS
+#if CONFIG_DTMF_RX
+#include "radio/dtmf_rx.h"
+#endif
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -511,6 +514,10 @@ typedef struct {
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
 	bool fm_pre_burst;		// the hold is a PTT key-up's: the channel's tone burst follows it (not VOX's)
+#endif
+#if CONFIG_DTMF_RX
+	dtmf_rx_t dtmf_rx;		// the decoder, fed while an FM reception is open (rx_pcm.h)
+	uint32_t dtmf_rx_ms;		// the last digit heard
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down

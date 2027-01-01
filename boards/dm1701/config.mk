@@ -17,7 +17,8 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # Tier III telephone calls through a site's telephone gateway (about 3.5 KB) are off by default too: the app region has
 # no room left for them beside the rest. Trunking itself stays
 CONFIG_DMR_TRUNK_GW ?= n
-MAXIMAL_VARS := LTO=1
+# DTMF receive is on in the default image but off in the maximal one, so that the rest fits the app region together
+MAXIMAL_VARS := LTO=1 CONFIG_DTMF_RX=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for

@@ -20,7 +20,8 @@ CONFIG_DMR_TRUNK_GW ?= n
 # The TFTP server on the USB network link (codeplug and ID database files) is off too: the app region had no room left
 # beside the rest. The codeplug and the ID database still go in over the USB serial link and the web tools
 CONFIG_TFTP ?= n
-MAXIMAL_VARS := LTO=1
+# DTMF receive is on in the default image but off in the maximal one, so that the rest fits the app region together
+MAXIMAL_VARS := LTO=1 CONFIG_DTMF_RX=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal

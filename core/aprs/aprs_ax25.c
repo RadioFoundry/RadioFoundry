@@ -12,13 +12,12 @@
 #include "aprs/kiss.h"
 #include "board.h"
 #if CONFIG_APRS_RX
-#include "usbaudio/audio_mux.h"
+#include "radio/rx_pcm.h"
 #endif
 #include "settings/settings.h"
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
-#define RX_SPAN		160u		// mux samples demodulated before they are released (20 ms at 8 kHz)
 #define RF_TRIES	3		// a frame given up after this many failed transmissions
 #define RF_RETRY_MS	15000u		// after a failed transmission
 // A heard station's position older than this is dropped: other packets keep the entry, and its age would wrap at
@@ -991,45 +990,16 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
 	afsk_demod(&aprs_s.demod, s, n);
 }
 
-// The receive audio: the board's own AFSK receive path, else FM receive audio on the shared PCM stream (boards whose
-// audio tap has AUDIO_TAP_FM_RX: 8 kHz, audio_mux.h)
-static bool rx_by_board(void)
+static void rx_sink(void *ctx, const int16_t *s, size_t n, uint32_t now_ms)
 {
-	const hal_afsk_t *h = board.afsk;
-	return h != NULL && h->rx_start != NULL && (h->rx_read != NULL || h->rx_frame != NULL);
+	(void)ctx;
+	aprs_rx_audio(s, n, now_ms);
 }
 
-static bool rx_by_stream(void)
-{
-#if RFOUNDRY_APRS_TAP
-	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
-#else
-	return false;	// the stream isn't built for APRS on this board
-#endif
-}
-
-// A start the board refused (no memory, its audio path busy) is tried again this much later, not on every tick: each
-// try routes the receiver and back
-#define RX_RETRY_MS	1000u
-
-// Stop the receive path now (radio task). The radio core calls it before it tunes away from the APRS frequency: the
-// path holds the board's FM receive audio (on the HR_C7000 the copy interrupt, which air_take refuses to share), and
-// the service below would only let go of it later in the same poll, after a P25, NXDN or YSF engine's start had failed
+// Stop the receive path now (radio task): rx_pcm_release, before the radio core tunes away from the APRS frequency
 void aprs_rx_release(void)
 {
-	if (!aprs_s.rx_running) {
-		return;
-	}
-	if (rx_by_board()) {
-		if (board.afsk->rx_stop != NULL) {
-			board.afsk->rx_stop();
-		}
-	} else {
-#if RFOUNDRY_APRS_TAP
-		audio_mux_aprs_rx(false);
-#endif
-	}
-	aprs_s.rx_running = false;
+	rx_pcm_release();
 }
 
 uint32_t aprs_rx_freq(void)
@@ -1042,68 +1012,37 @@ uint32_t aprs_mute_hz(void)
 	return aprs_s.cfg.mute ? aprs_cfg_freq(&aprs_s.cfg) : 0u;
 }
 
-// The receive path: on while receiving FM with the setting on (radio task, outside the lock)
+// The receive path (rx_pcm.h): wanted while receiving FM on the APRS frequency with the setting on (radio task,
+// outside the lock). The demodulator starts fresh each time it is newly wanted
 void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 {
-	const hal_afsk_t *h = board.afsk;
-	bool own = rx_by_board();
 	bool want = aprs_s.cfg.rx_on && r->fm_rx && r->rx_hz != 0 && r->rx_hz == aprs_cfg_freq(&aprs_s.cfg) &&
-		    (own || rx_by_stream());
-	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
-	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
-		aprs_s.rx_peak = 0;
-		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start. A board that only
-		// decodes frames has no audio rate: the demodulator is set up all the same, and idle
-		bool ok = afsk_demod_init(&aprs_s.demod, own && h->rx_rate_hz != 0 ? h->rx_rate_hz : 8000u, demod_frame,
-					  NULL);
-		if (ok && own) {
-			ok = h->rx_start();
-		} else if (ok) {
-#if RFOUNDRY_APRS_TAP
-			audio_mux_aprs_rx(true);
-#endif
-		}
-		aprs_s.rx_running = ok;
-		aprs_s.rx_retry_wait = !ok;
-		if (!ok) {
-			aprs_s.rx_start_fails++;
-			aprs_s.rx_retry_ms = now_ms + RX_RETRY_MS;
-		}
-	} else if (!want && aprs_s.rx_running) {
-		aprs_rx_release();
-	}
+		    rx_pcm_can();
+	// A rate the demodulator can't take (over the build's AFSK_RATE_MAX) is a refused start: counted, and tried
+	// again RX_PCM_RETRY_MS later. APRS's own wait, so the other decoders keep the audio meanwhile
 	if (!want) {
-		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
+		aprs_s.rx_init_wait = false;	// a refusal's wait is for the try it followed, not a later one
+	} else if (aprs_s.rx_init_wait && (int32_t)(now_ms - aprs_s.rx_init_retry_ms) < 0) {
+		want = false;
 	}
-	if (aprs_s.rx_running && own) {
-		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
-		const uint8_t *frame;
-		uint16_t k;
-		while (h->rx_read != NULL && (k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
-			aprs_rx_audio(buf, k, now_ms);
-		}
-		while (h->rx_frame != NULL && (k = h->rx_frame(&frame)) != 0) {
-			aprs_rx_frame(frame, k, now_ms);
-		}
-	}
-#if RFOUNDRY_APRS_TAP
-	else if (aprs_s.rx_running) {
-		const int16_t *pcm;
-		uint32_t k;
-		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
-			k = k < RX_SPAN ? k : RX_SPAN;	// the writer gets the space back a span at a time, as before
-			aprs_rx_audio(pcm, k, now_ms);
-			audio_mux_aprs_consume(k);
+	if (rx_pcm_want(RX_PCM_APRS, want, rx_sink, NULL)) {
+		rx_pcm_frames(RX_PCM_APRS, aprs_rx_frame);	// a board that decodes frames itself (hal_afsk_t.rx_frame)
+		aprs_s.rx_peak = 0;
+		aprs_s.rx_init_wait = !afsk_demod_init(&aprs_s.demod, rx_pcm_rate(), demod_frame, NULL);
+		if (aprs_s.rx_init_wait) {
+			rx_pcm_want(RX_PCM_APRS, false, NULL, NULL);
+			aprs_s.rx_init_fails++;
+			aprs_s.rx_init_retry_ms = now_ms + RX_PCM_RETRY_MS;
 		}
 	}
-#endif
+	rx_pcm_service(now_ms);
 }
 #endif
 
 bool aprs_can_receive(void)
 {
 #if CONFIG_APRS_RX
-	return rx_by_board() || rx_by_stream();
+	return rx_pcm_can();
 #else
 	return false;
 #endif
@@ -1117,14 +1056,14 @@ void aprs_rx_stats(aprs_rx_stats_t *out)
 	out->frames = aprs_s.demod.frames;
 	out->fcs_errors = afsk_demod_fcs_errors(&aprs_s.demod);
 	out->aborts = afsk_demod_aborts(&aprs_s.demod);
-	out->start_fails = aprs_s.rx_start_fails;
+	out->start_fails = rx_pcm_start_fails() + aprs_s.rx_init_fails;	// the path's refusals and the demodulator's
 }
 #endif
 
 bool aprs_rx_listening(void)
 {
 #if CONFIG_APRS_RX
-	return aprs_s.rx_running;
+	return rx_pcm_feeding(RX_PCM_APRS);
 #else
 	return false;
 #endif

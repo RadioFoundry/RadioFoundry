@@ -76,7 +76,8 @@ void debuglink_start(void);
 	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
 	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
 	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
-	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */ \
+	X(DTMF, 53, "dtmf")		/* DTMF digits heard on FM: the count, the last ones */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -111,6 +112,8 @@ void debuglink_dmr_reset(void);
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
+// The dtmf section ("dtmf.rx_built=0" without CONFIG_DTMF_RX)
+void debuglink_view_dtmf(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
 void debuglink_view_voice_cap(dl_text_t *t);	// the voice_cap section ("vcap.built=0" without capture)
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset

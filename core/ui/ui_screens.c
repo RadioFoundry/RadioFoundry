@@ -1893,6 +1893,14 @@ uint8_t ui_home_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 	case THEME_F_MON:
 		sb_str(b, TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open"));
 		break;
+#if CONFIG_DTMF_RX
+	case THEME_F_RX_DTMF:	// DTMF heard on FM while the radio core holds it (radio-features.md 3.7a), newest last
+		if (v->dtmf_rx[0] != 0) {
+			sb_str(b, "DTMF ");
+			sb_str(b, v->dtmf_rx);
+		}
+		break;
+#endif
 	default:
 		break;
 	}
@@ -2084,6 +2092,9 @@ uint32_t theme_flags(const radio_view_t *v, const ui_state_t *s)
 #endif
 	THEME_FLAG(VFO_PLACE, v->vfo || s->entry);
 	THEME_FLAG(MON, squelch_held_open(v));
+#if CONFIG_DTMF_RX
+	THEME_FLAG(DTMF_HEARD, v->dtmf_rx[0] != 0);	// over the last activity, and on a small display the chips
+#endif
 #undef THEME_FLAG
 	return f;
 }

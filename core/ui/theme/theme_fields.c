@@ -224,6 +224,13 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 			break;
 		}
 #endif
+#if CONFIG_DTMF_RX
+		if (v->dtmf_rx[0] != 0) {	// DTMF heard in this reception (radio-features.md 3.7a), newest last
+			sb_str(b, "DTMF ");
+			sb_str(b, v->dtmf_rx);
+			break;
+		}
+#endif
 		sb_str(b, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") : TR(STATE_RECEIVING, "Receiving"));
 		break;
 	case THEME_F_CALL_INFO: {

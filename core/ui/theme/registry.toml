@@ -205,6 +205,9 @@ samples = ["1m", "11s ago", "2h ago"]
 [field.ysf_range]
 id = 46
 samples = ["", "12 km", "12.3 km NE"]
+[field.rx_dtmf]	# DTMF heard in this FM reception (CONFIG_DTMF_RX), newest last
+id = 47
+samples = ["", "DTMF 5", "DTMF 1234567890*#ABCD"]
 
 # Predicates: one bit each, computed once a frame (theme_fields.c theme_flags)
 [pred]
@@ -224,6 +227,7 @@ ysf_none = 12
 mon = 13
 tx_call = 14
 gauge = 16
+dtmf_heard = 17
 
 # List sources (theme_list)
 [list]
