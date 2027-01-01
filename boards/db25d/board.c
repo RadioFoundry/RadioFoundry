@@ -205,7 +205,8 @@ const board_t board = {
 // and reads low, or picks up a level from the programming cable (hardware-db25d.md 3.3)
 #define REN1_PTT2_PULLUP	(1u << 9)
 
-// The power latch is driven high before anything else so the radio stays on once the power key is let go
+// The power latch first. The BL2 (boot/db25d) already holds it high: it starts the application only once the power
+// key is down or the start is a restart. This is the same level, so the pin doesn't move
 static void io_init(void)
 {
 	hrc_pin_out(PIN_POWER_LATCH, true);
