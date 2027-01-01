@@ -634,11 +634,13 @@ typedef struct {
 	bool t3_tagged;			// the channel is a trunked one (channel_t.kind)
 	bool t3_ch_rx;			// and receive only (its tag): the system runs listen only from it
 	bool t3_monitor_set;		// the loaded system's own T3_OPT_MONITOR; digital monitor adds it while on (t3_monitor)
-	uint8_t t3_kv;			// codeplug_kv_serial() when t3s was loaded from the codeplug
+	uint8_t t3_kv;			// codeplug_kv_area_serial() when t3s was loaded
 	uint8_t t3_fb;			// fallback (dmr-trunking.md 12): 0 off, 1 on the fallback channel, 2 probing
+	uint8_t t3_part;		// leaving the system after its de-registration (dmr-trunking.md 12.4, T3_PART_*)
 	uint16_t t3_fb_number;		// the fallback channel, 0: none
 	uint32_t t3_hunt_ms;		// since when the engine has been hunting with no TSCC (0: it isn't)
 	uint32_t t3_probe_ms;		// on the fallback channel: when to look next; probing: until when
+	uint32_t t3_off_ms;		// switching off: when (T3_PART_OFF_WAIT gives the ARS RADIO_POWER_OFF_ARS_MS)
 	channel_t t3_fb_ch;
 	bool t3_both;			// on a control channel: both slots
 	bool t3_ptt_wait;		// waiting for our grant after a PTT-initiated call request
@@ -745,6 +747,9 @@ extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its br
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+// Switching off (RREQ_POWER_OFF): something still has to go out before the supply drops (ARS, Tier III
+// or P25 deregistration)
+bool radio_sm_power_off_busy(const radio_sm_t *sm);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 

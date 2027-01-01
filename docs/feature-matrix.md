@@ -145,8 +145,8 @@ is `tools/bringup.py list --radio <id>`.
 | `net_usrp` | off | not recorded | off | off | not recorded | partial, needs re-run | pass, needs re-run | off | not written | off | off |
 | `net_aprsis` | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | off | not recorded |
-| `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | off | pass, needs re-run | partial, needs re-run | off | off | not recorded |
-| `tftp_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | off | not recorded |
+| `tftp` | not recorded | off | not recorded | not recorded | not recorded | off | pass, needs re-run | partial, needs re-run | off | off | off |
+| `tftp_iddb` | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | off | off |
 | `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | pass | pass | pass | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | fail | pass, needs re-run | not recorded |
 | `snmp` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | off | not recorded |
@@ -243,8 +243,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NET_APRSIS` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ○ | ● |
 | `NET_USRP` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | … | ○ | ○ |
 | `MDNS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
-| `TFTP` | ● | ● | ● | ● | ● | ○ | ● | ● | ○ | ○ | ● |
-| `TFTP_IDDB` | ● | ● | ● | ● | ● | ○ | ● | ● | ○ | ○ | ● |
+| `TFTP` | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ○ | ○ |
+| `TFTP_IDDB` | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ○ | ○ |
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ● | ○ | ○ | ● | ○ | ○ | ● |

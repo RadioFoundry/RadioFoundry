@@ -31,7 +31,9 @@ typedef struct {
 	air_softmodem_t *sm;		// the soft modem's state, the board's memory (used only while a session is open)
 	air_softmodem_tx_t *tx;		// the transmitter's, NULL: receive only. May be the same memory as sm
 	uint32_t fit_flags;		// added to every fit (AIR_FIT_UNTESTED until the tap is checked on air)
-	void (*lock)(void);		// optional, both or neither: around a poll's work and around open and close
+	// optional, both or neither: held around a poll's work, open, close, transmit calls, and clock/counter reads
+	// (now_us, rx_load, and rx_counts while open); those callers wait for a poll to finish
+	void (*lock)(void);
 	void (*unlock)(void);
 } air_tap_cfg_t;
 

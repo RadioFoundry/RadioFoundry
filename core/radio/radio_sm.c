@@ -1159,8 +1159,32 @@ static uint16_t monitor_pos(const radio_sm_t *sm)
 	return sm->view.vfo ? sm->view.vfo_index : sm->view.channel_number;
 }
 
+#if CONFIG_DMR_TRUNK_TX
+// Leaving a system the radio registered with (dmr-trunking.md 12.4): the de-registration goes out on its TSCC first,
+// and a user's change of channel, zone or VFO waits for its answer or T_Dereg (6.4.6)
+enum {
+	T3_PART_NONE,
+	T3_PART_CH,		// then the channel at view.zone_pos (sm->zone and the position are the change's already)
+	T3_PART_VFO,		// then the VFO
+	T3_PART_OFF_WAIT,	// switching off: de-registers once the ARS deregistration is out
+	T3_PART_OFF,		// switching off: de-registering
+	T3_PART_OFF_LEFT,	// switching off: de-registered or given up, the engine stopped
+	T3_PART_OFF_SKIP,	// switching off: nothing to de-register
+	T3_PART_KIND = 0x0Fu,
+	T3_PART_THEN = 0x30u,	// switching off: the T3_PART_CH or T3_PART_VFO that waited, made if the radio stays on
+	T3_PART_START = 0x40u,	// T3_PART_CH, T3_PART_VFO: the de-registration starts at the next tick (t3_part_tick)
+	T3_PART_USER = 0x80u,	// a user's request that retunes is being handled: its change may wait, or move the one waiting
+};
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_DMR_TRUNK_TX
+	uint8_t part = sm->t3_part & T3_PART_KIND;
+	if ((sm->t3_part & T3_PART_USER) && (part == T3_PART_CH || part == T3_PART_VFO)) {
+		return;		// the request's change waits for the de-registration: still on the TSCC
+	}
+#endif
 	#if CONFIG_SATELLITE_TLE
 	if ((sm->satellite_session || (sm->satellite_pending && sm->satellite_restore_config_pending)) &&
 	    !satellite_same_channel(sm)) {
@@ -1454,6 +1478,9 @@ static void set_zone(radio_sm_t *sm, uint16_t index, const zone_t *z)
 static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
 static void t3_off(radio_sm_t *sm);
 #endif
+#if CONFIG_DMR_TRUNK_TX
+static bool t3_part_wait(radio_sm_t *sm, uint8_t kind, uint16_t pos, uint16_t number, const channel_t *ch);
+#endif
 
 // A channel's own settings into the view, temporary changes dropped (P7)
 static void load_channel(radio_sm_t *sm, const channel_t *ch)
@@ -1507,6 +1534,11 @@ static void ysf_channel(const radio_sm_t *sm)
 // A channel change
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
+#if CONFIG_DMR_TRUNK_TX
+	if (t3_part_wait(sm, T3_PART_CH, pos, sm->zone.channels[pos], ch)) {
+		return;
+	}
+#endif
 #if CONFIG_DMR_TRUNK
 	// A trunked channel starts its system; any other leaves it. Another channel of the system running keeps the engine
 	bool kept = t3_channel(sm, sm->zone.channels[pos], ch);
@@ -1607,6 +1639,11 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25_TRUNK
 	if (p25_switch(sm, NULL, 0, RREQ_VFO, 0, now_ms))
 		return;
+#endif
+#if CONFIG_DMR_TRUNK_TX
+	if (t3_part_wait(sm, T3_PART_VFO, 0, 0, NULL)) {
+		return;
+	}
 #endif
 	if (!sm->vfo_seeded) {
 		bool keep = !sm->view.vfo && board_in_band(sm->view.ch.rx_hz, false);
@@ -3458,6 +3495,11 @@ static uint8_t data_deny(const radio_sm_t *sm)
 		// In a voice call the channel is busy; TXDENY_TRUNK's text is the last refused PTT's (t3.why)
 		return t3m.state == T3_FOLLOW ? TXDENY_BUSY : TXDENY_TRUNK;
 	}
+	if (sm->t3_on && t3_ms_deregistering(&t3m)) {
+		// Leaving the system: it takes no data during the de-registration, nor after it. A switch-off meanwhile
+		// sends no ARS deregistration (dmrDataServicePowerOff finds nothing it can send)
+		return TXDENY_BUSY;
+	}
 #endif
 	return TXDENY_NONE;
 }
@@ -4704,6 +4746,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	}
 	if (t3s.cfg.own_id == 0) {
 		t3s.cfg.own_id = sm->own_id;
+		t3s.own_radio = true;
 	}
 	if (!CONFIG_DMR_TRUNK_TX) {
 		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
@@ -4816,9 +4859,15 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	return diff;
 }
 
+static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms);
+
 // RADIO_T3_START: the debug link's staged system, on whatever channel the radio is on
 static void t3_start(radio_sm_t *sm, uint32_t now_ms)
 {
+	// A system is never scanned or watched (radio-features.md 2.1): a scan or dual watch still running would tune the
+	// radio off it, and that ends it. It ends where it began, the channel the radio comes back to; before t3_off, which
+	// clears a system that channel's own start left pending
+	scan_stop_seen(sm, true, now_ms);
 	t3_off(sm);
 	t3s = *radio_t3_staged();
 	radio_t3_fix(&t3s);
@@ -4910,6 +4959,21 @@ static void __attribute__((noinline)) t3_pick_tick(radio_sm_t *sm)
 // A channel selected (docs/spec/dmr-trunking-codeplug.md 4): a trunked one starts its system, or on the system running
 // takes the channel's talk target and talkgroups; an unavailable one leaves any; a conventional one leaves it. True:
 // the system running kept its engine and channel
+// Channel number (ch) is another channel of the system running, worked the same way (listen only or not, the same
+// DMR ID): the radio stays with the system there, so it doesn't de-register
+static bool t3_same_system(const radio_sm_t *sm, uint16_t number, const channel_t *ch)
+{
+	return number != 0 && ch->kind == CODEPLUG_KIND_DMR_TRUNK && sm->t3_on && t3s.sys == ch->system &&
+	       sm->t3_ch_rx == ch->rx_only && !(t3s.own_radio && t3s.cfg.own_id != sm->own_id);
+}
+
+// The system running goes on from channel number ch with its engine: the same system, and no key written since it
+// started (the system's records are keys, so a record saved elsewhere, a contact, keeps it too)
+static bool t3_stays(const radio_sm_t *sm, uint16_t number, const channel_t *ch)
+{
+	return t3_same_system(sm, number, ch) && sm->t3_kv == codeplug_kv_area_serial();
+}
+
 static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 {
 	if (number == 0 || ch->kind != CODEPLUG_KIND_DMR_TRUNK) {
@@ -4920,9 +4984,11 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	radio_t3v.fallback = 0;
 	radio_t3v.unavail = false;
 	sm->t3_tagged = true;
-	if (sm->t3_on && t3s.sys == ch->system && sm->t3_ch_rx == ch->rx_only && sm->t3_kv == codeplug_kv_serial()) {
-		// Another channel of the system running: the same TSCC, the new channel's talkgroups, and its talk target
-		// in place of a reply window's
+	if (t3_stays(sm, number, ch)) {
+		// Another channel of the system running: the same TSCC, the new channel's talkgroups and option, and its
+		// talk target in place of a reply window's
+		t3s.cfg.opts = (uint16_t)((t3s.cfg.opts & ~T3_OPT_ACCEPT_BAD_CRC) |
+					  (ch->accept_bad_crc ? T3_OPT_ACCEPT_BAD_CRC : 0u));
 		if (sm->t3_reply != 0) {
 			sm->t3_reply = 0;
 			dmr_repaint(sm);
@@ -4951,7 +5017,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		return false;
 	}
 	t3s.cfg.next_ctrl = t3s.ctrl_next != 0 ? t3_next_ctrl : NULL;
-	sm->t3_kv = codeplug_kv_serial();
+	sm->t3_kv = codeplug_kv_area_serial();
 	sm->t3_ch_rx = ch->rx_only;
 	if (!(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {
 		// The system code learned from the air (dmr-trunking-codeplug.md 1) only for listening: a radio that
@@ -5023,6 +5089,141 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 	}
 	tune(sm, now_ms);
 }
+
+#if CONFIG_DMR_TRUNK_TX
+static void persist(radio_sm_t *sm, uint32_t now_ms);
+static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_t pos);
+
+// A de-registration may go out now: a registration the engine sent was accepted (not listen only), PTT could key
+// there (tx_check: the TX inhibit, the test TX limit, the band, a critical battery, a receive-only channel), and no
+// stun, kill or hotspot holds the radio
+static bool t3_may_dereg(const radio_sm_t *sm)
+{
+	return sm->t3_on && t3_ms_may_deregister(&t3m) && !t3m.stunned && !t3m.killed && !sm->dmr_killed && !sm->hotspot &&
+	       tx_check(sm) == TXDENY_NONE;
+}
+
+// Channel number (ch) at position pos of the zone, or the VFO (kind T3_PART_VFO), is about to be selected. True: it
+// waits for the de-registration, which the next tick starts (off the start-up's call chain), as a user's request
+// leaves the system the radio is registered with there; or a change waits already, and the request moves it (a
+// channel's position is taken at once, so steps go on from it). A change that isn't the user's drops one waiting
+static bool t3_part_wait(radio_sm_t *sm, uint8_t kind, uint16_t pos, uint16_t number, const channel_t *ch)
+{
+	uint8_t now = sm->t3_part & T3_PART_KIND;
+	bool waiting = now == T3_PART_CH || now == T3_PART_VFO;
+	if ((sm->t3_part & T3_PART_USER) == 0) {
+		if (waiting) {
+			sm->t3_part = T3_PART_NONE;	// a scan, a detour, dual watch or a reload changes the channel
+			t3_leave(sm);
+		}
+		return false;
+	}
+	if (t3_same_system(sm, number, ch) && (now == T3_PART_NONE || (waiting && (sm->t3_part & T3_PART_START)))) {
+		sm->t3_part &= T3_PART_USER;	// back on the system before the de-registration went: no wait
+		return false;			// a channel of it registers again at most (t3_channel)
+	}
+	if (!waiting) {
+		if (now != T3_PART_NONE || !t3_may_dereg(sm)) {
+			return false;
+		}
+		sm->t3_part |= T3_PART_START;
+	}
+	sm->t3_part = (uint8_t)((sm->t3_part & (T3_PART_USER | T3_PART_START)) | kind);
+	if (kind == T3_PART_CH) {
+		sm->view.zone_pos = pos;
+	}
+	return true;
+}
+
+// The de-registration is over (answered, T_Dereg, or the TSCC lost): the engine stops, and a change that waited is made
+static void t3_part_end(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t kind = sm->t3_part & T3_PART_KIND;
+	sm->t3_part = kind == T3_PART_OFF ? (uint8_t)(T3_PART_OFF_LEFT | (sm->t3_part & T3_PART_THEN)) : T3_PART_NONE;
+	t3_leave(sm);	// a channel of the same system starts it afresh, registering again
+	if ((kind == T3_PART_VFO || kind == T3_PART_CH) && sm->dmr_keyed) {
+		// The burst still on the air (PTT ended the wait): ended on the system's channel before the retune, as t3_stop
+		dmr_end_keep(sm, true);
+	}
+	if (kind == T3_PART_VFO) {
+		enter_vfo(sm, now_ms);
+	} else if (kind == T3_PART_CH) {
+		uint16_t pos = sm->view.zone_pos;
+		select_position(sm, sm->view.zone_index, pos < sm->zone.count ? sm->zone.channels[pos] : 0, pos);
+		if (!sm->have_channels) {
+			enter_vfo(sm, now_ms);	// no channel left anywhere (a codeplug write meanwhile)
+			return;
+		}
+		tune(sm, now_ms);
+	} else {
+		return;
+	}
+	changed(sm);
+	persist(sm, now_ms);
+}
+
+// Every tick: a waiting change once its de-registration is over; switching off, the de-registration after the ARS one
+static void t3_part_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t kind = sm->t3_part & T3_PART_KIND;
+	if ((kind == T3_PART_CH || kind == T3_PART_VFO) && sm->hotspot) {
+		return;		// the hotspot took the radio meanwhile: the change waits until it gives the radio back
+	}
+	if (sm->t3_part & T3_PART_START) {
+		sm->t3_part &= (uint8_t)~T3_PART_START;
+		if (!t3_may_dereg(sm) || !t3_ms_deregister(&t3m, now_ms)) {
+			t3_part_end(sm, now_ms);	// the engine moved on meanwhile: the change now
+			return;
+		}
+	}
+	if (kind == T3_PART_OFF_WAIT && (!sm->power_off_busy || (int32_t)(now_ms - sm->t3_off_ms) >= (int32_t)RADIO_POWER_OFF_ARS_MS)) {
+		kind = t3_may_dereg(sm) && t3_ms_deregister(&t3m, now_ms) ? T3_PART_OFF : T3_PART_OFF_SKIP;
+		sm->t3_part = (uint8_t)(kind | (sm->t3_part & T3_PART_THEN));
+	}
+	if ((kind == T3_PART_CH || kind == T3_PART_VFO || kind == T3_PART_OFF) &&
+	    (!sm->t3_on || !t3_ms_deregistering(&t3m))) {
+		t3_part_end(sm, now_ms);
+	}
+}
+
+// Switching off (power_off_request): a change still waiting becomes the switch-off's de-registration, and is kept
+// for a switch-off canceled
+static void t3_part_off(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t kind = sm->t3_part & T3_PART_KIND;
+	bool waiting = kind == T3_PART_CH || kind == T3_PART_VFO;
+	bool sent = waiting && !(sm->t3_part & T3_PART_START);
+	sm->t3_part = sent ? T3_PART_OFF : t3_may_dereg(sm) ? T3_PART_OFF_WAIT : T3_PART_OFF_SKIP;
+	sm->t3_off_ms = now_ms;
+	if (waiting) {
+		sm->t3_part |= (uint8_t)(kind << 4);
+	}
+	t3_part_tick(sm, now_ms);
+}
+
+// Still running after all: a change that waited is made (its position is taken already), else the system the
+// switch-off left starts again
+static void t3_part_off_cancel(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t kind = sm->t3_part & T3_PART_KIND;
+	uint8_t then = (uint8_t)((sm->t3_part & T3_PART_THEN) >> 4);
+	sm->t3_part = T3_PART_NONE;
+	if (then != T3_PART_NONE) {
+		// Its de-registration on air goes on (the tick makes the change when it's over), one not sent yet goes first
+		sm->t3_part = (uint8_t)(then | (kind == T3_PART_OFF_WAIT ? T3_PART_START : 0u));
+		if (kind != T3_PART_OFF && kind != T3_PART_OFF_WAIT) {
+			t3_part_end(sm, now_ms);	// de-registered already, or nothing to send
+		}
+		return;
+	}
+	if (kind == T3_PART_OFF) {
+		t3_leave(sm);
+	}
+	if ((kind == T3_PART_OFF || kind == T3_PART_OFF_LEFT) && sm->t3_tagged && !sm->t3_on) {
+		sm->t3_pending = true;
+	}
+}
+#endif
 
 static void t3_request(radio_sm_t *sm, uint8_t cmd, uint32_t now_ms)
 {
@@ -5487,8 +5688,12 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 
 static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_DMR_TRUNK_TX
+	t3_part_tick(sm, now_ms);
+#endif
 	if (sm->t3_pending) {
 		sm->t3_pending = false;
+		scan_stop_seen(sm, false, now_ms);	// as t3_start's, where it is: the selected channel is the system's
 		t3_begin(sm, now_ms);
 	}
 	t3_fallback_tick(sm, now_ms);
@@ -6731,12 +6936,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_publish(sm);
 }
 
-// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does, and the
-// view counts it so the UI knows it was asked for and doesn't start the watch again
-static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+// A scan stop the UI follows: the view counts a dual watch stop, so the UI knows it ended and doesn't start the watch
+// again
+static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
 	if (dual_running(sm)) {
-		cancel = true;
 		sm->view.dual_stops++;
 #if CONFIG_DUAL_WATCH
 		// The user's stop, as dual_request's: the UI asks for nothing after it, so the other's go here
@@ -6744,6 +6948,12 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #endif
 	}
 	scan_stop(sm, cancel, now_ms);
+}
+
+// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does
+static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+{
+	scan_stop_seen(sm, cancel || dual_running(sm), now_ms);
 }
 
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
@@ -6795,6 +7005,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 }
 #else
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
+static inline void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
 #endif
@@ -9368,8 +9579,8 @@ static int zone_find(const zone_t *z, uint16_t number)
 	return -1;
 }
 
-// Zone zi, on channel number (or else near pos); false if the zone has no readable channel
-static bool select_in_zone(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_t pos)
+// Select a channel in zone zi. Only a manual zone change supplies a time and can wait for P25 deregistration.
+static bool select_in_zone(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_t pos, const uint32_t *request_ms)
 {
 	zone_t z;
 	uint16_t p;
@@ -9383,6 +9594,12 @@ static bool select_in_zone(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_
 	} else if (!find_channel(&z, pos < z.count ? pos : 0, 1, &p, &ch)) {
 		return false;
 	}
+#if CONFIG_P25_TRUNK
+	if (request_ms && p25_switch(sm, &ch, z.channels[p], RREQ_ZONE, zi, *request_ms))
+		return false;
+#else
+	(void)request_ms;
+#endif
 	set_zone(sm, zi, &z);
 	set_channel(sm, p, &ch);
 	sm->have_channels = true;
@@ -9394,11 +9611,11 @@ static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16
 {
 	uint16_t zones = codeplug_zone_count();
 	sm->have_channels = false;
-	if (zi < zones && select_in_zone(sm, zi, number, pos)) {
+	if (zi < zones && select_in_zone(sm, zi, number, pos, NULL)) {
 		return;
 	}
 	for (uint16_t i = 0; i < zones; i++) {
-		if (select_in_zone(sm, i, 0, 0)) {
+		if (select_in_zone(sm, i, 0, 0, NULL)) {
 			return;
 		}
 	}
@@ -9431,6 +9648,13 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 			zone = r->zone;
 			pos = r->pos;
 		}
+	}
+#endif
+#if CONFIG_DMR_TRUNK_TX
+	// On the way to the VFO (its de-registration first), a switch-off's too: power up there, as a channel change
+	// waiting has its position taken already (t3_part_wait)
+	if ((sm->t3_part & T3_PART_KIND) == T3_PART_VFO || ((sm->t3_part & T3_PART_THEN) >> 4) == T3_PART_VFO) {
+		vfo = true;
 	}
 #endif
 	st->vfo = vfo;
@@ -9798,6 +10022,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;
+#if CONFIG_DMR_TRUNK_TX
+	vfo = vfo || (sm->t3_part & T3_PART_KIND) == T3_PART_VFO;	// on its way there: a reload takes it there
+#endif
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	uint32_t sum = zone_sum(sm);	// read by the zone scan check below
@@ -10397,6 +10624,7 @@ enum {
 	RQ_KEEP_ROAM	= 1u << 2,	// a roaming search carries on
 	RQ_RETUNES	= 1u << 3,	// changes what the receiver is tuned to: a scan ends first (it stays where it is)
 	RQ_SELECTED	= 1u << 4,	// acts on the channel the receiver is on: in dual watch the selected one
+	RQ_SELECTS	= 1u << 5,	// picks another channel or the VFO (a change that may wait for a de-registration)
 };
 
 static const uint8_t req_flags[RREQ_COUNT] = {
@@ -10409,15 +10637,15 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_RETUNE] = RQ_KEEP_APRS,
 	[RREQ_ROAM] = RQ_KEEP_ROAM,
-	[RREQ_CH_STEP] = RQ_RETUNES,
-	[RREQ_ZONE_POS] = RQ_RETUNES,
-	[RREQ_ZONE] = RQ_RETUNES,
-	[RREQ_VFO] = RQ_RETUNES,
-	[RREQ_VFO_STEP] = RQ_RETUNES,
-	[RREQ_VFO_SET] = RQ_RETUNES,
-	[RREQ_VFO_TX] = RQ_RETUNES,
-	[RREQ_VFO_COPY] = RQ_RETUNES,
-	[RREQ_VFO_SFR] = RQ_RETUNES,
+	[RREQ_CH_STEP] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_ZONE_POS] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_ZONE] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_STEP] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_SET] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_TX] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_COPY] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_SFR] = RQ_RETUNES | RQ_SELECTS,
 	[RREQ_BANDWIDTH] = RQ_RETUNES,
 	[RREQ_TONE] = RQ_RETUNES,
 	[RREQ_MODE] = RQ_RETUNES,
@@ -10490,27 +10718,21 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 
 static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	zone_t z;
-	uint16_t pos;
-	channel_t ch;
 	if (busy || req->arg < 0 || req->arg >= codeplug_zone_count()) {
 		return;
 	}
-	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {
-#if CONFIG_P25_TRUNK
-		if (p25_switch(sm, &ch, z.channels[pos], RREQ_ZONE, (uint16_t)req->arg, now_ms))
-			return;
-#endif
-		set_zone(sm, (uint16_t)req->arg, &z);
-		set_channel(sm, pos, &ch);
-		sm->have_channels = true;
+	if (select_in_zone(sm, (uint16_t)req->arg, 0, 0, &now_ms)) {
 		tune(sm, now_ms);
 	}
 }
 
 static void vfo_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	if (busy || !VFO_AVAILABLE || (req->arg != 0) == sm->view.vfo) {
+	bool vfo = sm->view.vfo;
+#if CONFIG_DMR_TRUNK_TX
+	vfo = vfo || (sm->t3_part & T3_PART_KIND) == T3_PART_VFO;	// on its way there: back moves or ends the wait
+#endif
+	if (busy || !VFO_AVAILABLE || (req->arg != 0) == vfo) {
 		return;
 	}
 	if (req->arg != 0) {
@@ -10999,6 +11221,9 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
 			tune(sm, now_ms);	// the site may have removed us even if its answer was lost
 		}
 #endif
+#if CONFIG_DMR_TRUNK_TX
+		t3_part_off_cancel(sm, now_ms);
+#endif
 		return;
 	}
 #if CONFIG_FM_TX_TONES
@@ -11022,6 +11247,20 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
 	}
 #endif
 	sm->power_off_busy = CONFIG_DMR_DATA_CORE;	// data_tick clears it once the deregistration is out
+#if CONFIG_DMR_TRUNK_TX
+	t3_part_off(sm, now_ms);	// then the Tier III one
+#endif
+}
+
+bool radio_sm_power_off_busy(const radio_sm_t *sm)
+{
+#if CONFIG_DMR_TRUNK_TX
+	uint8_t kind = sm->t3_part & T3_PART_KIND;
+	if (kind == T3_PART_OFF_WAIT || kind == T3_PART_OFF) {
+		return true;
+	}
+#endif
+	return sm->power_off_busy;
 }
 
 static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
@@ -11229,6 +11468,21 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		dual_to_selected(sm, now_ms);
 	}
 #endif
+#if CONFIG_DMR_TRUNK_TX
+	uint8_t waiting = sm->t3_part & T3_PART_KIND;
+	// The VFO waited for used (a step, its TX frequency): the wait ends there, as PTT ends it on the channel chosen
+	bool vfo_use = waiting == T3_PART_VFO && !busy &&
+		       (req->type == RREQ_CH_STEP || req->type == RREQ_VFO_STEP || req->type == RREQ_VFO_TX);
+	if ((waiting == T3_PART_CH || waiting == T3_PART_VFO) && ((req->type == RREQ_PTT && req->arg != 0) || vfo_use)) {
+		if (!sm->hotspot) {
+			t3_part_end(sm, now_ms);	// no more waiting for the TSCC's answer, even with its burst on the air
+		}		// the hotspot holds the radio: the change waits for it (t3_part_tick)
+	} else if ((flags & RQ_SELECTS) != 0 && !dual_running(sm)) {
+		sm->t3_part |= T3_PART_USER;
+	} else if ((flags & RQ_RETUNES) != 0 && (waiting == T3_PART_CH || waiting == T3_PART_VFO)) {
+		return;		// an edit to the channel being left (its mode, bandwidth, tone, slot): moot
+	}
+#endif
 	switch (req->type) {
 	case RREQ_CH_STEP: ch_step_request(sm, req, busy, now_ms); break;
 	case RREQ_VFO_STEP: vfo_step_request(sm, req, busy, now_ms); break;
@@ -11378,6 +11632,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	default:
 		break;
 	}
+#if CONFIG_DMR_TRUNK_TX
+	sm->t3_part &= (uint8_t)~T3_PART_USER;
+#endif
 	persist(sm, now_ms);
 }
 

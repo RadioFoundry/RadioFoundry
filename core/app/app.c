@@ -63,7 +63,6 @@
 #endif
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
-#define POWER_OFF_DEREG_MS	(CONFIG_P25_TRUNK ? 3700 : 3000)	// allow for the last voice frame and deregistration
 
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.
@@ -73,9 +72,9 @@ static void power_off(bool knob, bool switched)
 {
 	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
-	radio_req_power_off();		// then what has to go out before the supply drops (DMR ARS or P25 deregistration)
+	radio_req_power_off();		// then what has to go out before the supply drops (DMR or P25 deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
-	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {
+	for (unsigned t = 0; t < RADIO_POWER_OFF_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);
 	}
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)

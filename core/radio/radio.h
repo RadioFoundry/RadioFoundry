@@ -543,7 +543,8 @@ typedef struct {
 				// looked at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
-	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
+	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle) or a trunked system's
+				// start: the UI keeps it off
 	// FM extras
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
 	bool tone_burst;	// TX: the 1750 Hz burst is on
@@ -932,8 +933,11 @@ void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 bool radio_power_off_wanted(void);
 // A transmission runs (radio_get_view's state, without the copy)
 bool radio_transmitting(void);
-// Switching off: the radio core sends what has to go out first (DMR ARS or P25 deregistration). radio_power_off_busy() is
-// true until that is done; the caller gives up after a few seconds (gotcha 7.4)
+// Switching off sends ARS followed by Tier III deregistration, or P25 deregistration.
+// Wait while radio_power_off_busy() is true, up to the longer enabled deadline (gotcha 7.4).
+#define RADIO_POWER_OFF_ARS_MS	3000u
+#define RADIO_POWER_OFF_DMR_MS	(RADIO_POWER_OFF_ARS_MS + (CONFIG_DMR_TRUNK_TX ? 2000u : 0u))
+#define RADIO_POWER_OFF_MS	(CONFIG_P25_TRUNK && RADIO_POWER_OFF_DMR_MS < 3700u ? 3700u : RADIO_POWER_OFF_DMR_MS)
 void radio_req_power_off(void);
 bool radio_power_off_busy(void);
 // The radio is still running after a power off (the knob holds the supply): back to normal operation
