@@ -392,6 +392,7 @@
  "screen.recent": "Chiamate recenti",
  "screen.roaming": "Roaming tra ripetitori",
  "screen.rx_group": "Ricezione di una chiamata di gruppo",
+ "screen.rx_p25_group": "Ricezione di una chiamata P25 trunking: il gruppo con il suo nome",
  "screen.rx_private": "Ricezione di una chiamata privata",
  "screen.incoming-call": "Chiamata in arrivo",
  "screen.home_t3_requesting": "Home, trunking: Richiesta TX mentre il PTT attende il sistema",

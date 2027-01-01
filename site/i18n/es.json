@@ -392,6 +392,7 @@
  "screen.recent": "Llamadas recientes",
  "screen.roaming": "Itinerancia entre repetidores",
  "screen.rx_group": "Recibir una llamada de grupo",
+ "screen.rx_p25_group": "Recibir una llamada P25 troncal: el grupo por su nombre",
  "screen.rx_private": "Recibir una llamada privada",
  "screen.incoming-call": "Llamada entrante",
  "screen.home_t3_requesting": "Inicio, troncal: Solicitud TX mientras PTT espera al sistema",

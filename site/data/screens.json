@@ -241,6 +241,12 @@
     "DMR"
    ]
   },
+  "rx_p25_group": {
+   "group": "calls",
+   "needs": [
+    "P25_TRUNK"
+   ]
+  },
   "rx_private": {
    "group": "calls",
    "needs": [

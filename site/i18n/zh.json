@@ -392,6 +392,7 @@
  "screen.recent": "最近通话",
  "screen.roaming": "中继台漫游",
  "screen.rx_group": "正在接收组呼",
+ "screen.rx_p25_group": "正在接收 P25 集群呼叫：以名称显示通话组",
  "screen.rx_private": "正在接收个呼",
  "screen.incoming-call": "来电",
  "screen.home_t3_requesting": "主屏幕，集群：PTT 等待系统时显示请求发射",
