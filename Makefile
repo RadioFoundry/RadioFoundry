@@ -86,6 +86,14 @@ $(foreach f,$(sort $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN)),$(eval CONFIG_$(f)
 include config/features.mk
 include platform/third_party.mk
 include platform/$(PLATFORM)/platform.mk
+# A GCC other than the platform's pinned one (platform.toml [toolchain] version) builds an image CI didn't, which can
+# differ and may not fit (issue #2526): said once, at the top level, for a build rather than a query
+ifeq ($(MAKELEVEL),0)
+ifeq ($(filter clean print-%,$(MAKECMDGOALS)),)
+TOOLCHAIN_NOTE := $(shell tools/platform_toolchain.sh $(PLATFORM) check $(CC) 2>/dev/null)
+$(if $(TOOLCHAIN_NOTE),$(warning $(TOOLCHAIN_NOTE)))
+endif
+endif
 $(TP_CHECK)
 
 # Hardware build options: hardware versions one image can't serve (a radio sold with UHF and VHF boards). board.mk names
