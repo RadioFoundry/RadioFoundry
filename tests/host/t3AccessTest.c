@@ -1520,6 +1520,209 @@ static void test_deregister_no_answer(void)
 	CHECK(ms.reg == T3_REG_OK && ms.reg_area != 0, "registered again after the TSCC accepts");
 }
 
+// Only a registration this engine sent and the TSCC accepted may be undone (6.4.6): not on a site that registers nobody
+// (Reg 0), listen only, before the answer, after a refusal or a de-registration. A stunned radio may (6.4.9.0)
+static void test_may_deregister(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, false);
+	camp(&ms);
+	frames(&ms, 20);
+	CHECK(ms.reg == T3_REG_NOT_NEEDED && !t3_ms_may_deregister(&ms) && !t3_ms_deregister(&ms, T) && nsent == 0,
+	      "Reg 0: nothing to undo");
+	setup(T3_OPT_PRIVATE | T3_OPT_LISTEN_ONLY, true);
+	camp(&ms);
+	frames(&ms, 20);
+	CHECK(!t3_ms_may_deregister(&ms) && !t3_ms_deregister(&ms, T) && nsent == 0, "listen only: nothing");
+	setup(T3_OPT_PRIVATE, true);
+	camp(&ms);
+	CHECK(!t3_ms_may_deregister(&ms), "camped, not registered yet");
+	for (int i = 0; i < 10 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && !t3_ms_may_deregister(&ms), "registration sent, unanswered: nothing");
+	t3_csbk_t n = ack(T3_OP_C_ACKD, T3_RC_REG_REFUSED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &n);
+	CHECK(!t3_ms_may_deregister(&ms), "refused: nothing");
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_may_deregister(&ms), "registered");
+	t3_ms_set_stunned(&ms, true);
+	CHECK(t3_ms_may_deregister(&ms), "stunned: still may");
+	t3_ms_set_stunned(&ms, false);
+	CHECK(t3_ms_deregister(&ms, T) && t3_ms_deregistering(&ms), "de-registering");
+	frames(&ms, 2);
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(!t3_ms_deregistering(&ms) && ms.deregistered && !t3_ms_may_deregister(&ms), "de-registered: nothing more");
+
+	// Other talkgroups (T3_OPT_REG_TG): their registration waits T3_REG_TG_DELAY_MS, and the record held meanwhile
+	// is still one to undo
+	setup(T3_OPT_PRIVATE | T3_OPT_REG_TG, true);
+	cfg.tg[1].flags = 0;
+	camp_registered(&ms);
+	cfg.tg[1].flags = T3_TG_LISTEN | T3_TG_TALK;
+	t3_ms_groups_changed(&ms, T);
+	CHECK(ms.reg == T3_REG_NEEDED && t3_ms_may_deregister(&ms), "new talkgroups waiting: may");
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	frames(&ms, 4);
+	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER && sent[0].u.rand.kind == T3_SK_REGISTRATION &&
+	      sent[0].u.rand.options == 0, "the de-registration sent");
+	CHECK(sent[0].u.rand.extra == (T3_TRG_SYSCODE << 2) && sent[0].u.rand.dst == ms.syscode,
+	      "to the system code, not the talk group (6.4.6)");
+
+	// A PDU taken with a bad CRC (Accept invalid CRC): may; nothing goes until a good one
+	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+	camp_registered(&ms);
+	aloha_on = false;
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_ALOHA };
+	p.u.aloha = al;
+	uint8_t d[T3_CSBK_BYTES];
+	t3_csbk_build(&p, T3_CRC_MASK_CSBK, d);
+	d[10] ^= 0x01;
+	for (int i = 0; i < 2; i++) {
+		T += 60;
+		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+		poll_all(&ms);
+	}
+	CHECK(ms.unverified && t3_ms_may_deregister(&ms) && t3_ms_deregister(&ms, T), "unverified: may");
+	frames(&ms, 10);
+	CHECK(nsent == 0, "held while unverified");
+	aloha_on = true;
+	frames(&ms, 10);
+	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
+
+	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
+	for (int k = 0; k < 2; k++) {
+		setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+		camp_registered(&ms);
+		aloha_on = false;
+		t3_aloha_t bad = al;
+		if (k == 0) {
+			bad.reg = false;
+		} else {
+			t3_syscode_t s = { T3_MODEL_LARGE, 12, (uint16_t)(5u ^ (1u << (t3_site_bits(T3_MODEL_LARGE) - 1u))),
+					   T3_PAR_AB };
+			bad.syscode = t3_syscode_join(&s);
+		}
+		t3_csbk_t b = { .lb = true, .op = T3_OP_C_ALOHA };
+		b.u.aloha = bad;
+		t3_csbk_build(&b, T3_CRC_MASK_CSBK, d);
+		d[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && ms.reg_held && t3_ms_may_deregister(&ms), "bad-CRC %s: the record stands",
+		      k ? "other area" : "Reg 0");
+		CHECK(k == 1 || ms.reg == T3_REG_OK, "Reg 0 unverified: still registered (reg %s)", t3_reg_name(ms.reg));
+		aloha_on = true;
+		frames(&ms, 20);
+		// The other area's unverified Aloha left the radio listening: the good one registers it again, as before
+		CHECK(!ms.unverified && (k == 1 ? nsent >= 1 && ms.ax.svc == T3_SVC_REGISTER :
+					 ms.reg == T3_REG_OK && nsent == 0 && t3_ms_may_deregister(&ms)),
+		      "good again: %s, sent %d", k ? "registering again" : "no new registration", nsent);
+	}
+
+	// Roamed since: a site that registers nobody, or one of another registration area, holds no record of the radio
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	al.reg = false;
+	frames(&ms, 2);
+	CHECK(ms.reg == T3_REG_NOT_NEEDED && !t3_ms_may_deregister(&ms), "Reg 0 site: nothing");
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	t3_syscode_t o = { T3_MODEL_LARGE, 12, (uint16_t)(5u ^ (1u << (t3_site_bits(T3_MODEL_LARGE) - 1u))), T3_PAR_AB };
+	al.syscode = t3_syscode_join(&o);
+	send_aloha(&ms);	// its Aloha, before the registration there goes
+	CHECK(ms.reg == T3_REG_NEEDED && nsent == 0 && !t3_ms_may_deregister(&ms), "another area: nothing (reg %s)",
+	      t3_reg_name(ms.reg));
+}
+
+// From a call: a talkgroup call heard is left at once, the radio's own call ends with its P_MAINT first; the request
+// goes once back on the TSCC. Never back: T_Dereg ends it all the same
+static void test_deregister_from_call(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 159, 2, TG_B, CALLER);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && t3_ms_may_deregister(&ms), "following a talkgroup call");
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	poll_all(&ms);
+	CHECK(ms.state == T3_CAMPED && tuned.chan.rx_hz == RX(TSCC_LCN), "back on the TSCC");
+	frames(&ms, 4);
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent[0].u.rand.kind == T3_SK_REGISTRATION &&
+	      sent[0].u.rand.options == 0 && !sent_act[0].payload, "the de-registration, on the TSCC");
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(ms.ax.result == T3_RES_DONE && ms.deregistered, "de-registered");
+
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "own call");
+	frames(&ms, 2);
+	g = grant(T3_OP_TV_GRANT, 159, 2, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.call.ours, "following our call");
+	nsent = 0;
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	frames(&ms, 10);
+	int maints = 0, at = -1;
+	for (int i = 0; i < nsent; i++) {
+		maints += sent[i].op == T3_OP_P_MAINT && sent_act[i].payload;
+		if (sent[i].op == T3_OP_C_RAND && at < 0) {
+			at = i;
+		}
+	}
+	CHECK(maints == T3_N_MAINT && at == T3_N_MAINT && sent[at].u.rand.kind == T3_SK_REGISTRATION &&
+	      sent[at].u.rand.options == 0, "P_MAINT, then the de-registration: %d, at %d", maints, at);
+
+	// An answer owed on the call (a radio check on the payload channel) goes first, then P_MAINT, then the request
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "own call");
+	frames(&ms, 2);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "following our call");
+	frames(&ms, 2);
+	nsent = 0;
+	t3_csbk_t h = ahoy(T3_SK_REGISTRATION, false, OWN, T3_ID_TSI);
+	rx(&ms, 2, &h);
+	CHECK(ms.tx.count == 1 && !ms.tx.then_return, "the answer owed");
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	frames(&ms, 10);
+	maints = 0;
+	at = -1;
+	for (int i = 0; i < nsent; i++) {
+		maints += sent[i].op == T3_OP_P_MAINT && sent_act[i].payload;
+		if (sent[i].op == T3_OP_C_RAND && at < 0) {
+			at = i;
+		}
+	}
+	CHECK(nsent >= 1 && sent[0].op != T3_OP_P_MAINT && sent[0].u.ack.reason == T3_RC_MS_ACCEPTED, "the answer first");
+	CHECK(maints == T3_N_MAINT && at == T3_N_MAINT + 1 && sent[at].u.rand.options == 0,
+	      "then P_MAINT and the de-registration: %d, at %d", maints, at);
+
+	// No way back to the TSCC (the disconnect never gets its slot): over at T_Dereg
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "own call");
+	frames(&ms, 2);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "following our call");
+	uint32_t deadline = T + T3_DEREG_MS;
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	T = deadline - 1u;
+	poll_all(&ms);
+	CHECK(t3_ms_deregistering(&ms), "before T_Dereg");
+	T = deadline;
+	poll_all(&ms);
+	CHECK(!t3_ms_deregistering(&ms) && ms.ax.result == T3_RES_TIMEOUT, "T_Dereg: %s", t3_res_name(ms.ax.result));
+}
+
 static void test_receive_rules(void)
 {
 	t3_ms_t ms;
@@ -4283,6 +4486,8 @@ int main(void)
 	test_ip_advice();
 	test_deregister();
 	test_deregister_no_answer();
+	test_may_deregister();
+	test_deregister_from_call();
 	test_receive_rules();
 	test_one_carrier_site();
 	test_per_slot_lcn();

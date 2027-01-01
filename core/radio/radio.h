@@ -933,8 +933,10 @@ void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 bool radio_power_off_wanted(void);
 // A transmission runs (radio_get_view's state, without the copy)
 bool radio_transmitting(void);
-// Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
-// true until that is done; the caller gives up after a few seconds (gotcha 7.4)
+// Switching off: the radio core sends what has to go out first (the ARS, then the Tier III deregistration).
+// radio_power_off_busy() is true until that is done; the caller gives up after RADIO_POWER_OFF_MS (gotcha 7.4)
+#define RADIO_POWER_OFF_ARS_MS	3000u	// the ARS deregistration's time; the Tier III one starts after it, even if late
+#define RADIO_POWER_OFF_MS	(RADIO_POWER_OFF_ARS_MS + (CONFIG_DMR_TRUNK_TX ? 2000u : 0u))	// ... and has T_Dereg
 void radio_req_power_off(void);
 bool radio_power_off_busy(void);
 // The radio is still running after a power off (the knob holds the supply): back to normal operation
