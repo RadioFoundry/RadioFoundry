@@ -2558,8 +2558,8 @@ static void tx_poll(uint32_t now)
 // the next. A dedicated RC burst (BPTC, CRC-7 and color code checked) is obeyed the first time: the sender may send it
 // only once (-2 6.3.5). One embedded in a voice burst F is checked by its 7-bit CRC alone, which an ordinary burst F's
 // null fragment passes once in 128, so it needs a second within DMR_CALL_RC_CONFIRM_MS; the site repeats it every
-// 360 ms. A cease request is handled like a cease command, under the same rule. Power commands are only counted:
-// the radio keeps the power it was set to
+// 360 ms. So does a dedicated one the modem is less sure of (DMR_RC_WEAK). A cease request is handled like a cease
+// command, under the same rule. Power commands are only counted: the radio keeps the power it was set to
 static void rc_heard(uint32_t arg, uint32_t now)
 {
 	int c = dmrFecRcInfoDecode((uint16_t)(arg & 0x7FFu));
@@ -2572,9 +2572,9 @@ static void rc_heard(uint32_t arg, uint32_t now)
 	stats.rc_last = (uint8_t)c;
 	if ((c != DMR_RC_CEASE && c != DMR_RC_CEASE_REQUEST) || s.tx != TX_ON || s.stop_req)
 		return;
-	bool embedded = ((arg >> 16) & DMR_RC_EMBEDDED) != 0;
+	bool confirm = ((arg >> 16) & (DMR_RC_EMBEDDED | DMR_RC_WEAK)) != 0;
 
-	if (!embedded || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
+	if (!confirm || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
 		s.stop_req = true;
 		s.ceased = true;
 		stats.rc_ceased++;
