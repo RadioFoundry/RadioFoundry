@@ -171,7 +171,7 @@ void d578uv_tone_stop(void);
 #if CONFIG_APRS || CONFIG_CROSSBAND
 // The RF chip's audio input for PB9 with the microphone muted (on: only while keyed in FM), or the microphone again
 // (radio_d578uv.c)
-bool d578uv_line_in(bool on);
+bool d578uv_line_in(bool on, bool boost);
 #endif
 #if CONFIG_CROSSBAND
 // Crossband repeat (hal_rx2_t.relay; tone_d578uv.c): side B's audio from PC0 to the transmitter, once keyed in FM. False

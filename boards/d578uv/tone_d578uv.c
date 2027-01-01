@@ -127,7 +127,7 @@ bool d578uv_afsk_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, u
 	    space_hz != AFSK_SPACE_HZ) {
 		return false;
 	}
-	if (!d578uv_line_in(true)) {
+	if (!d578uv_line_in(true, true)) {
 		return false;
 	}
 #if D578UV_RF_WX
@@ -141,7 +141,7 @@ bool d578uv_afsk_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, u
 	pwm_start();
 	if (!sample_tap_afsk(&o, TAP_HZ, tones, nbits, baud, mark_hz, space_hz, (uint8_t)(a > 127u ? 127u : a))) {
 		d578uv_tone_stop();
-		d578uv_line_in(false);
+		d578uv_line_in(false, false);
 		return false;
 	}
 	return true;
@@ -155,7 +155,7 @@ bool d578uv_afsk_tx_busy(void)
 void d578uv_afsk_tx_stop(void)
 {
 	d578uv_tone_stop();
-	d578uv_line_in(false);
+	d578uv_line_in(false, false);
 }
 #endif
 
@@ -169,8 +169,10 @@ void d578uv_afsk_tx_stop(void)
 #define RELAY_BLOCK		32u	// samples in half of the readings (sample_tap.h: a quarter of the ring, four readings each)
 #define RELAY_OUT		256u	// duties, 10.7 ms
 #define RELAY_LEAD		(3u * RELAY_BLOCK)	// the writer ahead of the DMA at the start
-// The most it sends, in duty steps, as APRS's tones: about 3.3 kHz of deviation on a WX4818N, 2.75 kHz on a QA4818N
-#define RELAY_PEAK_WX		76
+// The most it sends, in duty steps. On a WX4818N at the voice drive, measured with touch tones: 76 gave peaks up to
+// 4.6 kHz on a 25 kHz channel and 2.7 kHz on a 12.5 kHz one, over the narrow channel's 2.5 kHz. On a QA4818N as
+// APRS's tones, about 2.75 kHz
+#define RELAY_PEAK_WX		66
 #define RELAY_PEAK_QA		125
 #define RELAY_TIM_N		6u
 #define RELAY_TIMER		MCU_TIM(RELAY_TIM_N)
@@ -218,7 +220,7 @@ static void relay_out_stop(void)
 
 bool d578uv_relay_start(void)
 {
-	if (relay_on || sample_tap_rx_running() || sample_tap_tx_running() || !d578uv_line_in(true)) {
+	if (relay_on || sample_tap_rx_running() || sample_tap_tx_running() || !d578uv_line_in(true, false)) {
 		return false;
 	}
 #if D578UV_RF_WX
