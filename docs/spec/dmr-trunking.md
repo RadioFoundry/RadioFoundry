@@ -161,7 +161,8 @@ While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.u
 register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that. It
 doesn't hold the wake of a sleeping TSCC (7.19), which answers no PDU (a sleeping TSCC sends none that could end it):
 hunting from a TSCC that hibernates, a request is taken, the wake goes, and the request waits for a PDU that passes,
-such as the woken TSCC's Aloha, or ends on its timers (TRand_TC). Camped on an awake one, it's refused as before.
+such as the woken TSCC's Aloha, or ends on its timers (TRand_TC). Camped, it's refused as before, also in the few
+seconds a quiet TSCC is still camped on before T_Nosig starts the hunt (6.3.3.1 c).
 Camped, an access under way when a PDU fails its check waits the same way and still ends on its timers.
 
 ### 6.1 States
