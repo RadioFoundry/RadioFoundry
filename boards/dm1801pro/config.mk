@@ -35,5 +35,6 @@ BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+BOARD_NOT_WRITTEN += NET_WEBCTL_MIC	# its network link is PPP on the programming cable: the page's 16-bit audio is too much for it, and ADPCM isn't written there
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

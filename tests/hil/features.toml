@@ -512,6 +512,10 @@ spec = "docs/spec/tcp-services.md"
 switch = "NET_USRP"
 spec = "docs/spec/usb-audio.md"
 
+[feature.net_webctl_mic]
+switch = "NET_WEBCTL_MIC"
+spec = "docs/spec/tcp-services.md"
+
 [feature.net_aprsis]
 switch = "NET_APRSIS"
 spec = "docs/spec/aprs.md"
