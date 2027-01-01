@@ -2658,6 +2658,65 @@ static void test_dual_watch(void)
 	req(RREQ_MONITOR, 0);
 	dual_stop();
 
+#if CONFIG_FM_TX_TONES
+	// The tone burst key with B (FM) selected and the receiver on A (DMR): it keys B, as PTT does, and isn't refused for
+	// A's mode. The watch goes on after it
+	dual(dmr, far, 1);
+	CHECK(wait_on(dmr, 2500));
+	hw.has_tx_tone = true;
+	req(RREQ_TONE_BURST_KEY, 1);
+	CHECK(on_ref(far) && sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
+	run(RADIO_BURST_MIN_MS + 200);
+	req(RREQ_TONE_BURST_KEY, 0);
+	run(100);
+	CHECK(sm.view.state != RS_TX && !sm.view.tone_burst && sm.view.scan == SCAN_DUAL);
+	CHECK(wait_on(dmr, 4000));
+	dual_stop();
+	// A (DMR) selected and the receiver on B (FM) with a call: a DMR channel takes no burst. It is refused, B isn't
+	// keyed, and the receiver stays on B with the call playing
+	dual(dmr, far, 0);
+	CHECK(wait_on(far, 2500));
+	signal_on(0, sm.view.ch.rx_hz, 20, no_tone);
+	run(500);
+	CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio);
+	int rx_calls = hw.rx_calls, tx_calls = hw.tx_calls;
+	req(RREQ_TONE_BURST_KEY, 1);
+	run(200);
+	CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio && !sm.view.tone_burst);
+	CHECK(hw.rx_calls == rx_calls && hw.tx_calls == tx_calls);
+	req(RREQ_TONE_BURST_KEY, 0);
+	run(100);
+	CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio && sm.view.scan == SCAN_DUAL);
+	// The TX inhibit refuses it the same way, B's call playing on, with FM selected on the other side
+	dual(home, far, 0);
+	run(100);
+	CHECK(on_ref(far) && hw.audio);
+	sm.set.tx_inhibit = true;
+	rx_calls = hw.rx_calls;
+	req(RREQ_TONE_BURST_KEY, 1);
+	run(100);
+	CHECK(on_ref(far) && hw.audio && hw.rx_calls == rx_calls && hw.tx_calls == tx_calls);
+	req(RREQ_TONE_BURST_KEY, 0);
+	sm.set.tx_inhibit = false;
+	// So does Home being receive only
+	uint16_t home_ch = zone.channels[0];
+	chans[home_ch].rx_only = true;
+	req(RREQ_TONE_BURST_KEY, 1);
+	run(100);
+	CHECK(on_ref(far) && hw.audio && hw.rx_calls == rx_calls && hw.tx_calls == tx_calls);
+	req(RREQ_TONE_BURST_KEY, 0);
+	chans[home_ch].rx_only = false;
+	// Allowed again: the burst interrupts the call and keys Home, the selected channel
+	req(RREQ_TONE_BURST_KEY, 1);
+	CHECK(on_ref(home) && sm.view.state == RS_TX && sm.view.tone_burst);
+	run(RADIO_BURST_MIN_MS + 200);
+	req(RREQ_TONE_BURST_KEY, 0);
+	run(100);
+	CHECK(sm.view.state != RS_TX && sm.view.scan == SCAN_DUAL);
+	hw.sig[0].hz = 0;
+	dual_stop();
+#endif
+
 	// Changes for now stay with their channel while the receiver hops: B's bandwidth (a retuning change: the UI starts
 	// the watch again), and power and squelch asked for with the receiver on the other channel go to the selected one
 	req(RREQ_ZONE, 0);
