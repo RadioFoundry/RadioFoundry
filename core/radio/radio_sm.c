@@ -4194,6 +4194,12 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
 	}
+	if (sm->t3_sending || dmr_call_data_busy()) {
+		// A list in flight (a wake, the last send) keeps the shared bursts: refused as the stack would, untouched
+		t3_count8(&radio_t3v.send_data_busy);
+		t3_send_refused(&radio_t3v.send_stack, now_ms);
+		return;
+	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
 		if (!key_tx(sm, sm->view.ch.tx_hz, mode_bw(sm->view.ch.mode, sm->view.ch.bw), sm->view.power, &none)) {
@@ -4243,18 +4249,21 @@ static void t3_wake(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 {
 	t3_wake_t r = T3_WAKE_REFUSED;
 	if (!sm->t3_tune_held && !t3_ptt_talking(sm) && tx_check(sm) == TXDENY_NONE) {
-		dmr_data_source_t src = { .next = t3_send_next, .done = t3_wake_done, .ctx = sm, .count = 1, .tag = "t3wake" };
-		memcpy(sm->t3_send_burst[0], a->burst, T3_CSBK_BYTES);
-		sm->t3_send_udt = false;
-		sm->t3_send_n = 1;
-		sm->t3_send_left = 1;
-		if (!dmr_call_channel_clear(now_ms) || dmr_call_data_busy()) {
-			r = T3_WAKE_BUSY;
-		} else if (dmr_key(sm) && dmr_call_data_tx(&src)) {
-			sm->t3_sending = true;
-			return;
+		if (sm->t3_sending || dmr_call_data_busy() || !dmr_call_channel_clear(now_ms)) {
+			r = T3_WAKE_BUSY;	// a list in flight keeps the shared bursts; the engine asks again shortly
+		} else {
+			dmr_data_source_t src = { .next = t3_send_next, .done = t3_wake_done, .ctx = sm, .count = 1,
+						  .tag = "t3wake" };
+			memcpy(sm->t3_send_burst[0], a->burst, T3_CSBK_BYTES);
+			sm->t3_send_udt = false;
+			sm->t3_send_n = 1;
+			sm->t3_send_left = 1;
+			if (dmr_key(sm) && dmr_call_data_tx(&src)) {
+				sm->t3_sending = true;
+				return;
+			}
+			sm->t3_send_left = 0;
 		}
-		sm->t3_send_left = 0;
 	}
 	t3_ms_woke(&t3m, now_ms, r);
 }

@@ -1499,6 +1499,8 @@ static void test_deregister(void)
 
 // ---- A hibernating TSCC (dmr-trunking.md 7.19) ----
 
+static t3_csbk_t move(uint8_t mask, uint32_t ms_addr, uint16_t lpcn);
+
 #define OTHER_LCN	160	// another control channel of the system, hunted in a pass
 
 // Gen_Site_Params with the Hibernating_Flag set or clear (7.2.40)
@@ -1574,6 +1576,16 @@ static void test_hib_hunt(void)
 	quiet(&ms, 3 * T3_DWELL_MS);
 	CHECK(ms.state == T3_HUNT && ntune > tunes && !t3_ms_may_request(&ms), "hunting as usual");
 	CHECK(!t3_ms_request(&ms, T, TG_A, true, false) && nwake == 0, "no request");
+
+	// Sent to another TSCC (C_MOVE): the flag was the site left's, so a silent new one is hunted from as usual
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	t3_csbk_t m = move(0, 0, OTHER_LCN);
+	rx(&ms, 1, &m);
+	CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == RX(OTHER_LCN) && !ms.hib, "moved: the flag dropped");
+	quiet(&ms, T3_NOSIG_MS + 300);
+	tunes = ntune;
+	quiet(&ms, 3 * T3_DWELL_MS);
+	CHECK(ms.state == T3_HUNT && !ms.hib && ntune > tunes, "the new TSCC silent: hunting as usual");
 }
 
 // A call request on a hibernating TSCC: the radio wakes it, waits for its Aloha, then asks by random access. While
@@ -1610,6 +1622,18 @@ static void test_hib_wake(void)
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
 	frames(&ms, 1);
 	CHECK(ms.state == T3_CAMPED && sent_rand(&ms), "confirmed, the request sent");
+
+	// Camped and quiet with its carrier still keyed (idle bursts, the AT bits known): no random access into it, the
+	// wake goes first and the request waits for its Aloha
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	aloha_on = false;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	frames(&ms, 8);
+	CHECK(nwake == 1 && nsent == 0, "the wake, no C_RAND into it (%d sent)", nsent);
+	aloha_on = true;
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha: the request");
 
 	// The channel busy (listen before talk): the wake again a little later
 	hib_asleep(&ms, T3_OPT_PRIVATE);
@@ -1648,6 +1672,17 @@ static void test_hib_wake_fails(void)
 	int tunes = ntune;
 	quiet(&ms, 3 * T3_DWELL_MS);
 	CHECK(ms.state == T3_HUNT && ntune > tunes && !t3_ms_may_request(&ms), "the hunt goes on");
+
+	// The request ends before the wake goes (PTT released during the settle back on it): no wake for nothing
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	CHECK(ms.wake == 1 && nwake == 0, "the wake due, after the settle");
+	t3_ms_cancel(&ms, T);
+	quiet(&ms, T3_SETTLE_MS + 300);
+	CHECK(nwake == 0 && ms.wake == 0 && ms.hib && ms.st.wake_fails == 0, "canceled: no wake");
 
 	// Up, but no Aloha in T3_HIB_ALOHA_MS: the same
 	hib_asleep(&ms, T3_OPT_PRIVATE);

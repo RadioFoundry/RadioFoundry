@@ -138,6 +138,7 @@ static void send_udt(t3_ms_t *ms, uint8_t slot)
 }
 
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r);
+static bool hib_asleep(const t3_ms_t *ms, uint32_t now);
 static bool is_voice(t3_svc_t s);
 
 // The radio can be sent to this receive frequency
@@ -905,6 +906,7 @@ static uint8_t ask_kind(t3_svc_t svc)
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
+	ms->wake = T3_HIB_NONE;	// a wake is for the access: ended (PTT released, refused, lost), none is sent for it
 #if CONFIG_DMR_TRUNK_GW
 	if (ms->tel.phase == T3_TEL_DIALING) {
 		// Granted: the call (tel_follow) or the data went. Ended otherwise (cancelled, refused, timed out, the short
@@ -1206,6 +1208,9 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		}
 		if (!ms->aloha_here) {
 			return;
+		}
+		if (ms->wake != T3_HIB_NONE || (ms->ax.tries == 0 && hib_asleep(ms, now))) {
+			return;	// a sleeping TSCC hears no random access: woken first (hib_wake), its Aloha lets it go
 		}
 		if (!permitted(ms, at_known, at_busy)) {
 			// A barred or withdrawn slot costs no try. Draw a new slot 1 to Backoff frames out (6.2.1.1.6)
@@ -2035,6 +2040,18 @@ static void heard_fid(t3_ms_t *ms, uint32_t now, uint8_t fid)
 
 static bool weak(const t3_ms_t *ms, int16_t dbm);
 
+// Another TSCC (a hunt, C_MOVE, a vote, P_CLEAR): what the one left said of its hibernation was for the site left
+// (6.7.1.8), and so was a wake of it
+static void set_tscc(t3_ms_t *ms, const t3_chan_t *c)
+{
+	if (c->rx_hz != ms->tscc.rx_hz) {
+		ms->hib = false;
+		ms->hib_away = false;
+		ms->wake = T3_HIB_NONE;
+	}
+	ms->tscc = *c;
+}
+
 static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t3_aloha_t *a)
 {
 	if (ms->state == T3_HUNT && ms->hunt_strict && ms->cfg->leave_dbm != 0 && ms->level_dbm != 0 &&
@@ -2059,10 +2076,7 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		}
 		ms->weak_failed = false;
 		ms->state = T3_CAMPED;
-		if (ms->tuned.rx_hz != ms->tscc.rx_hz) {
-			ms->hib = false;	// its information was for the site left (6.7.1.8)
-		}
-		ms->tscc = ms->tuned;
+		set_tscc(ms, &ms->tuned);
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
 		ms->other_fid_ms = 0;
@@ -2128,7 +2142,7 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_LOST);
 	}
-	ms->tscc = c;
+	set_tscc(ms, &c);
 	ms->confirmed = false;
 	ms->massreg = false;
 	ms->tscc_slots = 0;
@@ -2247,7 +2261,7 @@ static void vote_end(t3_ms_t *ms, uint32_t now, bool moving)
 		a->conf_prio = a->adj_prio;
 		a->adj_prio = conf;
 		a->dbm = ms->vote.home_dbm;
-		ms->tscc = to;
+		set_tscc(ms, &to);
 		ms->tuned.cc = to.cc;
 		ms->confirmed = false;
 		ms->weak_hold_until = 0;	// the hold was on the TSCC left
@@ -2450,7 +2464,7 @@ static void on_payload(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_csbk_t 
 				if (c.cc == T3_CC_ANY) {
 					c.cc = ms->tscc.cc;
 				}
-				ms->tscc = c;
+				set_tscc(ms, &c);
 			}
 			return_to_tscc(ms, now);
 		}
