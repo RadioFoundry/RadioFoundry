@@ -483,3 +483,27 @@ test("nand copy: the log says what happened, with no unique ID in it", async () 
 	assert.ok(!text.toLowerCase().includes(copy.uid));
 	assert.ok(lines.length < 40);
 });
+
+test("nand copy: a READ of several blocks cut short after the loader counted an ECC failure lists only the block that had it", async () => {
+	const sim = chip(64);
+	sim.eccAt.add(21 * BLOCK);
+	let reads = 0;
+	// the third READ asks for blocks 16 to 23: the loader reads all eight, and the reply stops inside block 17
+	const { copy, run } = await start(sim, { reply: (b, op) => (op === OP.READ && ++reads === 3 ? b.slice(0, BLOCK + 2000) : b) });
+	await run();
+	assert.ok(reads > 3 && copy.finished && same(copy, sim));
+	assert.deepEqual(copy.ecc, [[21 * BLOCK, 22 * BLOCK]]);
+});
+
+test("nand copy: blocks the chip's table lists don't count toward the limit of blocks not read", { timeout: 60000 }, async () => {
+	const sim = chip(24 * 32);
+	const listed = [2, 3, 4, 5, 6, 7, 8, 9, 10];	// nine: 288 blocks of 4 KB, past the limit of 256
+	sim.nand[0] = table(listed.map((b, i) => [b, 12 + i]));
+	for (const b of listed) for (let a = b * ERASE; a < (b + 1) * ERASE; a += BLOCK) sim.busyAt.add(a);
+	const { copy, run } = await start(sim);
+	await run();
+	assert.ok(copy.finished);
+	assert.equal(copy.unread.length, listed.length * 32);
+	assert.deepEqual(copy.bad, listed);
+	assert.equal(copy.doubtful, 0);
+});

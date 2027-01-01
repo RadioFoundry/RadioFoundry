@@ -2408,8 +2408,9 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				}
 				prog.el.remove();
 			}
-			// the backup holds the whole memory chip now, so the original firmware's data in RadioFoundry's settings area can go
-			if (pick === "all") await prepareStorage(status);
+			// the backup holds the whole memory chip now, so the original firmware's data in RadioFoundry's settings area can go.
+			// Not after a NAND copy with blocks it couldn't read: the only copy of that data may be the radio's
+			if (pick === "all" && (!nand || nand.complete)) await prepareStorage(status);
 			onDone?.();
 		} catch (e) {
 			flashFinished(started, e);

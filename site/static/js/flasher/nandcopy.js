@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // A copy of a radio's whole SPI NAND through its loader (f4stub.js), for a backup that takes ten minutes and more. The
 // copy (NandCopy) outlives a stop: copyNand goes on from the last block saved, after a lost reply, a computer that
-// slept, a cable pulled and plugged in, or a new try on the same page.
+// slept, or a cable pulled and plugged in. A new try of the backup starts a new copy.
 //
 // A browser on macOS loses the end of a long reply on the radio's own USB port (adapter.js SHORT_REPLY), more often the
 // more 0xFF it holds, and a READ record names no address, so one left over from a request cut short can pass for
@@ -26,7 +26,7 @@ const PACK = 8;			// blocks per READ while replies come whole
 const HOLD_MAX = 256, SOON = 64;	// blocks read as proven after a cut: doubled each time the next cut comes within SOON long replies
 const TRIES = 8, BUSY_TRIES = 3;	// of one block, before it is listed as unread
 const ASKS = 2;			// times a short request is sent again within one of those tries: a loader gone silent is noticed soon
-const UNREAD_MAX = 256;		// 1 MB: past that it isn't a few bad blocks
+const UNREAD_MAX = 256;		// 1 MB outside the chip's listed bad blocks: past that it isn't a few bad blocks
 const AWAY_TRIES = 3;		// connections lost at one block, before the copy stops there
 const EVENTS_MAX = 2000, SHOWN = 20;	// events kept for the log to save; of those shown on the page
 // ms: the wait for a reply to begin; without another byte in the middle of one, on the radio's own USB port (the loader
@@ -250,7 +250,10 @@ export async function copyNand(stub, copy, { progress = () => {}, signal, onAway
 		copy.looked = copy.done;
 	};
 	const skip = (why) => {
-		if (copy.unread.length >= UNREAD_MAX) throw new StubError(`${hex8(copy.done)}: ${why}, as at ${copy.unread.length} places before it`);
+		// the blocks the chip's table lists stay busy or fail on many radios, and their data is elsewhere: not counted
+		const listed = new Set(copy.bad);
+		const unread = copy.unread.filter((a) => !listed.has(Math.floor(a / ERASE))).length;
+		if (unread >= UNREAD_MAX) throw new StubError(`${hex8(copy.done)}: ${why}, as at ${unread} places before it`);
 		event(`${hex8(copy.done)}: not read, ${why}`);
 		copy.unread.push(copy.done);
 		copy.put(last || new Uint8Array(BLOCK).fill(0xFF));
@@ -313,14 +316,19 @@ export async function copyNand(stub, copy, { progress = () => {}, signal, onAway
 				const partly = /short|checksum|match/.test(e.message);
 				copy.stats[partly ? "cut" : "late"]++;
 				event(`${hex8(copy.done)}: ${e.message}, after ${Date.now() - t} ms, ${!reading ? "a question about the radio" : one ? "one block asked for" : `${Math.min(pack, (end - at) / BLOCK)} blocks asked for`}${hidden() ? ", page in the background" : ""}, ${stub.s.lineErrors || 0} serial errors so far`);
+				const moved = copy.done > at;
 				if (reading && !one) {
 					hold = since < SOON ? Math.min(HOLD_MAX, hold * 2 || 1) : 1;
 					since = 0;
 					sure = hold;
+					// the loader counted the failed pages of every block the READ asked for, not only those it sent: the
+					// blocks it sent are read again one at a time, against a new count
+					copy.rewind();
+					bad = null;
 				}
 				sure = Math.max(sure, 1);
 				pack = 1;
-				fails = copy.done > at ? 1 : fails + 1;
+				fails = moved ? 1 : fails + 1;
 				if (!stub.s.lost && (fails < 3 || await answers())) {
 					if (fails < TRIES) continue;
 					if (!reading) throw new StubError(`${hex8(copy.done)}: the radio's ID or its count of failed pages: no clean read after ${fails} tries (${e.message})`);
