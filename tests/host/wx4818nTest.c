@@ -680,7 +680,7 @@ static void test_jobs(void)
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Du | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
 	wx4818n_tx_run(&c, &job_board, &v);	// no calibration block: the bytes, as before
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x2Cu | 0xC000u));
-	// wx4818n_tx_levels gives what the job wrote: a board puts the drive back after the line input's step with it
+	// wx4818n_tx_levels gives what the job wrote: a board that changes the drive in a transmission puts it back with it
 	uint16_t jd = 0, jl = 0;
 	wx4818n_tx_levels(&fac, &t, &jd, &jl);
 	CHECK(jd == 0x046C && jl == 0x0253);
