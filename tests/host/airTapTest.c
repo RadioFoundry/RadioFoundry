@@ -274,6 +274,7 @@ static void bb_stop(void)
 
 static uint32_t bb_now(void)
 {
+	CHECK(depth == 1, "the clock is read under the lock");
 	clock_us += 3;
 	if (timed) {
 		if (work_due && ++nows_since_read == 2) {
@@ -302,8 +303,12 @@ static void lk(void)
 	CHECK(depth == 1, "lock nests");
 }
 
+static void (*on_unlock)(void);
+
 static void unlk(void)
 {
+	if (on_unlock != NULL)
+		on_unlock();
 	unlocks++;
 	depth--;
 }
@@ -1205,6 +1210,48 @@ static void testSignal(void)
 	printf("  measuring signal: %u samples, the sine within %u counts of the reference\n", nsig, worst);
 }
 
+static uint32_t q_w, q_s;
+static air_rx_counts_t q_rc;
+static int q_unlock_hits;
+
+static void check_load_filled(void)
+{
+	CHECK(q_w != 0xDEADBEEFu && q_s != 0xDEADBEEFu, "rx_load fills outputs before unlock");
+	q_unlock_hits++;
+}
+
+static void check_counts_filled(void)
+{
+	CHECK(q_rc.halves != 0xDEADBEEFu, "rx_counts fills outputs before unlock");
+	q_unlock_hits++;
+}
+
+static void testQueryLocks(void)
+{
+	const air_profile_t *p = &p25_air_mode.profile;
+
+	air_tap_setup(&cfg);
+	uint32_t l0 = locks, u0 = unlocks;
+	// Closed session: rx_counts returns false without taking cfg->lock
+	CHECK(!air_tap.rx_counts(&q_rc) && locks == l0 && unlocks == u0, "closed rx_counts does not lock");
+	// Open session: now_us reads the clock under lock (checked in bb_now), and rx_load / rx_counts copy under lock
+	CHECK(air_tap.open(p, on_event, &out_n), "open for query lock check");
+	l0 = locks;
+	u0 = unlocks;
+	(void)air_tap.now_us();
+	CHECK(locks == l0 + 1u && unlocks == u0 + 1u && depth == 0, "now_us holds cfg->lock");
+	q_w = q_s = 0xDEADBEEFu;
+	q_unlock_hits = 0;
+	on_unlock = check_load_filled;
+	CHECK(air_tap.rx_load(&q_w, &q_s) && q_unlock_hits == 1 && depth == 0, "rx_load copies under cfg->lock");
+	q_rc.halves = 0xDEADBEEFu;
+	q_unlock_hits = 0;
+	on_unlock = check_counts_filled;
+	CHECK(air_tap.rx_counts(&q_rc) && q_unlock_hits == 1 && depth == 0, "rx_counts copies under cfg->lock");
+	on_unlock = NULL;
+	air_tap.close();
+}
+
 int main(void)
 {
 	testFit();
@@ -1218,6 +1265,7 @@ int main(void)
 	testP25Wander();	// last but transmit: the cases above keep their noise draws
 	testTransmit();
 	testSignal();
+	testQueryLocks();
 	printf("airTapTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
