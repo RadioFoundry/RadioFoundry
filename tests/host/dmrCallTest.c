@@ -920,6 +920,30 @@ static void test_tx_rc_cease_embedded(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
+// A dedicated RC the modem is less sure of (DMR_RC_WEAK) needs a second too, weak or not; a clean one stops at once
+static void test_tx_rc_cease_weak(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		dmr_call_ptt(true);
+		run_ms(600);
+		sim_rc(dmrFecRcInfo(DMR_RC_CEASE), DMR_RC_WEAK);
+		run_ms(DMR_CALL_RC_CONFIRM_MS + 100);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);	// one alone
+		sim_rc(dmrFecRcInfo(DMR_RC_CEASE), DMR_RC_WEAK);
+		run_ms(300);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+		sim_rc(dmrFecRcInfo(DMR_RC_CEASE), k == 0 ? DMR_RC_WEAK : 0);
+		run_ms(700);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_CEASED);
+		dmr_call_ptt(false);
+		run_ms(20);
+		CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+	}
+}
+
 static void test_tx_refused(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -7408,6 +7432,7 @@ int main(void)
 	test_tx_timeout_and_starve();
 	test_tx_rc_cease();
 	test_tx_rc_cease_embedded();
+	test_tx_rc_cease_weak();
 	test_tx_refused();
 	test_tx_done_wake();
 	test_tx_modem_stalled();
