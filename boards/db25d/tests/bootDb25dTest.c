@@ -33,6 +33,7 @@ static uint32_t key_reads_at_tx;	// how many there were when the first byte went
 static uint32_t at_key[4];		// GPIOA DR and DDR, GPIOB DR and DDR at the first read of the key
 static uint32_t knocks;			// watchdog feeds
 static int latch_low;			// the power latch was driven low at some point
+static int kept_unclocked;		// the restart cause's words were read with a clock gate off
 
 static uint32_t key_level(uint32_t n)
 {
@@ -75,9 +76,9 @@ static uint32_t rd(uint32_t a)
 		}
 		return key_level(key_reads++);
 	case 0x18007EF0u:
-		return kept_magic;
 	case 0x18007EF4u:
-		return kept_soft;
+		kept_unclocked |= gates != 0xFFFFFFFFu;
+		return a == 0x18007EF0u ? kept_magic : kept_soft;
 	default:
 		return 0;
 	}
@@ -173,7 +174,7 @@ static void reset(uint32_t lcr0)
 	kept_magic = kept_soft = 0;
 	memset(key_runs, 0, sizeof key_runs);	// the power key down from the start
 	key_reads = key_reads_at_tx = knocks = 0;
-	latch_low = 0;
+	latch_low = kept_unclocked = 0;
 }
 
 static void push(const void *p, size_t n)
@@ -365,6 +366,7 @@ static void test_supply_connected(void)
 	CHECK(LATCH_HIGH(), "power latch not driven high after the press");
 	CHECK(count("\x02\x24\x00\x03") == BOOT_WINDOW, "%zu handshakes, want %d", count("\x02\x24\x00\x03"), BOOT_WINDOW);
 	CHECK(knocks != 0, "watchdog not fed while waiting for the key");
+	CHECK(!kept_unclocked, "the restart cause's words read before the clock gates were on");
 	CHECK(wdt_en == 1, "watchdog turned off while waiting for the key");
 }
 
@@ -393,6 +395,7 @@ static void restart(uint32_t magic, uint32_t soft)
 	run();
 	CHECK(resumed, "the application was not started (magic 0x%08X soft 0x%08X)", (unsigned)magic, (unsigned)soft);
 	CHECK(!latch_low, "power latch driven low on a restart (magic 0x%08X soft 0x%08X)", (unsigned)magic, (unsigned)soft);
+	CHECK(!kept_unclocked, "the restart cause's words read before the clock gates were on");
 	CHECK(LATCH_HIGH(), "power latch not driven high");
 	CHECK(count("\x02\x24\x00\x03") == BOOT_WINDOW, "%zu handshakes, want %d", count("\x02\x24\x00\x03"), BOOT_WINDOW);
 }

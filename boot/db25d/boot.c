@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D BL2 (boot/README.md): drives the transmitter off, holds the power latch once the power key is down or the
 // start is a restart, then offers the boot ROM's handshake on UART1 (the K1 programming cable; boot/hrc7000/stage.c).
-// Without a host it goes on to the application. On that path only the power latch and the transmitter pins are
-// changed, to the levels the application drives them to itself.
+// Without a host it goes on to the application. On that path only the power latch, the transmitter pins and the clock
+// gates are changed, to what the application sets them to itself.
 #define STAGE_UART		0x14040000u	// UART1
 // IO_DIPLEX0 bits 9 / 10: 1 = PTA9 / PTA10 are GPIO, 0 = UART1 RXD / TXD
 #define STAGE_UART_PINS()	wr(IO_DIPLEX0, rd(IO_DIPLEX0) & ~0x600u)
@@ -59,6 +59,10 @@ void boot_main(void)
 	wr(GPIOA + 4, rd(GPIOA + 4) | TX_OFF_A | RX_ON_A);
 	wr(GPIOB, rd(GPIOB) & ~TX_OFF_B);
 	wr(GPIOB + 4, rd(GPIOB + 4) | TX_OFF_B);
+	// The restart cause's words are in the modem's SRAM. Every clock gate on before they are read, as the application
+	// has them when it reads the same words: what the loader leaves on isn't known (uart_setup() turns them on only
+	// when the loader left the UART alone)
+	wr(CLK_GATES, 0xFFFFFFFFu);
 	if (!restarted()) {
 		wait_power_key();
 	}
