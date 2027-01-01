@@ -5739,7 +5739,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_now = now_ms;
 	// The stack's report on our last burst list, after the frames before it were counted: a random access burst's
 	// answer window runs from here
-	if (sm->t3_sent_report >= 3u) {
+	if (CONFIG_DMR_TRUNK_TX && sm->t3_sent_report >= 3u) {
 		t3_ms_woke(&t3m, now_ms, (t3_wake_t)(sm->t3_sent_report - 3u));
 	} else if (sm->t3_sent_report != 0) {
 		t3_ms_sent(&t3m, now_ms, sm->t3_sent_report == 1u);
@@ -5792,8 +5792,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			t3_tune(sm, &a, now_ms);
 		} else if (a.type == T3_ACT_SEND) {
 			t3_send(sm, &a, now_ms);
-		} else if (a.type == T3_ACT_WAKE) {
-			t3_wake(sm, &a, now_ms);
+		} else if (CONFIG_DMR_TRUNK_TX && a.type == T3_ACT_WAKE) {
+			t3_wake(sm, &a, now_ms);	// never asked without TX: the wake code drops out
 		}
 	}
 	t3_rx_sleep(sm, t3_ms_asleep(&t3m) && board.radio->rx_sleep_dmr && board.radio->rx_sleep != NULL &&
