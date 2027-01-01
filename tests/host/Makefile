@@ -929,7 +929,7 @@ gpsBaudTest: gpsBaudTest.c $(ROOT)/drivers/gps/gps_rx/gps_baud.c $(ROOT)/drivers
 TESTS   += gpsSetupTest
 gpsSetupTest: gpsSetupTest.c $(ROOT)/drivers/gps/gps_rx/gps_setup.c $(ROOT)/drivers/gps/gps_rx/gps_setup.h \
               $(ROOT)/drivers/gps/nmea_line/nmea_line.c
-	$(CC) $(CFLAGS) -Wshadow -o $@ gpsSetupTest.c $(ROOT)/drivers/gps/gps_rx/gps_setup.c \
+	$(CC) $(CFLAGS) -I../../hal -Wshadow -o $@ gpsSetupTest.c $(ROOT)/drivers/gps/gps_rx/gps_setup.c \
 		$(ROOT)/drivers/gps/nmea_line/nmea_line.c
 
 # When a GPS module is powered: the start-up probe, then Settings > Location > GPS (drivers/gps/gps_rx/gps_power.c)

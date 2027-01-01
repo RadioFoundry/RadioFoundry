@@ -14,6 +14,15 @@ view sections of every build with a position service.
   APRS as on one with it.
 - test_gps_power_switch: Settings > Location > GPS (debug link SETTING 37) switches the module and its receive path off
   and on again: pos.gps_on follows, no bytes arrive while off, sentences come back once on. Skips without a module.
+- test_gps_satellites: the module sends GSA and GSV, which the satellite view (CONFIG_GPS_SKY) is drawn from: GSA's fix
+  mode arrives without a fix, so this runs indoors. Skips without a module.
+- test_gps_start_timing: turning the GPS off and on starts the timing of its first fix again (pos.gps_start). Skips
+  on a build without CONFIG_BENCH_DIAG. The setting is put back.
+- test_gps_systems: Settings > Location > Satellites (debug link SETTING 41) is stored and read back, and the module
+  keeps sending after each choice. Skips on a build without CONFIG_BENCH_DIAG and on a radio without
+  the setting. The setting is put back.
+- test_gps_start_clean: no bytes lost to a full receive buffer since the start. Skips on a build without
+  CONFIG_BENCH_DIAG and on boards that don't report it.
 - test_gps_fix (--manual: the owner takes the radio where it sees the sky): the board GPS is heard and gets a fix.
 - test_gps_status_icon: the status strip's GPS icon (ui.gps) is none without a module; with one it follows the fix
   while the setting is on, and is hollow while it is off. The setting is put back.
@@ -129,10 +138,8 @@ def _nmea(v):
     return tuple(int(x) for x in v["pos.gps_nmea"].split("/"))
 
 
-@pytest.mark.feature("gps")
-def test_gps_power_switch(radio):
-    """Settings > Location > GPS off powers the module down and stops its receive path, on brings both back (a board
-    whose module shares a supply it can't cut stops the receive path only). The setting is put back."""
+def _heard(radio):
+    """The view on a radio whose module was heard, whatever the setting is now, or a skip."""
     v = _pos(radio)
     if "pos.gps_present" not in v:
         skip("not_built", "built without CONFIG_GPS")
@@ -141,6 +148,14 @@ def test_gps_power_switch(radio):
         v = _pos(radio)
         if v["pos.gps_present"] != "1":
             skip("no_hw", "no GPS module heard on this radio")
+    return v
+
+
+@pytest.mark.feature("gps")
+def test_gps_power_switch(radio):
+    """Settings > Location > GPS off powers the module down and stops its receive path, on brings both back (a board
+    whose module shares a supply it can't cut stops the receive path only). The setting is put back."""
+    v = _heard(radio)
     was_on = v["pos.gps_on"] == "1"
     try:
         radio.link.setting("gps", 0)
@@ -158,6 +173,78 @@ def test_gps_power_switch(radio):
                        what="new valid sentences")
     finally:
         radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps_sky")
+def test_gps_satellites(radio):
+    """The module's GSA reaches the satellite table: a fix mode of 1 to 3, with or without a fix. The setting is put
+    back."""
+    v = _heard(radio)
+    if "pos.gps_sky" not in v:
+        skip("not_built", "built without CONFIG_GPS_SKY")
+    was_on = v["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 1)
+        radio.wait_for(lambda x: x["pos.gps_sky"].split("/")[0] in ("1", "2", "3"), timeout=10.0,
+                       sections=("aprs", "aprs_set"), what="a GSA fix mode")
+    finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps")
+def test_gps_start_timing(radio):
+    """Turning the GPS off and on starts the timing of the first fix again, and the module is heard within 10 s. The steps
+    come in order. The setting is put back. On a board that can't cut the module's supply a fix may be there at once."""
+    was_on = _heard(radio)["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 0)
+        time.sleep(2)
+        radio.link.setting("gps", 1)
+        v = radio.wait_for(lambda x: x["pos.gps_heard"] == "1", timeout=10.0, sections=("aprs", "aprs_set"),
+                           what="the GPS heard again")
+        if "pos.gps_start" not in v:  # the key is there only once the GPS was heard
+            skip("not_built", "built without CONFIG_BENCH_DIAG")
+        now, heard, signal, fix, _sats, _snr = (int(x) for x in v["pos.gps_start"].split("/"))
+        assert heard <= now <= 12, v["pos.gps_start"]
+        assert heard <= signal and heard <= fix, v["pos.gps_start"]
+    finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps")
+def test_gps_systems(radio):
+    """Settings > Location > Satellites is stored and read back, and the module keeps talking after each choice. Whether
+    it obeys shows only under the sky (Tools > Position, Sky). The setting is put back, "never picked" too."""
+    v = _heard(radio)
+    if "set.gps_systems" not in v:
+        skip("not_built", "built without CONFIG_BENCH_DIAG, or this board's GPS has no choice of satellite systems")
+    was, was_on = int(v["set.gps_systems"]), v["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 1)
+        radio.wait_for(lambda x: x["pos.gps_heard"] == "1", timeout=10.0, sections=("aprs", "aprs_set"),
+                       what="the GPS heard")
+        for which in (1, 2):
+            radio.link.setting("gps_systems", which)
+            time.sleep(4)  # the choice goes out on the second of the sentences the board names
+            before = _pos(radio)
+            assert before["set.gps_systems"] == str(which), before
+            good, bad, _ = _nmea(before)
+            time.sleep(3)
+            good2, bad2, _ = _nmea(_pos(radio))
+            assert good2 > good and bad2 == bad, f"{good}/{bad} then {good2}/{bad2} sentences"
+    finally:
+        radio.link.setting("gps_systems", was)
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps")
+def test_gps_start_clean(radio):
+    """The receive buffer never filled: a start-up that keeps the GPS task off the CPU loses the module's greeting."""
+    v = _heard(radio)
+    if "pos.gps_errs" not in v:
+        skip("not_built", "built without CONFIG_BENCH_DIAG, or the GPS driver doesn't report its errors by kind")
+    lines, uart, dropped = (int(x) for x in v["pos.gps_errs"].split("/"))
+    assert dropped == 0, f"{dropped} bytes lost to a full buffer ({lines} bad lines, {uart} flagged characters)"
 
 
 @pytest.mark.feature("gps_icon")

@@ -110,7 +110,9 @@ typedef struct {
 	uint16_t auto_lock_s;		// lock the keys after this long without a key press, 0 = never
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
-	uint8_t gps;			// GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS use its fix
+	uint8_t gps;			// bit 0 GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS
+					// use its fix; bits 1-2 the satellite systems, GPS_SYSTEMS_* (hal_gps.h; 0 in older
+					// records). Read and set it through settings_gps_* below
 	uint8_t pos_format;		// position format shown (POS_FMT_*, ui/fmt.h)
 	uint16_t pos_send_s;		// send our position every so many seconds, 0 = never (kept only)
 	// DMR emergency (dmr_emergency_settings_t, docs/spec/dmr-emergency.md); em_stored 0 = never set (the defaults)
@@ -349,6 +351,15 @@ static inline void settings_set_aprs_cp_freq(settings_t *s, uint8_t mark)
 {
 	s->aprs_cp_freq = mark;
 	s->cp_flags |= SETTINGS_CP_APRS_FREQ;
+}
+
+// settings_t.gps: Settings > Location > GPS (bit 0) and Satellites (bits 1-2, GPS_SYSTEMS_*)
+static inline bool settings_gps_on_of(uint8_t gps) { return (gps & 1u) != 0; }
+static inline uint8_t settings_gps_systems_of(uint8_t gps) { return (gps >> 1) & 3u; }
+static inline void settings_set_gps_on(settings_t *s, bool on) { s->gps = (uint8_t)((s->gps & ~1u) | (on ? 1u : 0u)); }
+static inline void settings_set_gps_systems(settings_t *s, uint8_t which)
+{
+	s->gps = (uint8_t)((s->gps & ~6u) | ((which & 3u) << 1));
 }
 
 // settings_t.aprs_cp_path: the codeplug APRS record's path (bits 0-2) and SSID (bits 3-7) last taken, each + 1 so 0

@@ -32,6 +32,10 @@ static struct {
 	uint32_t gps_heard_ms;
 	uint8_t gps_sats;	// satellites used, from its last GGA
 	uint16_t gps_hdop10;	// ... and its dilution x 10, 0xFFFF unknown
+#if CONFIG_BENCH_DIAG
+	uint32_t gps_on_ms;	// when the GPS was turned on: 0, the radio's start, until the setting turns it on
+	position_start_t start;	// the steps from there to the first position
+#endif
 #if CONFIG_GPS_SKY
 	nmea_sky_t sky;		// the satellites (GSV, GSA) for the GPS screen
 #endif
@@ -68,6 +72,91 @@ static bool fresh(fix_t *f, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+static void start_clear(uint32_t now_ms)
+{
+	p.gps_on_ms = now_ms;
+	p.start = (position_start_t){ .heard_s = POSITION_START_NONE, .signal_s = POSITION_START_NONE,
+				      .fix_s = POSITION_START_NONE };
+}
+
+// Seconds since the GPS went on. The driver's task takes a sentence's time before the lock, so another task may have
+// turned the GPS on a little later: that is 0, not the clock's whole range. Only that near, so the count goes on past
+// half the range (24.8 days)
+static uint16_t on_s(uint32_t now_ms)
+{
+	uint32_t ms = now_ms - p.gps_on_ms;
+	uint32_t s = ms > 0u - POSITION_STALE_MS ? 0 : ms / 1000u;
+	return s < POSITION_START_NONE ? (uint16_t)s : (uint16_t)(POSITION_START_NONE - 1u);
+}
+
+#if CONFIG_GPS_SKY
+// The mean of the four strongest signals, the four a position needs: 0 only without any (rounded up), low with fewer
+static uint8_t signal_mean(void)
+{
+	uint32_t top[4] = { 0 }, sum = 0;
+	for (uint8_t i = 0; i < p.sky.n; i++) {
+		uint32_t v = p.sky.sat[i].snr;
+		for (uint8_t k = 0; k < 4; k++) {
+			if (v > top[k]) {
+				uint32_t t = top[k];
+				top[k] = v;
+				v = t;
+			}
+		}
+	}
+	for (uint8_t k = 0; k < 4; k++) {
+		sum += top[k];
+	}
+	return (uint8_t)((sum + 3u) / 4u);
+}
+#endif
+
+// After each sentence of the board GPS the service reads (lock held): the steps reached for the first time.
+// count: it was a GGA, so p.gps_sats is this sentence's and not one from before the position
+static void start_step(uint32_t now_ms, bool count)
+{
+	if (p.start.fix_s != POSITION_START_NONE) {
+		if (count && p.start.sats == 0 && p.gps.valid) {
+			p.start.sats = p.gps_sats;	// a module that sends RMC first: its count comes with the GGA
+		}
+		return;
+	}
+	uint16_t s = on_s(now_ms);
+	if (p.start.heard_s == POSITION_START_NONE) {
+		p.start.heard_s = s;
+	}
+#if CONFIG_GPS_SKY
+	uint8_t snr = signal_mean();
+	if (p.start.signal_s == POSITION_START_NONE && snr != 0) {
+		p.start.signal_s = s;
+	}
+#endif
+	if (p.gps.valid) {
+		p.start.fix_s = s;
+		p.start.sats = count ? p.gps_sats : 0;
+#if CONFIG_GPS_SKY
+		p.start.snr = snr;
+#endif
+	}
+}
+
+#if CONFIG_GPS_SKY
+// A position sentence after the first fix (lock held): a module that has a position at once gives it before its first
+// GSV. The signal is taken here, not at the GSV, so that all of the round's satellites count
+static void start_signal(void)
+{
+	if (p.start.fix_s == POSITION_START_NONE || p.start.snr != 0) {
+		return;
+	}
+	p.start.snr = signal_mean();
+	if (p.start.snr != 0 && p.start.signal_s == POSITION_START_NONE) {
+		p.start.signal_s = p.start.fix_s;	// a position takes signals: there by then
+	}
+}
+#endif
+#endif
+
 void position_set_lock(void (*lock)(void), void (*unlock)(void))
 {
 	lock_fn = lock != NULL ? lock : nolock;
@@ -92,6 +181,9 @@ void position_init(void)
 #if CONFIG_GPS
 	clear_fix(&p.gps);
 	p.gps_hdop10 = 0xFFFFu;
+#if CONFIG_BENCH_DIAG
+	start_clear(0);
+#endif
 #if CONFIG_GPS_SKY
 	nmea_sky_init(&p.sky);
 #endif
@@ -407,6 +499,9 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 	if (gps && nmea_sky_sentence(&p.sky, s, n)) {
 		p.gps_heard = true;
 		p.gps_heard_ms = now_ms;
+#if CONFIG_BENCH_DIAG
+		start_step(now_ms, false);
+#endif
 	}
 #endif
 	if (gps && pos) {
@@ -457,14 +552,29 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 			f->f.alt_m = x.alt_dm == INT32_MIN ? POSITION_ALT_NONE : x.alt_dm / 10;
 		}
 	}
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	if (gps) {
+#if CONFIG_GPS_SKY
+		start_signal();
+#endif
+		start_step(now_ms, x.kind == NMEA_GGA);
+	}
+#endif
 	UNLOCK();
 }
 #endif
 
 #if CONFIG_GPS
-void position_gps_enable(bool on)
+void position_gps_enable(bool on, uint32_t now_ms)
 {
 	LOCK();
+#if CONFIG_BENCH_DIAG
+	if (on == p.gps_off) {		// a change: the start-up's own call, with the setting on, isn't one
+		start_clear(now_ms);
+	}
+#else
+	(void)now_ms;
+#endif
 	p.gps_off = !on;
 	if (!on) {
 		// All of it: the first sentence with a position, RMC or GGA, has only its own half of the figures
@@ -504,6 +614,10 @@ bool position_gps(position_gps_t *out, uint32_t now_ms)
 #else
 		out->mode = 0;
 		out->in_view = 0;
+#endif
+#if CONFIG_BENCH_DIAG
+		out->on_s = on_s(now_ms);
+		out->start = p.start;
 #endif
 	}
 	UNLOCK();

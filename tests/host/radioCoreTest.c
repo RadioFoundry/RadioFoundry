@@ -330,7 +330,9 @@ static void fake_gps_enable(bool on)
 	gps_enable_calls++;
 	gps_enabled = on;
 }
-static const hal_gps_t fake_gps = { .present = fake_gps_present, .enable = fake_gps_enable };
+static int gps_systems = -1;	// the last choice the board was given
+static void fake_gps_systems(uint8_t which) { gps_systems = which; }
+static const hal_gps_t fake_gps = { .present = fake_gps_present, .enable = fake_gps_enable, .systems = fake_gps_systems };
 
 static int brightness_set = -1;	// the debug link's last ui_brightness_override (the UI task isn't linked here)
 void ui_brightness_override(uint8_t pct) { brightness_set = pct; }
@@ -5802,9 +5804,9 @@ static void test_position(void)
 	CHECK(ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 1));
 
 	// Settings > Location > GPS off: the fix goes at once
-	position_gps_enable(false);
+	position_gps_enable(false, now);
 	CHECK(!ui_svc_position(&up) && !dmrDataServiceOwnPosition(&lp));
-	position_gps_enable(true);
+	position_gps_enable(true, now);
 
 	// A radio without a GPS: the fixed position typed in Settings > Location is what LRRP answers with and what
 	// goes out in calls, after a restart too
@@ -5873,6 +5875,110 @@ static void test_position(void)
 	      saved_fix.date == 230394u && saved_fix.utc_hms == 123519u);
 #endif
 }
+
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+// The first fix's timing (position_start_t): seconds from the start, each step once, kept after the fix is lost, and
+// started again by the setting going off and on, not by the start-up's own "on"
+static void test_gps_start(void)
+{
+	const char *nofix = "$GPGGA,123519,,,,,0,05,,,M,,M,,*6E";
+	const char *fix = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_gps_t g;
+
+	position_gps_enable(false, now);
+	uint32_t t0 = now + 5000;
+	position_gps_enable(true, t0);
+	position_gps_enable(true, t0 + 900);		// already on: no new start
+	position_nmea(nofix, strlen(nofix), true, t0 + 1200);
+	CHECK(position_gps(&g, t0 + 9000) && g.on_s == 9 && g.start.heard_s == 1 && g.start.fix_s == POSITION_START_NONE &&
+	      g.start.signal_s == POSITION_START_NONE);
+	position_nmea(fix, strlen(fix), false, t0 + 10000);	// a computer's position isn't the GPS's
+	CHECK(position_gps(&g, t0 + 10000) && g.start.fix_s == POSITION_START_NONE);
+#if CONFIG_GPS_SKY
+	const char *weak = "$GPGSV,1,1,01,02,62,048,*42";
+	const char *gsv = "$GPGSV,2,1,05,02,62,048,44,05,35,120,40,12,18,210,31,18,08,331,18*73";
+	const char *gsv2 = "$GPGSV,2,2,05,29,10,100,35*41";
+	position_nmea(weak, strlen(weak), true, t0 + 11000);
+	CHECK(position_gps(&g, t0 + 11000) && g.in_view == 1 && g.start.signal_s == POSITION_START_NONE);
+	position_nmea(gsv, strlen(gsv), true, t0 + 14000);
+	position_nmea(gsv2, strlen(gsv2), true, t0 + 14000);
+	CHECK(position_gps(&g, t0 + 14000) && g.in_view == 5 && g.start.signal_s == 14);
+#endif
+	position_nmea(fix, strlen(fix), true, t0 + 45999);
+	position_nmea(nofix, strlen(nofix), true, t0 + 50000);	// lost, then found: the first one counts
+	position_nmea(fix, strlen(fix), true, t0 + 60000);
+	CHECK(position_gps(&g, t0 + 60000) && g.fix && g.start.fix_s == 45 && g.start.heard_s == 1 && g.start.sats == 8);
+	CHECK(g.start.snr == (CONFIG_GPS_SKY ? 38 : 0));	// 44, 40, 35, 31: the four strongest
+	// More satellites and another signal later: the first position's stay
+	const char *more = "$GPGGA,123519,4807.038,N,01131.000,E,1,10,0.9,545.4,M,46.9,M,,*4E";
+#if CONFIG_GPS_SKY
+	position_nmea(weak, strlen(weak), true, t0 + 61000);
+#endif
+	position_nmea(more, strlen(more), true, t0 + 61000);
+	CHECK(position_gps(&g, t0 + 61000) && g.sats == 10 && g.start.fix_s == 45 && g.start.sats == 8 &&
+	      g.start.snr == (CONFIG_GPS_SKY ? 38 : 0));
+	position_gps_enable(false, t0 + 70000);
+	position_gps_enable(true, t0 + 80000);
+	position_nmea(rmc, strlen(rmc), true, t0 + 83000);	// a module that sends RMC before GGA
+	position_nmea(fix, strlen(fix), true, t0 + 83000);
+	CHECK(position_gps(&g, t0 + 83000) && g.start.fix_s == 3 && g.start.heard_s == 3 && g.start.sats == 8);
+
+	// The RMC's fix, then a GGA that lost it: its satellites aren't the first position's
+	position_gps_enable(false, t0 + 90000);
+	position_gps_enable(true, t0 + 100000);
+	position_nmea(rmc, strlen(rmc), true, t0 + 102000);
+	position_nmea(nofix, strlen(nofix), true, t0 + 102000);
+	CHECK(position_gps(&g, t0 + 102000) && g.sats == 5 && g.start.fix_s == 2 && g.start.sats == 0);
+	position_nmea(fix, strlen(fix), true, t0 + 103000);
+	CHECK(position_gps(&g, t0 + 103000) && g.start.fix_s == 2 && g.start.sats == 8);
+
+	// Searching, with satellites counted already: the first position has its own GGA's count, not the one before it
+	position_gps_enable(false, t0 + 104000);
+	position_gps_enable(true, t0 + 105000);
+	position_nmea(nofix, strlen(nofix), true, t0 + 106000);
+	position_nmea(rmc, strlen(rmc), true, t0 + 107000);
+	position_nmea(rmc, strlen(rmc), true, t0 + 107000);	// nor with a later sentence that has no count
+	CHECK(position_gps(&g, t0 + 107000) && g.sats == 5 && g.start.fix_s == 2 && g.start.sats == 0);
+	position_nmea(fix, strlen(fix), true, t0 + 107000);
+	CHECK(position_gps(&g, t0 + 107000) && g.start.fix_s == 2 && g.start.sats == 8);
+
+	// A sentence the service doesn't read (the greeting) isn't the first one heard
+	const char *txt = "$GPTXT,01,01,01,ANTENNA OK*35";
+	position_gps_enable(false, t0 + 110000);
+	position_gps_enable(true, t0 + 120000);
+	position_nmea(txt, strlen(txt), true, t0 + 121000);
+	CHECK(!position_gps(&g, t0 + 121000));
+	// A module that has a position at once: it comes before the first GSV
+	position_nmea(fix, strlen(fix), true, t0 + 122000);
+	CHECK(position_gps(&g, t0 + 122000) && g.start.heard_s == 2 && g.start.fix_s == 2 &&
+	      g.start.signal_s == POSITION_START_NONE && g.start.snr == 0);
+#if CONFIG_GPS_SKY
+	position_nmea(gsv, strlen(gsv), true, t0 + 123000);
+	position_nmea(gsv2, strlen(gsv2), true, t0 + 123000);
+	position_nmea(rmc, strlen(rmc), true, t0 + 123000);
+	CHECK(position_gps(&g, t0 + 123000) && g.start.signal_s == 2 && g.start.snr == 38 && g.start.fix_s == 2);
+
+	const char *faint = "$GPGSV,1,1,01,02,62,048,01*43";	// one satellite, 1 dB-Hz
+	position_gps_enable(false, t0 + 125000);
+	position_gps_enable(true, t0 + 126000);
+	position_nmea(faint, strlen(faint), true, t0 + 129000);
+	CHECK(position_gps(&g, t0 + 129000) && g.start.signal_s == 3);
+#endif
+
+	// A sentence stamped just before the setting's own time (two tasks): 0 s, not the most the count holds. Weeks on, the
+	// count stays at that most
+	position_gps_enable(false, t0 + 130000);
+	position_gps_enable(true, t0 + 140000);
+	position_nmea(nofix, strlen(nofix), true, t0 + 139999);
+	CHECK(position_gps(&g, t0 + 139999) && g.on_s == 0 && g.start.heard_s == 0);
+	position_nmea(fix, strlen(fix), true, t0 + 140000 + 0x90000000u);
+	CHECK(position_gps(&g, t0 + 140000 + 0x90000000u) && g.on_s == POSITION_START_NONE - 1u &&
+	      g.start.heard_s == 0 && g.start.fix_s == POSITION_START_NONE - 1u);
+	position_gps_enable(false, now);			// as test_position left it: no fix
+	position_gps_enable(true, now);
+}
+#endif
 
 // A permanent choice is live before the storage job runs. The job owns the write, not the next call.
 static void test_pending_talk_target(void)
@@ -6379,6 +6485,42 @@ static void test_ui_glue(void)
 		CHECK(gps_enable_calls == 5 && gps_enabled && ui_svc_setting_get(UI_SET_GPS) == 1 &&
 		      ui_svc_gps_power() == UI_GPS_POWER_ON);
 	}
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	// Settings > Location > Satellites (DL_SETTING_GPS_SYSTEMS): never picked, the board is told so and the menu shows
+	// both systems; a pick is stored beside GPS on / off, each leaving the other alone
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, ui_svc_setting_get(UI_SET_GPS_SYSTEMS));
+	CHECK(gps_systems == GPS_SYSTEMS_DEFAULT && ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS_BEIDOU);
+	CHECK(GPS_SYSTEMS_ALL == 2 && GPS_SYSTEMS_GPS_BEIDOU == 2);	// stored: a radio that had GPS + BeiDou reads as All
+	CHECK(!ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_DEFAULT) && !ui_svc_setting_set(UI_SET_GPS_SYSTEMS, 3));
+	CHECK(ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS));
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS);
+	CHECK(gps_systems == GPS_SYSTEMS_GPS && ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS &&
+	      ui_svc_setting_get(UI_SET_GPS) == 1);
+	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0 &&
+	      ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS && ui_svc_setting_set(UI_SET_GPS, 1));
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 3, 0 }, 3) ==
+	      DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 2, 0 }, 3) == DL_ST_OK &&
+	      gps_systems == GPS_SYSTEMS_GPS_BEIDOU);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 0, 0 }, 3) == DL_ST_OK &&
+	      gps_systems == GPS_SYSTEMS_DEFAULT && ui_svc_setting_get(UI_SET_GPS) == 1);
+	gps_here = false;
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 1, 0 }, 3) == DL_ST_UNAVAILABLE);
+	CHECK(ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS_BEIDOU));
+	gps_here = true;
+#else
+	// Without the bench diagnostics there is no such setting. A choice stored by a build with them stays, and doesn't
+	// turn the GPS on
+	settings_set_gps_systems(settings_begin(), GPS_SYSTEMS_GPS);
+	settings_end(hal_millis());
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 2, 0 }, 3) == DL_ST_BAD_ARG);
+	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0 && ui_svc_setting_set(UI_SET_GPS, 1));
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS);
+	settings_read(&sv);
+	CHECK(gps_systems == -1 && settings_gps_on_of(sv.gps) && settings_gps_systems_of(sv.gps) == GPS_SYSTEMS_GPS);
+	settings_set_gps_systems(settings_begin(), GPS_SYSTEMS_DEFAULT);
+	settings_end(hal_millis());
+#endif
 	gps_here = false;
 	CHECK(ui_svc_gps_power() == UI_GPS_POWER_NONE);	// no module: no icon, whatever the setting
 	// SETTING 38: the brightness over the stored one, in RAM; 0 ends it, 1-9 and over 100 are refused
@@ -17179,6 +17321,9 @@ int main(void)
 	test_monitor_latch_fm_to_dmr();
 #endif
 	test_position();
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	test_gps_start();
+#endif
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_ui_dual_save();

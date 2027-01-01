@@ -2727,10 +2727,13 @@ bool bt_pair_answer(bool accept)
 
 // "gps:none" / "gps:off" / "gps:search" / "gps:fix": the board has no GPS or one (CAP_GPS and its hooks), the GPS
 // setting off or on, so the status strip shows the GPS icon hollow, solid, or solid with a fix. Without the token the board has none and the strip
-// none, but the Position screens still read the fix below
-enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
+// none, but the Position screens still read the fix below. "gps:nosignal": a fix that came before any satellite's signal.
+// "gps:all": searching, on a board whose Satellites choices are All and GPS only
+enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX, SIM_GPS_NOSIGNAL };
 static uint8_t sim_gps;
-static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
+static void sim_gps_systems(uint8_t which) { (void)which; }
+static const hal_gps_t sim_gps_hal = { .systems = sim_gps_systems };	// fitted, always on, and its systems can be picked
+static const hal_gps_t sim_gps_hal_all = { .systems = sim_gps_systems, .systems_all = true };
 
 bool ui_svc_position(ui_position_t *out)
 {
@@ -2747,6 +2750,18 @@ bool ui_svc_position(ui_position_t *out)
 	out->speed_kmh = 4;
 	out->course = 45;
 	out->utc_hms = 123519;
+#if CONFIG_BENCH_DIAG
+	out->on_s = 97;
+	out->heard_s = 1;
+	out->signal_s = 14;
+	out->fix_s = out->fix ? 45 : 0xFFFF;
+	out->fix_sats = out->fix ? 6 : 0;
+	out->fix_snr = out->fix ? 38 : 0;
+	if (sim_gps == SIM_GPS_NOSIGNAL) {
+		out->signal_s = 0xFFFF;
+		out->fix_snr = 0;
+	}
+#endif
 	return true;
 }
 
@@ -3267,6 +3282,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
+	ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS_BEIDOU);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
@@ -3619,6 +3635,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_interval") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.interval_s);
 	else if (strcmp(key, "aprs_smart") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.smart);
 	else if (strcmp(key, "aprs_via") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.via);
+	else if (strcmp(key, "gps_systems") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_GPS_SYSTEMS));
 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
@@ -4545,13 +4562,14 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
-	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix (above ui_svc_position)
+	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix, gps:nosignal, gps:all (above ui_svc_position)
 		// Settings > Location > GPS: flows share the store
 		ui_svc_setting_set(UI_SET_GPS, strcmp(arg, "off") != 0);
 		if (strcmp(arg, "none") != 0) {
-			sim_gps = strcmp(arg, "fix") == 0 ? SIM_GPS_FIX : SIM_GPS_SEARCH;
+			sim_gps = strcmp(arg, "fix") == 0 ? SIM_GPS_FIX :
+				  strcmp(arg, "nosignal") == 0 ? SIM_GPS_NOSIGNAL : SIM_GPS_SEARCH;
 			board.caps |= CAP_GPS;
-			board.gps = &sim_gps_hal;
+			board.gps = strcmp(arg, "all") == 0 ? &sim_gps_hal_all : &sim_gps_hal;
 		}
 		for (int i = 0; i <= 1000 / TICK_MS; i++)	// the UI checks the GPS once a second
 			step();

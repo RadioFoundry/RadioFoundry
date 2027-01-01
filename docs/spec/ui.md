@@ -367,7 +367,7 @@ they show the change within a fraction of a second.
 ### 2.3 GPS screen
 
 With `CONFIG_GPS_SKY`, Tools > Position (`gps`, `ui_gps.c`) has four pages, three on a panel at least `UI_TALL_PX` tall
-(Status takes in Grid there). Up and Down (the knob) turn them and wrap; the digits go to one. It opens on Status. Every draw reads `ui_svc_position` and the satellites one at a time
+(Status takes in Grid there, and digit 4 does nothing), and one more, Start, with `CONFIG_BENCH_DIAG`. Up and Down (the knob) turn them and wrap; the digits go to one. It opens on Status. Every draw reads `ui_svc_position` and the satellites one at a time
 (`ui_svc_gps_sat`), so the screen keeps one byte, its page.
 
 | Page | Shows |
@@ -376,12 +376,13 @@ With `CONFIG_GPS_SKY`, Tools > Position (`gps`, `ui_gps.c`) has four pages, thre
 | Sky | a polar plot, north up: the horizon and 45 degree rings, each satellite with a known position as a dot, filled when the fix uses it, hollow when not, gray when it has no signal. Labeled (G12, C23) where the plot is 80 px or wider: right of the dot, else left, and left out where it would touch another dot or label. A legend names each system heard with used / seen: full names where they fit, else GPS, GLO, GAL, BDS, QZS. Beside the plot, or under it in two columns on a tall panel |
 | Signal | satellites in the fix of those seen, then one bar per satellite with a signal (SNR above 0), its height the SNR (50 dB-Hz full), filled when used. The satellite numbers under the bars: one row where two digits fit a bar, else two rows taking turns |
 | Grid | the Maidenhead locator (6 characters) large, then the position in degrees, minutes, seconds and in decimal degrees (6 decimals). "No fix yet" without a fix. Not on a tall panel |
+| Start | only with `CONFIG_BENCH_DIAG`, in English only: seconds from the GPS going on ([position.md](position.md) 4) to the first fix, the first sentence (Receiver) and the first satellite with a signal; one not reached yet as "> 37 s", counting, in the warning color. With a first fix also the satellites it used and the mean of the four strongest signals |
 
 Colors name the system (GPS blue, GLONASS red, Galileo yellow, BeiDou green, QZSS purple; darker on the light theme;
 all the text color in the night theme),
 and the legend says them in words (P5). A monochrome panel draws everything in ink. Without a GPS, or with it off, the
 screen says so and points to Settings > Location. Without `CONFIG_GPS_SKY` the same Tools row opens a page of text
-(fix, satellites, position, altitude).
+(fix, satellites, position, altitude; with `CONFIG_BENCH_DIAG` also the seconds to the first fix).
 
 ### 2.4 Contact editor
 

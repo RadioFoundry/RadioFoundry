@@ -26,6 +26,7 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | `CONFIG_GPS` | the build | the board GPS half: the board fix, `position_gps_enable`, the Position screen's data |
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
+| `CONFIG_BENCH_DIAG` | the build (off by default; needs `GPS` here) | the time to the first fix (section 4), the bad sentences by kind (`pos.gps_errs`, section 7), and Settings > Location > Satellites on a board with `hal_gps_t.systems` (sections 4 and 5) |
 
 With `CONFIG_GPS=n`, Tools omits Position and reserves shortcut 2. Settings > Location omits GPS, Position format
 and Send position. Position source skips GPS, keeping Auto, Computer (with `CONFIG_POSITION_HOST`) and Fixed.
@@ -115,6 +116,27 @@ satellite out, so a reader needs no table of its own. Turning the GPS setting of
 A receiver set to fewer systems stops sending the others' rounds. So a system's satellites go once 16 rounds of the other
 systems passed without one of its own (`SKY_ROUNDS_GONE`, 16 s with one system left).
 
+With `CONFIG_BENCH_DIAG` the service times how the GPS starts (`position_start_t`, in `position_gps_t`), in whole seconds
+from the radio's start, or from Settings > Location > GPS going on:
+
+| Field | The first |
+|---|---|
+| `heard_s` | sentence the service reads |
+| `signal_s` | satellite with a signal in a GSV (`CONFIG_GPS_SKY`) |
+| `fix_s` | position. With it, `sats` (of the first GGA with a position) and `snr`, the mean of the four strongest signals, rounded up (`CONFIG_GPS_SKY`) |
+
+A module that has a position at once gives it before its first GSV. Then `signal_s` is `fix_s`, and `snr` comes from the
+first round of GSV, at the position sentence after it.
+
+Each is kept until the setting goes off. On a board that can't cut the module's supply the module keeps running, so turning
+the setting off and on doesn't time a start.
+
+With `CONFIG_BENCH_DIAG`, Settings > Location > Satellites (`hal_gps_t.systems`, only on a board that has it) picks the
+systems the module listens to. Until the user picks, nothing is sent and the module keeps its own choice. A pick is sent
+once per power-on, and again when it changes: the first time the module sends the sentence the board names, the board
+starts driving its transmit line, and the next time it sends (`gps_systems_step`), so the module's input has rested high
+for a while.
+
 ## 5. Settings
 
 The service owns its settings (`position_cfg_t`): `position_load` at start-up and when the settings are replaced,
@@ -150,6 +172,12 @@ Settings > Location, with `CONFIG_POSITION`:
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
 | Send in YSF calls | on: our position goes into every YSF DN call (`CONFIG_YSF`; quick settings tile 5 on a YSF channel is the same setting) |
 
+With `CONFIG_BENCH_DIAG` on a board with `hal_gps_t.systems`, last: Satellites, GPS + BeiDou or GPS only. On a board
+with `hal_gps_t.systems_all` the choices are All, every system its module has, or GPS only. The row reads GPS + BeiDou, or
+All, until one is picked. Both are the same stored value. The row is in English only. A build without
+`CONFIG_BENCH_DIAG` keeps a stored choice and doesn't act on it: the module has its own choice again from its next
+power-on.
+
 Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0), and
 Altitude (`UI_SET_POS_FIXED_ALT`, `aprs_alt_m`; "Not set" while it has none). OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
@@ -175,7 +203,11 @@ APRS or not:
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive and a fix): the board GPS (`CONFIG_GPS`) |
+| `pos.gps_sky` | in `aprs_set`, with `CONFIG_GPS_SKY`: the fix mode of the last GSA round (0 no GSA heard, 1 no fix, 2 2D, 3 3D) / the satellites in view (GSV) |
+| `pos.gps_start` | in `aprs_set` with `CONFIG_BENCH_DIAG`, once the GPS was heard: seconds since it went on, then `heard_s` / `signal_s` / `fix_s` (65535: not yet), `sats` / `snr` (section 4) |
+| `set.gps_systems` | in `aprs_set`, on a board with the setting, with `CONFIG_BENCH_DIAG`: 0 never picked, 1 GPS, 2 GPS + BeiDou, or All on a board with `hal_gps_t.systems_all` |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`: the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
+| `pos.gps_errs` | in `aprs_set`, with `CONFIG_BENCH_DIAG`, on boards that report it: the bad ones by kind: bad lines / characters the UART flagged / bytes lost to a full buffer |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |
 
 The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls", "Send in YSF calls" and the

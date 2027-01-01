@@ -443,6 +443,25 @@ static inline void board_gps_enable(bool on)
 	}
 }
 
+// Settings > Location > Satellites: whether this radio has it, and a value taking effect (GPS_SYSTEMS_*)
+static inline bool board_gps_has_systems(void)
+{
+	return board.gps != NULL && board.gps->systems != NULL;
+}
+
+// Its choices are All and GPS only, instead of GPS + BeiDou and GPS only
+static inline bool board_gps_systems_all(void)
+{
+	return board_gps_has_systems() && board.gps->systems_all;
+}
+
+static inline void board_gps_systems(uint8_t which)
+{
+	if (board_gps_has_systems()) {
+		board.gps->systems(which);
+	}
+}
+
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,
 // its answer
 static inline bool board_has_gps(void)

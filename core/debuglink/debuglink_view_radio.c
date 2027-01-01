@@ -819,14 +819,29 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			if (!CONFIG_GPS || !board_has_gps()) {
 				return DL_ST_UNAVAILABLE;
 			}
-			settings_begin()->gps = (uint8_t)v;
+			settings_set_gps_on(settings_begin(), v != 0);
 			settings_end(hal_millis());
 			board_gps_enable(v != 0);
 #if CONFIG_GPS
-			position_gps_enable(v != 0);
+			position_gps_enable(v != 0, hal_millis());
 #endif
 			return DL_ST_OK;
 		}
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+		if (a[0] == DL_SETTING_GPS_SYSTEMS) {
+			// 0 as well, never picked, which the menu can't bring back: it holds from the module's next power-on
+			if (v >= GPS_SYSTEMS_COUNT) {
+				return DL_ST_BAD_ARG;
+			}
+			if (!board_has_gps() || !board_gps_has_systems()) {
+				return DL_ST_UNAVAILABLE;
+			}
+			settings_set_gps_systems(settings_begin(), (uint8_t)v);
+			settings_end(hal_millis());
+			board_gps_systems((uint8_t)v);
+			return DL_ST_OK;
+		}
+#endif
 		radio_settings_t s;
 		radio_get_settings(&s);
 		if (!set_one(&s, a[0], v)) {

@@ -148,6 +148,15 @@ static const flow_t flows[] = {
 	{ "GPS icon: off", "gps:off", "", "gps=1 screen=home", 0, false },
 	{ "GPS icon: searching", "gps:search", "", "gps=2 screen=home", 0, false },
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	{ "Satellites: GPS and BeiDou", "gps:fix ok 7 5", "up", "focus=Satellites shows=GPS_+_BeiDou gps_systems=2", 1, false },
+	{ "Satellites: GPS only", "gps:fix ok 7 5 up", "ok", "focus=Satellites gps_systems=1", 1, false },
+	{ "Satellites: All", "gps:all ok 7 5", "up", "focus=Satellites shows=All hides=BeiDou gps_systems=2", 1, false },
+	{ "Satellites: All to GPS only", "gps:all ok 7 5 up", "ok", "focus=Satellites shows=GPS_only gps_systems=1", 1, false },
+	{ "Satellites: GPS only back to All", "gps:all ok 7 5 up ok", "ok", "focus=Satellites shows=All gps_systems=2", 1, false },
+#else
+	{ "Satellites: not without the bench diagnostics", "gps:fix ok 7 5", "up", "screen=group hides=Satellites", 1, false },
+#endif
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
 #endif
 	{ "1 next channel", "", "up", "pos=4", 1, false },
@@ -1481,6 +1490,16 @@ static const flow_t flows[] = {
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
+#if CONFIG_BENCH_DIAG
+	{ "G GPS start page", "ok 6 2", "5", "shows=First_fix", 1, false },
+	{ "G GPS start page: seconds", "ok 6 2", "up", "shows=45_s", 1, false },
+	{ "G GPS start page counts until a fix", "gps:search ok 6 2", "up", "shows=>_97_s", 1, false },
+	{ "G GPS start page: the signal at the fix", "gps:fix ok 6 2", "up", "shows=6,_38_dB-Hz", 1, false },
+	{ "G GPS start page: a fix before the first signal", "gps:nosignal ok 6 2", "up", "shows=45_s hides=dB-Hz", 1, false },
+#else
+	{ "G GPS: no start page", "ok 6 2", "5", "screen=gps shows=Status hides=First_fix", 1, false },
+	{ "G GPS: up from the first page", "ok 6 2", "up", "screen=gps hides=First_fix", 1, false },
+#endif
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
 #endif
 	{ "A KISS on USB", "ok 6 8", "up up up up ok", "aprs_kiss=1", 5, false },
@@ -1695,6 +1714,19 @@ static const flow_t flows[] = {
 	{ "Z a share from an FM channel is refused", "up ok 4 ctx ctx 5", "ok", "zs_sends=0 toast=Go_to_a_DMR", 1, false },
 #endif
 };
+
+#if CONFIG_GPS_SKY
+// A tall panel's Status page has the grid, so the Grid page isn't there
+static const flow_t gps_tall_flows[] = {
+#if CONFIG_BENCH_DIAG
+	{ "GPS pages, tall: digit 4 does nothing", "ok 6 2 5", "4", "screen=gps shows=First_fix", 1, false },
+	{ "GPS pages, tall: Down skips Grid", "ok 6 2 3", "down", "screen=gps shows=First_fix", 1, false },
+#else
+	{ "GPS pages, tall: digit 4 does nothing", "ok 6 2 3", "4", "screen=gps shows=Signal", 1, false },
+	{ "GPS pages, tall: Down skips Grid", "ok 6 2 3", "down", "screen=gps shows=Status", 1, false },
+#endif
+};
+#endif
 
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
@@ -3029,6 +3061,10 @@ int main(void)
 #if CONFIG_P25_TRUNK
 	for (size_t i = 0; i < sizeof trunked_dual_flows / sizeof trunked_dual_flows[0]; i++)
 		run_flow(&trunked_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+#endif
+#if CONFIG_GPS_SKY
+	for (size_t i = 0; i < sizeof gps_tall_flows / sizeof gps_tall_flows[0]; i++)
+		run_flow(&gps_tall_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");

@@ -74,6 +74,30 @@ int main(void)
 	}
 	CHECK(good == 4 && l.bad == 0);
 
+	// The satellite systems: on the antenna line only, the first one drives our line, the next sends; once per choice
+	static const gps_setup_t sys[GPS_SYSTEMS_COUNT - 1] = {
+		[GPS_SYSTEMS_GPS - 1] = { "$??TXT,01,01,01", "PCAS04,1\n" },
+		[GPS_SYSTEMS_GPS_BEIDOU - 1] = { "$??TXT,01,01,01", "PCAS04,3\n" },
+	};
+	const char *ant = "$GPTXT,01,01,01,ANTENNA OPEN*25", *hello = "$GPTXT,01,01,02,MA=CASIC*27";
+	gps_systems_t g = { 0 };
+#define STEP(want, s) gps_systems_step(&g, sys, (want), (s), (uint32_t)strlen(s))
+	CHECK(STEP(GPS_SYSTEMS_DEFAULT, ant) == GPS_SYSTEMS_IDLE && !g.line);	// never picked: the line stays alone
+	CHECK(STEP(GPS_SYSTEMS_GPS, hello) == GPS_SYSTEMS_IDLE && !g.line);	// not during the greeting
+	CHECK(STEP(GPS_SYSTEMS_GPS, ant) == GPS_SYSTEMS_LINE && g.line);
+	CHECK(STEP(GPS_SYSTEMS_GPS, hello) == GPS_SYSTEMS_IDLE);
+	CHECK(STEP(GPS_SYSTEMS_GPS, ant) == GPS_SYSTEMS_SEND);
+	CHECK(STEP(GPS_SYSTEMS_GPS, ant) == GPS_SYSTEMS_IDLE);			// it has it
+	CHECK(STEP(GPS_SYSTEMS_GPS_BEIDOU, ant) == GPS_SYSTEMS_SEND);		// a change while it runs
+	CHECK(STEP(GPS_SYSTEMS_COUNT, ant) == GPS_SYSTEMS_IDLE);
+	g = (gps_systems_t){ 0 };						// powered off and on: sent again
+	CHECK(STEP(GPS_SYSTEMS_GPS_BEIDOU, ant) == GPS_SYSTEMS_LINE && STEP(GPS_SYSTEMS_GPS_BEIDOU, ant) == GPS_SYSTEMS_SEND);
+	CHECK(gps_systems_step(&g, NULL, GPS_SYSTEMS_GPS, ant, (uint32_t)strlen(ant)) == GPS_SYSTEMS_IDLE);
+	out_n = 0;
+	gps_setup_send(sys[GPS_SYSTEMS_GPS - 1].send, put);
+	gps_setup_send(sys[GPS_SYSTEMS_GPS_BEIDOU - 1].send, put);
+	CHECK(strcmp(out, "$PCAS04,1*18\r\n$PCAS04,3*1A\r\n") == 0);
+
 	if (failures == 0) {
 		printf("gpsSetupTest: all passed\n");
 	}

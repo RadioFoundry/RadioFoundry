@@ -274,6 +274,12 @@ typedef struct {
 	uint16_t hdop10;	// horizontal dilution x 10, 0xFFFF unknown
 	uint16_t speed_kmh, course;	// 0xFFFF unknown
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
+#if CONFIG_BENCH_DIAG
+	// How the GPS started: seconds since it was turned on, now and at the first sentence, the first satellite with a
+	// signal and the first position (0xFFFF not yet), then the satellites used and the signal in dB-Hz (0 unknown) there
+	uint16_t on_s, heard_s, signal_s, fix_s;
+	uint8_t fix_sats, fix_snr;
+#endif
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
 #if CONFIG_FOTA
@@ -524,6 +530,10 @@ typedef enum {
 	// The fixed position's altitude in meters, POSITION_ALT_NONE = not set (Settings > Location > Fixed position;
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
+	// The satellite systems the GPS listens to (Settings > Location with CONFIG_BENCH_DIAG; settings_t.gps,
+	// board_gps_has_systems): GPS_SYSTEMS_*,
+	// read as GPS_SYSTEMS_GPS_BEIDOU (GPS_SYSTEMS_ALL, the same value) until one is picked
+	UI_SET_GPS_SYSTEMS,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -541,7 +551,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value);
 int32_t ui_svc_ram_get(uint8_t id);
 bool ui_svc_ram_set(uint8_t id, int32_t value);
 // A setting has its value (at start-up for every one, then on each change): hand it to the package that acts on it
-// (the radio core's radio_settings_t for time-out, key beeps, backlight, battery saver)
+// (the radio core's radio_settings_t for time-out, key beeps, backlight, battery saver). Call it after
+// ui_svc_setting_set: UI_SET_GPS_SYSTEMS acts on what is stored, not on value
 void ui_svc_apply(uint8_t id, int32_t value);
 // The reply window value shown for the radio core's settings (ui_svc_radio.c; the codeplug's hang time when unset)
 int32_t ui_svc_reply_shown(const radio_settings_t *s);
