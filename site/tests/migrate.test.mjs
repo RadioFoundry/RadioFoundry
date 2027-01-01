@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { stockLayoutOf, stockSource, savedStock, channelsWanted, readSpan, convertStock, imageCounts, migrationSectors, checkMigration } from "../static/js/flasher/migrate.js";
 import { VFOS } from "../static/js/codeplug/transport.js";
 import { CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
-import { KV_ADDR, decodeArea, putArea, KEY } from "../static/js/codeplug/kv.js";
+import { KV_ADDR, KV_VERSION, decodeArea, putArea, KEY } from "../static/js/codeplug/kv.js";
 import { STOCK } from "../static/js/codeplug/stock_tyt.js";
 import { Stock, uv380 } from "./stockfix.mjs";
 
@@ -149,6 +149,15 @@ test("the radio's settings area stays when the converted image has none; a valid
 	const own = migrationSectors(image, radio);
 	assert.ok(own.some(([a]) => a === KV_ADDR));
 	assert.deepEqual(decodeArea(written(radio, own)).entries, decodeArea(image).entries);
+	// an area that isn't valid (another firmware's bytes) the radio takes the write over: it is erased, as before
+	const foreign = s.b.slice(0, readSpan(null));
+	foreign.fill(0x42, KV_ADDR, KV_ADDR + 64);
+	assert.equal(decodeArea(foreign).state, "bad");
+	assert.equal(decodeArea(written(foreign, migrationSectors(c.image, foreign))).state, "empty");
+	// an area of a newer version the radio keeps even against a valid one
+	const newer = radio.slice();
+	newer[KV_ADDR + 4] = KV_VERSION + 1;
+	assert.ok(!migrationSectors(image, newer).some(([a]) => a === KV_ADDR));
 });
 
 test("the check doesn't count the live VFOs a read shows", () => {
