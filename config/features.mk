@@ -274,6 +274,10 @@ CONFIG_BCAST_FM ?= y
 # receive past the band table: a range in board.bands (rx_ext_count) that receives only while Settings > Advanced says
 # so, off by default, never transmit (docs/spec/radio-features.md). Off where the chip documents give no range
 CONFIG_RX_EXT ?= y
+# fox hunt: Tools > Fox hunt, the receiver as a direction finder's meter (core/radio/radio_hunt.c): the strength over a
+# wide range, its peak, a zero and a 30 s trace, a tick or tone that follows it, an attenuator (the receiver tuned off
+# the fox) and the fox's harmonics. Receive only (needs FM and SIG_TONES; docs/spec/radio-features.md, "Fox hunt")
+CONFIG_FOX_HUNT ?= $(if $(and $(filter y,$(CONFIG_FM)),$(filter y,$(CONFIG_SIG_TONES))),y,n)
 # runtime RAM-monitor entry: command 0x1A on the host port loads the host's flash-access stub into free RAM and jumps
 # to it without a power cycle, so updates need no key combo at power-on (the web flasher, stub/stubtool.py, rfoundry;
 # core/stubentry, docs/spec/stub-entry.md). Its own feature: with the debug link off it answers on its own small
@@ -371,7 +375,7 @@ CONFIG_P25_PHASE2 ?= $(CONFIG_P25_TRUNK)
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_PT LANG_ZH LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_PT LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_PT LANG_ZH LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_PT LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF FOX_HUNT \
 	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT BT_AUDIO BT_HOSTLINK FOTA FOTA_UNSIGNED BT01 GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -586,6 +590,12 @@ endif
 ifneq ($(call feature_on,SIG_TONES),)
   ifeq ($(call feature_on,BEEP),)
     $(error CONFIG_SIG_TONES=y needs CONFIG_BEEP=y)
+  endif
+endif
+ifneq ($(call feature_on,FOX_HUNT),)
+  ifeq ($(call feature_on,FM)$(call feature_on,SIG_TONES),yy)
+  else
+    $(error CONFIG_FOX_HUNT=y needs CONFIG_FM=y and CONFIG_SIG_TONES=y)
   endif
 endif
 $(foreach f,FM_TX_TONES DTMF VOX AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))

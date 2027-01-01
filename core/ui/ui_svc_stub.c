@@ -91,6 +91,10 @@ WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
 WEAK bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len) { (void)gw; (void)ring; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
+#if CONFIG_FOX_HUNT
+WEAK bool ui_svc_hunt(uint8_t cmd, uint8_t value) { (void)cmd; (void)value; return false; }
+WEAK uint8_t ui_svc_hunt_history(int8_t *out, uint8_t n) { (void)out; (void)n; return 0; }
+#endif
 #if CONFIG_FOTA
 WEAK uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step) { *pct = 0; *step = 0; return UI_FOTA_NONE; }
 #endif

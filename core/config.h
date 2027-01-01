@@ -355,6 +355,9 @@
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
+#ifndef CONFIG_FOX_HUNT
+#define CONFIG_FOX_HUNT			(CONFIG_FM && CONFIG_SIG_TONES)
+#endif
 // derived in config/features.mk (RX_EXT on a board with BOARD_SYNTH_LOCK); on here for the host tests
 #ifndef CONFIG_SYNTH_LOCK
 #define CONFIG_SYNTH_LOCK		CONFIG_RX_EXT
@@ -638,6 +641,9 @@
 #endif
 #if CONFIG_USB_NETWORK && !CONFIG_USB
 #error "CONFIG_USB_NETWORK needs CONFIG_USB"
+#endif
+#if CONFIG_FOX_HUNT && !(CONFIG_FM && CONFIG_SIG_TONES)
+#error "CONFIG_FOX_HUNT needs CONFIG_FM and CONFIG_SIG_TONES"
 #endif
 #if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"

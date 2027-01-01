@@ -71,6 +71,9 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_FOX_HUNT
+static hunt_t shared_hunt;		// the fox hunt's meter and history while a hunt runs (radio_get_hunt_history), likewise
+#endif
 #if CONFIG_DMR
 static radio_caller_t shared_caller;	// the last caller's whole text (radio_caller_text), under view_lock
 #endif
@@ -188,6 +191,11 @@ static void publish(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_FOX_HUNT
+	if (sm.hunt_on) {
+		shared_hunt = sm.hunt;	// some 150 B: only while a hunt runs
+	}
+#endif
 #if CONFIG_DMR
 	shared_caller = sm.caller;
 #endif
@@ -1121,6 +1129,20 @@ void radio_req_t3_dial(const char *digits)
 // A lost release would leave the burst keyed until the time-out
 void radio_req_tone_burst(bool on, uint32_t max_ms) { post_pair(RREQ_TONE_BURST, on, max_ms, pdMS_TO_TICKS(50)); }
 void radio_req_tone_burst_key(bool down) { post(RREQ_TONE_BURST_KEY, down, pdMS_TO_TICKS(50)); }
+#if CONFIG_FOX_HUNT
+void radio_req_hunt(uint8_t cmd, uint8_t value) { post_pair(RREQ_HUNT, cmd, value, pdMS_TO_TICKS(50)); }
+
+uint8_t radio_get_hunt_history(int8_t *out, uint8_t n)
+{
+	if (view_lock == NULL) {
+		return 0;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	uint8_t k = shared_view.hunt ? hunt_history(&shared_hunt, out, n) : 0;
+	xSemaphoreGive(view_lock);
+	return k;
+}
+#endif
 
 void radio_set_settings(const radio_settings_t *s)
 {
