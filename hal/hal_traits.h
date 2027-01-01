@@ -21,6 +21,12 @@
 #define RFOUNDRY_NO_PCM		1
 #endif
 
+// The DMR voice runs through the MCU (core/dmr/ambe/ambeVoice.h): its frames, queues and vocoder calls between the call
+// stack and hal_audio_t. The Makefile gives 0 with BOARD_NO_PCM, where no audio callback could empty the queues
+#ifndef RFOUNDRY_MCU_VOICE
+#define RFOUNDRY_MCU_VOICE	1
+#endif
+
 // The air tap gives the derivative of the deviation (hal_baseband_t.rx_slope_hz): the soft modem integrates it
 #ifndef RFOUNDRY_SLOPE_TAP
 #define RFOUNDRY_SLOPE_TAP	1
@@ -64,6 +70,12 @@
 // A modem that runs NXDN and its voice itself (board_t.nxdn, hal_nxdn_modem.h): the NXDN engine's modem session
 #ifndef RFOUNDRY_NXDN_MODEM
 #define RFOUNDRY_NXDN_MODEM	1
+#endif
+
+// The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
+// its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
+#ifndef RFOUNDRY_RX_SETTLES
+#define RFOUNDRY_RX_SETTLES	1
 #endif
 
 // A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,

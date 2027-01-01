@@ -84,7 +84,8 @@ These stop the battery saver:
 
 - a key press, monitor, scan or VOX;
 - a DMR channel, or hotspot mode;
-- a channel the codeplug marks "no battery saving".
+- a channel the codeplug marks "no battery saving". To change this on the radio, turn on the battery saver, then open the
+  channel's [settings](07-channels-zones-vfo.md#editing-a-channel) and select **Battery saver**.
 
 ## Auto power off
 
@@ -99,7 +100,7 @@ after 2 s, shows "Couldn't switch off / Turn the knob off", and keeps running as
 ## Turning off
 
 Turn the radio off with its power switch. On the handhelds this is the volume knob, turned counterclockwise until it
-clicks. Where the radio sees the switch, it finishes what it is doing (an ARS deregistration, at most 3 s), saves its
-settings and switches off. A handheld turned off while it is still starting switches
-off too, once the start-up step under way ends. The [Radio reference](23-radios.md) describes the power switch of each
-radio.
+clicks. Where the radio sees the switch, it finishes what it is doing (an ARS deregistration and a trunked system's
+de-registration, at most 5 s), saves its settings and switches off. A handheld turned off while it is still starting
+switches off too, once the start-up step under way ends. The [Radio reference](23-radios.md) describes the power switch
+of each radio.

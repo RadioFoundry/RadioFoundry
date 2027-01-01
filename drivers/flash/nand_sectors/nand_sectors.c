@@ -36,6 +36,7 @@
 #define F_OURS		0x08u	// the mount found records of ours in it
 #define F_DONE		0x10u	// the mount has scanned it
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
+#define F_COPIES	0x40u	// the mount leaves its records out of the map (mount_scan)
 
 #define REC_MAX		(NAND_SECTORS_SECTOR / NAND_SECTORS_PAGE_MIN)	// pages in a data record, at most
 #define CHUNK		NAND_SECTORS_CHUNK
@@ -160,30 +161,45 @@ static void busy(const nand_sectors_t *ns)
 	}
 }
 
-// A single read can go wrong while the data in the flash is good (a bit error between the chip and the MCU), and a mount
-// lets an older copy count in place of what it leaves out. A page torn by a power cut reads wrong every time. The chip
-// keeps the last page in its buffer, so a neighbor is read first: the next read then comes from the flash, not from the
-// buffer
-bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads)
+// Reads a byte of a neighboring page, so the next read of page comes from the flash, not from the chip's buffer
+static void reload(const nand_dev_t *dev, uint32_t page)
 {
 	uint8_t b;
+	dev->read(dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+}
+
+// A single read can go wrong while the data in the flash is good (a bit error between the chip and the MCU), and a mount
+// lets an older copy count in place of what it leaves out. A page torn by a power cut reads wrong every time. A neighbor
+// is read first (reload)
+bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads)
+{
 	if (++*n >= READS) {
 		return false;
 	}
 	(*rereads)++;
-	dev->read(dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+	reload(dev, page);
 	return true;
 }
 
+// A mark counts once two reads in a row agree, good or bad (a failed read says bad), so one misread either way, an
+// all-0xFF read included, can't put a bad block in use or leave a good one out. Up to 4 reads; the second isn't counted
+// in rereads, the ones after it are
 bool nand_sectors_block_bad(const nand_dev_t *dev, uint16_t b, uint16_t *rereads)
 {
-	unsigned n = 0;
-	do {
-		bool bad;
-		if (dev->block_bad(dev->ctx, b, &bad) && !bad) {
-			return false;
+	uint32_t page = (uint32_t)b * dev->pages_per_block;
+	bool was = false;
+	for (unsigned i = 0; i < READS + 1u; i++) {
+		if (i != 0) {
+			reload(dev, page);
+			*rereads = (uint16_t)(*rereads + (i > 1u));
 		}
-	} while (nand_sectors_again(dev, (uint32_t)b * dev->pages_per_block, &n, rereads));
+		bool bad;
+		bool now = !dev->block_bad(dev->ctx, b, &bad) || bad;
+		if (i != 0 && now == was) {
+			return now;
+		}
+		was = now;
+	}
 	return true;
 }
 
@@ -222,7 +238,7 @@ static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 	meta_state_t st;
 	do {
 		st = read_meta_once(ns, page, m);
-	} while (st == META_INVALID && again(ns, page, &n));
+	} while (st != META_VALID && again(ns, page, &n));	// a misread can also read blank
 	return st;
 }
 
@@ -566,10 +582,13 @@ static bool evacuate(nand_sectors_t *ns, uint16_t v)
 }
 
 // Garbage collection: while too few blocks are free, empty the block with the fewest current pages (a block marked
-// for retirement first)
+// for retirement first). A block without room for one more data record is left alone: a 1-page erase record among
+// 2-page data records can leave the last page of a block over, and the block its records moved to would end the same
+// way. The copies fill their blocks to that point, so a pass empties each block once at most, and ends even when the
+// region is too full to have more free blocks. A copy that fails closes its block part full, so the count is limited too
 static void collect(nand_sectors_t *ns)
 {
-	while (free_blocks(ns) <= NAND_SECTORS_RESERVE) {
+	for (uint16_t n = 0; n < ns->dev->blocks && free_blocks(ns) <= NAND_SECTORS_RESERVE; n++) {
 		busy(ns);
 		uint16_t v = NONE;
 		for (uint16_t b = 0; b < ns->dev->blocks; b++) {
@@ -590,7 +609,8 @@ static void collect(nand_sectors_t *ns)
 				v = b;
 			}
 		}
-		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] >= usable_pages(ns)) || !evacuate(ns, v)) {
+		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] + rec_pages(ns) > usable_pages(ns)) ||
+		    !evacuate(ns, v)) {
 			return;			// nothing to gain, or the copy failed: the writes use what is left
 		}
 	}
@@ -634,11 +654,34 @@ static bool room(nand_sectors_t *ns, uint16_t pages, bool may_collect)
 
 // --- Mount ---
 
-static void mount_scan(nand_sectors_t *ns)
+// The record m (its pages' spare areas) repeats the one at map entry old, which still reads back whole
+static bool repeats(nand_sectors_t *ns, uint16_t old, const meta_t *m)
+{
+	if (m[0].kind == KIND_ERASED || !is_data(old)) {
+		return m[0].kind == KIND_ERASED && !is_data(old);
+	}
+	for (uint32_t h = 0; h < rec_pages(ns); h++) {
+		uint32_t crc;
+		if (!page_crc(ns, entry_page(old) + h, &crc) || crc != m[h].dcrc) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Rebuild the map from the spare areas. True: scan again, the newest block in the map is now marked F_COPIES. It holds
+// only copies garbage collection made, and every block they came from still has a current record that wasn't copied: a
+// power cut stopped it part way. Left out of the map, the block is erased by the mount. Kept, each such cut would use up
+// a free block, until none is left to collect into. The next scan looks at the block before it: a chip error can spread
+// the copies over two. Once a block's records are all copied the copies count: they free that block, and its erase may
+// have begun
+static bool mount_scan(nand_sectors_t *ns)
 {
 	const nand_dev_t *d = ns->dev;
 	uint32_t max_seq = 0;
 	bool any = false;
+	uint16_t last = NONE;			// the newest block with records in the map
+	bool copies = false, frees = false;	// what it holds is only copies, it leaves an older block without records
 
 	for (uint16_t s = 0; s < ns->sectors; s++) {
 		ns->map[s] = NONE;
@@ -682,8 +725,8 @@ static void mount_scan(nand_sectors_t *ns)
 		ns->rotor = b;		// the newest block: allocation goes on after it
 		uint32_t first = b * ppb(ns);
 		for (uint32_t p = 0; p < usable_pages(ns); p++) {
-			meta_t m, m1;
-			meta_state_t st = read_meta(ns, first + p, &m);
+			meta_t m[REC_MAX];
+			meta_state_t st = read_meta(ns, first + p, &m[0]);
 			ns->stats.mount_reads++;
 			if (st == META_BLANK) {
 				break;
@@ -691,50 +734,56 @@ static void mount_scan(nand_sectors_t *ns)
 			if (st != META_VALID) {
 				continue;
 			}
-			if (!any || (int32_t)(m.seq - max_seq) > 0) {
-				max_seq = m.seq;
+			if (!any || (int32_t)(m[0].seq - max_seq) > 0) {
+				max_seq = m[0].seq;
 				any = true;
 			}
-			if (excluded(ns, first + p) || m.sector >= ns->sectors || m.half != 0) {
+			if ((ns->flags[b] & F_COPIES) || excluded(ns, first + p) || m[0].sector >= ns->sectors ||
+			    m[0].half != 0) {
 				continue;
 			}
-			if (m.kind == KIND_ERASED) {
+			uint16_t old = ns->map[m[0].sector], entry = (uint16_t)(first + p);
+			if (m[0].kind == KIND_ERASED) {
 				// Needed only while an older record of the sector is somewhere in the region
-				ns->map[m.sector] = ns->map[m.sector] == NONE ? NONE : (uint16_t)((first + p) | ERASED_BIT);
-				continue;
-			}
-			if (rec_pages(ns) == 1) {
-				// One 4 KB page holds the whole sector: the record is complete
-				ns->map[m.sector] = (uint16_t)(first + p);
-				continue;
-			}
-			if (p + 1 >= usable_pages(ns) || excluded(ns, first + p + 1)) {
-				continue;
-			}
-			meta_state_t st1 = read_meta(ns, first + p + 1, &m1);
-			ns->stats.mount_reads++;
-			if (st1 == META_VALID && m1.seq == m.seq && m1.sector == m.sector && m1.half == 1 &&
-			    m1.kind == KIND_DATA) {
-				ns->map[m.sector] = (uint16_t)(first + p);
-				p++;
-				if ((int32_t)(m1.seq - max_seq) > 0) {
-					max_seq = m1.seq;
+				if (old == NONE) {
+					continue;
 				}
+				entry |= ERASED_BIT;
+			} else if (rec_pages(ns) == 2) {
+				// With 4 KB pages the one page is the whole record; with 2 KB pages half 1 must follow
+				if (p + 1 >= usable_pages(ns) || excluded(ns, first + p + 1)) {
+					continue;
+				}
+				st = read_meta(ns, first + p + 1, &m[1]);
+				ns->stats.mount_reads++;
+				if (st != META_VALID || m[1].seq != m[0].seq || m[1].sector != m[0].sector ||
+				    m[1].half != 1 || m[1].kind != KIND_DATA) {
+					continue;
+				}
+				p++;
 			}
+			if (last != b) {
+				last = b;
+				copies = true;
+				frees = false;
+			}
+			copies = copies && repeats(ns, old, m);
+			commit(ns, m[0].sector, entry);
+			frees = frees || (old != NONE && ns->live[entry_page(old) / ppb(ns)] == 0);
 		}
 	}
 	ns->seq = any ? max_seq + 1u : 1u;
-	for (uint16_t s = 0; s < ns->sectors; s++) {
-		uint16_t e = ns->map[s];
-		if (e != NONE) {
-			ns->live[entry_page(e) / ppb(ns)] = (uint8_t)(ns->live[entry_page(e) / ppb(ns)] + entry_pages(ns, e));
-		}
+	if (!copies || frees) {
+		return false;		// (or nothing in the map)
 	}
+	ns->flags[last] |= F_COPIES;
+	return true;
 }
 
 // Every current data record read whole: a page whose data doesn't match its CRC was torn by a power cut while it
-// was programmed (or has decayed). It is set aside and the scan runs again, so the record before it counts. True if
-// one was found
+// was programmed (or has decayed). It is set aside and the scan runs again, so the record before it counts, and the
+// copies are judged again without it: a torn record can make the block it is in look still needed. True if one was
+// found
 static bool mount_verify(nand_sectors_t *ns)
 {
 	for (uint16_t s = 0; s < ns->sectors; s++) {
@@ -751,6 +800,9 @@ static bool mount_verify(nand_sectors_t *ns)
 				}
 				ns->excluded[ns->excluded_count++] = (uint16_t)page;
 				ns->stats.torn++;
+				for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+					ns->flags[b] &= (uint8_t)~F_COPIES;	// without this page, copies may count
+				}
 				return true;
 			}
 		}
@@ -822,9 +874,8 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 		ns->stats.status = NAND_SECTORS_FOREIGN;
 		return false;
 	}
-	do {
-		mount_scan(ns);
-	} while (mount_verify(ns));
+	while (mount_scan(ns) || mount_verify(ns)) {
+	}
 	// Blocks that hold records of ours but nothing current: erased now, so the next boot doesn't read them again.
 	// Blocks with nothing of ours in them are erased when they are next used
 	for (uint16_t b = 0; b < d->blocks; b++) {

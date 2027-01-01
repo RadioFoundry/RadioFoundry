@@ -49,9 +49,10 @@ Remove `build/t-ram` afterwards.
 ## Ratchet
 
 Each board records the most static RAM its default build may use: `ram_static` in `[ci]` of `boards/<b>/board.toml`
-([The board registry](board-registry.md)). The figure is for the default build, rounded up to a 512 B step, so a change
-of a few bytes needs no new figure. `tools/ci.sh`'s firmware step checks
-every default build, `--quick` too (not `--matrix`, which builds no default):
+([The board registry](board-registry.md)), with the task stacks that build sizes for itself ([Each build's own
+sizes](stack-check.md#each-builds-own-sizes)), rounded up to a 512 B step, so a change of a few bytes needs no new
+figure. `tools/ci.sh`'s firmware step checks every default build, `--quick` too (not `--matrix`, which builds no
+default):
 
 | Build's static RAM | Result |
 |---|---|

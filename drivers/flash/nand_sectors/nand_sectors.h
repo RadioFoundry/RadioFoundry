@@ -135,7 +135,7 @@ uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
 // *rereads the repeated ones)
 bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads);
 // Shared with nand_blocks: block b carries the bad-block mark. One that can't be read counts as bad: the block is left
-// alone
+// alone. It counts once two reads in a row agree
 bool nand_sectors_block_bad(const nand_dev_t *dev, uint16_t b, uint16_t *rereads);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);

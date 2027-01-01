@@ -43,6 +43,7 @@
 #include "cps/cps_openfw.h"
 #endif
 #include "app/power_off.h"
+#include "aprs/aprs.h"
 #include "radio/power_switch.h"
 #include "crash/crash.h"		// crash_reboot, with or without the log
 #if CONFIG_CPS_FAST
@@ -62,7 +63,6 @@
 #endif
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
-#define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
 
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.
@@ -74,7 +74,7 @@ static void power_off(bool knob, bool switched)
 	radio_req_ptt(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
-	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {
+	for (unsigned t = 0; t < RADIO_POWER_OFF_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);
 	}
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
@@ -151,6 +151,7 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+	ui_boot_text();			// the name and callsign now, not after the radio's set-up (seconds on some radios)
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
 	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
 	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());
@@ -160,6 +161,9 @@ static void startup_task(void *arg)
 		// The record stays dirty, so the periodic save retries the new count. Until it lands, a start reruns the
 		// migration, which leaves the bytes this pass wrote as they are
 	}
+#if CONFIG_APRS && CONFIG_DMR
+	aprs_dst_publish();
+#endif
 	power_start_check();		// every write above is done, and the radio is not set up yet
 	board.radio->init();
 	radio_core_start();

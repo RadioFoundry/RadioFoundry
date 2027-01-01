@@ -162,7 +162,10 @@ The UI refuses a trunked channel (P25 or Tier III) and one outside the bands (6.
 watch key or tile doesn't use one it remembers or finds itself: when the last B (or the last A, taken when the radio is
 on the last B) is trunked, outside the bands or can't be read, B is the next channel that can be watched. A mode the
 board can't receive is refused by the radio core, and the watch doesn't start. The panes name the mode and show no tone
-or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call.
+or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call. A Tier III system that starts while
+the watch runs (the debug link's system) ends the watch on the selected channel, as a stop the UI follows: a look at
+the other channel would tune the radio off the system and stop it, and the radio comes back to the selected channel
+when the system stops.
 
 ### 2.2 A second receiver
 
@@ -174,8 +177,8 @@ so (the debug link's `dual.both`).
 
 | Event | What happens |
 |---|---|
-| Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and the squelch level; DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |
-| Its settings change (a codeplug edit, the squelch) | Sent again every 2 s; the link drops repeats |
+| Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and squelch level (the channel's own, else the radio's default; not a change for now); DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |
+| Its settings change (a codeplug edit, the default squelch) | Sent again every 2 s; the link drops repeats |
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
 | It only senses its channel (`rx2_status_t.sense`: a DMR channel on a board with one DMR decoder) | It reports a carrier there as `active`. While the selected channel is quiet (no signal or call, no DMR reply window, monitor off), a carrier there moves the main receiver to it to decode: a look, which runs as on one receiver (2.1): the scan holds the call and waits after it, then the main receiver goes back. The board can make the move without a retune (the DMR decoder switched to the second receiver's signal). A look that found no call for us is repeated only after the carrier drops or 5 s. During a look the main receiver doesn't look back at the selected channel |
@@ -392,8 +395,8 @@ own digit. A microphone with extra keys (P4-P7) sends A-D. The input engine hand
 before any gesture. When the radio core's `dtmf_ready` is set (`radio_dtmf_ready()`), the input task sends the edge
 to the radio core (`radio_req_dtmf(digit, down)`), as it does for PTT, and the engine sends none of that hold's
 gestures: no Find, Quick settings or key lock under the TX screen, and the tone follows the key, not the UI. Locked
-keys send nothing (`input_set_dtmf_block`, from the UI's key lock). On DMR the digits stay inert during TX, and \* and
-# keep their usual meaning.
+keys send nothing (`input_set_dtmf_block`, from the UI's key lock). Otherwise (DMR, or a digit that wouldn't send now) the
+digits, \* and # do nothing while PTT is held ([ui.md 3](ui.md#3-key-meanings)).
 
 **Accepted** only while `dtmf_ready`: state TX on an FM channel, PTT held (the radio's key or the host's), no roger
 beep or 1750 Hz burst on the air, no host audio (USRP), not a hotspot, and a board with `tx_dtmf`. Anything else is
@@ -664,6 +667,7 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 | Override | `radio_req_volume_override(step)` (`RREQ_VOLUME_OVERRIDE`) holds a level over the knob until `-1`; RAM only, so a restart gives the knob back. Without a knob there is nothing to override, and the request changes nothing |
 | Hold | `radio_req_volume_hold(true)` (`RREQ_VOLUME_HOLD`, from the UI's key lock through `ui_svc_volume_hold`) keeps the level in force and ignores the knob; `false` follows the knob again, and its level goes out at once. RAM only; ignored without a knob or under an override |
 | Knob position | `radio_view_t.volume_knob`: the knob's 0..100 %, in force or not (also while held), -1 without a knob the MCU reads. The readings are filtered ("Knob filter"). It needs no hook: a board whose `hal_power_t.volume()` reports the position of a knob that sets the level itself has it too. While held, a change shows the unlock hint, as a key does. `radio_volume_follows_knob()` (`UI_FEAT_VOLUME_KNOB`) says whether the level follows such a knob (a hook and a knob); Settings > Key lock > Knob when locked (`UI_SET_KNOB_WHEN_LOCKED`) is shown only then, and a radio without the feature shows no unlock hint for a turn: it can't hold the level |
+| Transmitting | A knob on a radio that can't set the volume (no hook) isn't read while the transmitter is in use (a transmission, or DMR keying between its bursts), nor for `RADIO_KNOB_TX_QUIET_MS` (200 ms) after: switching between transmit and receive can disturb the reading. The last position stands for everything that follows it (the bar, beep levels scaled by it, a board's mute made as it reads the knob), and a turn made meanwhile is picked up afterwards. Until there is a first position, the knob is read anyway. With the hook, the knob is followed through a transmission. Test: `radioCoreTest` (`test_soft_volume`) |
 | Knob filter | A change of 2 % or more counts at once, and the ends exactly. That is enough for a steady reading. On some radios receive audio on the potentiometer, or the supply step at key-up, moves single readings by several percent and the volume bar jumps with the knob at rest. Such a board sets `BOARD_KNOB_FILTER := y` in `board.mk`; without it none of this is built |
 | Filter for noisy readings | `volume_knob_follow` (`core/radio/volume_pot.c`) adds up how far the readings, one a radio poll (25 ms), are off the last position, less `VOLUME_KNOB_SLACK` (1 %) a reading, and takes a sum of `VOLUME_KNOB_LIMIT` (18 %) as a turn, to the average of those readings. A steady reading d % off counts after LIMIT / (d - SLACK) polls: 20 % at the first, 6 % after 4 (100 ms), 3 % after 9, 1 % never. An end counts after `VOLUME_KNOB_END` (20) polls in a row (0.5 s), which matters for the last percent only: a real turn to the stop gets that far by the sum. Fewer aren't enough, because noise on a knob resting 1 or 2 % from a stop often reads exactly 0 or 100 several times in a row. A board can set its own values in `board.mk`, e.g. `MCU_DEFS += -DVOLUME_KNOB_LIMIT=60`: a higher limit is steadier and follows a turn later. A single reading off by LIMIT + SLACK is a turn by itself, so set the limit above the largest single error. A disturbance that holds the readings to one side for longer than a turn may take can't be told from a turn here. Tests: `volumePotTest`, `volumePotTestTuned`, `radioCoreTest` (`test_soft_volume`; `radioCoreTestNoAm` without the filter) |
 | Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. A knob measured at more points (`volume_pot_step_percent`): up to 8 readings at evenly spaced points of the turn, linear between them, read as a number of steps with a hysteresis in percent so a knob resting on a boundary holds its step; the stops give the end steps, the bottom step is 0 %. Test: `volumePotTest` |
@@ -784,7 +788,7 @@ speaker PCM because the ring playback mixes into the modulator, or it switches t
 are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
 not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
 (1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
-heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. The 1750 Hz burst key keys at once, without the wait, because the repeater needs the tone and not the speaker's copy. A channel's key-up burst (`channel_t.tone_burst`) starts once the carrier follows the wait. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.
@@ -1031,11 +1035,11 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 
 | Rule | Detail |
 |---|---|
-| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
+| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. A radio with no VFO and no menu lists its ranges without `rx_ext_count`: always in force, since only a channel programmed there tunes there. |
 | Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
 | Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
-| Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
+| Modes | Every mode the radio receives. Only the air and broadcast bands are limited to AM and FM ([airband-and-broadcast.md](airband-and-broadcast.md)). |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune (6.2.2). |
 
 A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.

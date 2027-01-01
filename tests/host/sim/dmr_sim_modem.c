@@ -4,6 +4,7 @@
 #include <string.h>
 #include "dmr_sim_modem.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 sim_modem_t sim;
 
@@ -29,6 +30,7 @@ static bool start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 static void stop(void) { sim.started = false; sim.cb = NULL; }
 static void configure(const dmr_config_t *cfg) { sim.cfg = *cfg; sim.configures++; }
 static void rx_restart(void) { sim.rx_restarts++; }
+static void rx_moved(void) { sim.rx_moves++; }
 static void rx_lock_slot(int8_t ts) { sim.locked_ts = ts; }
 
 static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
@@ -40,6 +42,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.last_timing = t;
 	sim.last_ts = ts;
 	sim.last_access = a;
+	memset(sim.cur_f, 0, 4);
 	if (sim.refuse_tx)
 		return false;
 	sim.tx_active = true;
@@ -47,6 +50,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.listening = false;
 	sim.align_found = false;
 	sim.align_wait = 0;
+	sim.start_left = sim.start_wait;
 	sim.q_head = sim.q_count = 0;
 	// Repeater ticks label even slots TS1 and odd slots TS2; aligned TX must honor that clock.
 	sim.tx_parity = t == DMR_TIMING_ALIGNED && sim.repeater && (ts == 1 || ts == 2)
@@ -145,7 +149,8 @@ static void health(dmr_modem_health_t *h)
 }
 
 const hal_dmr_modem_t sim_modem = {
-	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_moved = rx_moved,
+	.rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
@@ -155,21 +160,28 @@ const hal_dmr_modem_t sim_modem = {
 
 // The same, its split listening with gaps (tx_listen_gaps)
 const hal_dmr_modem_t sim_modem_gaps = {
-	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_moved = rx_moved,
+	.rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.tx_listen_gaps = true,
 };
 
+static bool no_gps_lc(void)
+{
+	return true;
+}
+
 // The same, a modem that can't send GPS Info mid-call (tx_no_gps_lc)
 const hal_dmr_modem_t sim_modem_no_gps = {
-	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_moved = rx_moved,
+	.rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
-	.tx_no_gps_lc = true,
+	.tx_no_gps_lc = no_gps_lc,
 };
 
 void sim_reset(void)
@@ -234,6 +246,7 @@ static void send_one(void)
 		memcpy(a->payload, b.payload, b.len);
 		a->slot = sim.slot;
 		a->ts = sim.last_ts;
+		dmrFecPrivacyFieldOfHeader(b.kind, b.payload, b.len, sim.cur_f);	// as every driver
 		if (b.kind == DMR_BURST_VOICE) {
 			a->lcss = dmr_emb_lcss(b.voice_index);
 			if (b.voice_index >= 1 && b.voice_index <= 4) {
@@ -241,6 +254,9 @@ static void send_one(void)
 
 				dmr_emb_lc_encode(sim.cur_emb_lc, frag);
 				memcpy(a->emb, frag[b.voice_index - 1], 4);
+			}
+			if (b.voice_index == 5) {
+				memcpy(a->emb, sim.cur_f, 4);
 			}
 		}
 	}
@@ -258,9 +274,11 @@ void sim_slot(void)
 		? (int8_t)(1 + (sim.slot & 1)) : 0;
 
 	dmr_event_t tick = { .kind = DMR_EV_SLOT_TICK, .ts = ts, .arg = sim.slot };
-	if (ts != 0) {
+	if (ts != 0 && !sim.at_unread) {
 		tick.flags = (uint8_t)(DMR_TICK_AT_KNOWN | ((sim.at_busy >> (ts - 1)) & 1u ? DMR_TICK_AT_BUSY : 0u));
 	}
+	if (sim.tick_cc_other)
+		tick.flags |= DMR_TICK_CC_OTHER;
 	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
 		sim.cb(&tick, sim.ctx);
 	if (sim.tx_active && sim.align_needs_repeater && sim.last_timing == DMR_TIMING_ALIGNED && !sim.align_found) {
@@ -289,6 +307,10 @@ void sim_slot(void)
 		b.ts = ts;
 		b.crc_ok = true;
 		emit(DMR_EV_BURST_RX, ts, sim.slot, &b);
+	}
+	if (sim.tx_active && sim.start_left != 0) {
+		sim.start_left--;
+		return;
 	}
 	if (!sim.tx_active || (int8_t)(sim.slot & 1) != sim.tx_parity)
 		return;
@@ -320,5 +342,9 @@ void sim_slot(void)
 		emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
 	} else {
 		sim.underflows++;	// a real modem would send silence here
+		if (sim.end_on_underflow) {
+			sim.tx_active = false;
+			emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
+		}
 	}
 }

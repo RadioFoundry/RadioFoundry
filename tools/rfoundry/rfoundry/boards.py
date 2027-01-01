@@ -283,6 +283,16 @@ def from_debuglink_name(name):
     return None
 
 
+def named_in(image):
+    """The boards a RadioFoundry image names, in id order: a build carries its board's debug link name (board_t .name) as
+    a C string. A name another board's longer one starts with doesn't count, since both can be in its image (the USB
+    product name)."""
+    found = {n: b for _, b in sorted(BOARDS.items()) for n in b.debuglink_names if n.encode() + b"\0" in image}
+    hits = {b.id: b for n, b in found.items()
+            if not any(m != n and m.startswith(n) and o is not b for m, o in found.items())}
+    return list(hits.values())
+
+
 def by(**attrs):
     """The boards whose attributes have these values, in id order: by(platform="hrc7000"), by(family=...)."""
     return [b for _, b in sorted(BOARDS.items()) if all(getattr(b, k) == v for k, v in attrs.items())]
