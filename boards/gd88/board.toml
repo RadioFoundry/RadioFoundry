@@ -23,6 +23,8 @@ bands = "136-174 / 400-480 MHz"
 power = "2.5 / 7 W"
 display = "color, 320 × 240"
 gallery = "320x240"
+# every panel this build can find at start-up (tools/theme.py fits the theme to each)
+panels = ["320x240", "220x176"]
 clock = { rtc = "unknown", note = "an RTC on SoC A's internal I2C2 (0x70); whether a backup supply keeps it through power-off is not known" }
 # hardware switches whose part no source confirms or rules out yet
 unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one", BT = "whether a Bluetooth module is fitted is not known", BT01 = "whether a Bluetooth module is fitted is not known", BT_AUDIO = "whether a Bluetooth module is fitted is not known", BT_HOSTLINK = "whether a Bluetooth module is fitted is not known" }
@@ -36,7 +38,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 200192
+ram_static = 198656
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the platform's (boards/gd88/memory.ld). The web

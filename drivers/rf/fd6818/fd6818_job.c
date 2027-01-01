@@ -333,8 +333,13 @@ void fd6818_job_af_out(fd6818_job_t *c, uint16_t af)
 	wr(c, 0x47, af);
 }
 
-void fd6818_job_tx_on(fd6818_job_t *c)
+// Digital: the receive output word (0x47) also stays as the receiver left it, for the same steady level
+void fd6818_job_tx_on(fd6818_job_t *c, bool digital)
 {
+	if (digital) {
+		wr(c, FD6818_REG_STATE, FD6818_JOB_STATE_TX_DIGITAL);
+		return;
+	}
 	wr(c, 0x47, FD6818_JOB_AF_VOICE);
 	wr(c, FD6818_REG_STATE, FD6818_JOB_STATE_TX);
 }
@@ -667,5 +672,5 @@ void fd6818_job_tx_run(fd6818_job_t *c, const superhet_tx_t *t)
 		fd6818_job_tx_tone(c, (fd6818_tone_t)t->tone, t->tone_value, t->cal_ctcss, t->cal_dcs);
 		fd6818_job_tx_drive(c, t->hz, t->wide, t->drive, superhet_tx_level(t));
 	}
-	fd6818_job_tx_on(c);
+	fd6818_job_tx_on(c, t->digital);
 }

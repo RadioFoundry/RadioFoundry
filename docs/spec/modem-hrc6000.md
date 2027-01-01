@@ -386,9 +386,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   - The capture's own LC: the same talker. Only then does an unchanged page 2 count after a whole superframe (the
     rule above). Otherwise an unchanged page 2 names no caller. This holds for a call that a restart cut too
     ([gotchas 1.19](gotchas/01-hrc6000-timing.md)).
-  - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these
-    reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last channel's LC
-    through the whole next call (bench), so without this rule the call had no caller. The slot checks below apply.
+  - Any good voice LC, the capture's too: given at burst F once the tap gave the same one twice running in the look,
+    since these reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last
+    channel's LC through the whole next call (bench), so without this rule the call had no caller. The slot checks below
+    apply.
   - With digital monitor's any color code, the fragments of one LC need only share a color code: the engine's own
     (`cc_cur`) may still be another call's at a reception's start.
   - With a call on each slot both areas can hold a new burst. The one whose LCSS fits the burst's voice index is
@@ -640,6 +641,9 @@ before the reception. An LC read then that differs from the last capture is kept
 On the HR_C6000, on the bench (a call joined at burst C of its second superframe), it came before the next F
 in most runs and the LC was taken there; on a weak signal it came one superframe later in 2 of 9 runs, page 2
 still held the old LC at F, and the call played from the superframe after that.
+
+It can also come just after a channel change, with the LC of the last channel's call (bench). An embedded LC takes bursts
+B to E, so one reported less than 6 ticks after the change names no call.
 
 **Joining at burst A.** With no header and no superframe in progress on its slot, a voice sync report (burst A) is
 held, not played: it can be noise or the tail of another slot's call. It is taken when the next frame (2 ticks later)

@@ -115,6 +115,8 @@ MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_
 # The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out nearly all
 # the shared code for what only the other chip does
 MCU_DEFS += $(foreach c,hrc5000 hrc6000,$(if $(filter drivers/modem/$(c),$(BOARD_DIRS)),-DRFOUNDRY_HRC_CHIP=$(c)_chip))
+# The voice path on the MCU (core/dmr/ambe/ambeVoice.c) needs its PCM audio (hal/hal_traits.h)
+MCU_DEFS += -DRFOUNDRY_MCU_VOICE=$(if $(filter y,$(BOARD_NO_PCM)),0,1)
 MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
 MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
@@ -141,7 +143,7 @@ TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 
 # The radio core every radio runs. A board that runs none of it (a receiver-only second SoC with its own start-up in
 # its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
-CORE_BASE_DIRS ?= core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+CORE_BASE_DIRS ?= core/app core/radio core/ui core/ui/theme core/input core/codeplug core/settings core/storage
 CORE_DIRS := $(CORE_BASE_DIRS)
 ifeq ($(CONFIG_DMR),y)
 CORE_DIRS += core/dmr/call core/dmr/ambe core/dmr/fec
@@ -675,6 +677,18 @@ $(TR_USED): $(BUILD)/%.tr: %.c
 $(BUILD)/gen/lang_tables.h: $(TR_USED) $(wildcard core/ui/lang/*.po) tools/i18n.py
 	@python3 tools/i18n.py --gen $@ --used $(TR_USED) > /dev/null && touch $@
 $(BUILD)/core/ui/i18n.o: $(BUILD)/gen/lang_tables.h
+# The theme fitted to this board's panels (tools/theme.py, docs/spec/theme.md 6): its tables, and the registry's numbers
+# every source that draws from it includes. Rewritten only when they change
+THEME ?= default
+THEME_GEN := $(BUILD)/gen/theme_pack.inc $(BUILD)/gen/theme_cfg.h
+$(BUILD)/gen/theme.stamp: tools/theme.py core/ui/theme/registry.toml themes/$(THEME)/theme.toml boards/$(BOARD)/board.toml \
+		boards/$(BOARD)/board.mk $(BUILD)/flags
+	@python3 tools/theme.py --theme themes/$(THEME)/theme.toml --board boards/$(BOARD) --out $(BUILD)/gen \
+		--cfg FONT_XL=$(if $(filter y,$(CONFIG_FONT_XL)),1,0) LANG_ZH=$(if $(filter y,$(CONFIG_LANG_ZH)),1,0) \
+		FONT_BIG=$(if $(filter y,$(CONFIG_FONT_BIG)),1,0) UI_COLOR=$(if $(filter y,$(CONFIG_UI_COLOR)),1,0) && touch $@
+$(THEME_GEN): $(BUILD)/gen/theme.stamp ;
+$(APP_OBJ) $(TR_USED): | $(THEME_GEN)
+$(BUILD)/core/ui/theme/theme.o: $(BUILD)/gen/theme_pack.inc
 # A third-party source missing here comes from RFOUNDRY_THIRD_PARTY through vpath (platform/third_party.mk)
 $(BUILD)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)

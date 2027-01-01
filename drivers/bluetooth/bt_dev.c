@@ -54,7 +54,7 @@ static volatile uint32_t raw_seq;
 static char raw_at[BT_CTL_LINE];
 static volatile bool raw_at_due;
 
-static void raw_put(const char *pre, const char *s, size_t n)
+static void bt_raw_put(const char *pre, const char *s, size_t n)
 {
 	char *d = raw_log[raw_seq % RAW_LINES];
 	size_t k = strlen(pre);
@@ -73,7 +73,7 @@ static void raw_put(const char *pre, const char *s, size_t n)
 }
 
 // Straight into the log line, no copy on the stack: it runs in the key scan's deepest frame (mic_send)
-static void raw_hex(const char *pre, const uint8_t *p, size_t n)
+static void bt_raw_hex(const char *pre, const uint8_t *p, size_t n)
 {
 	static const char hex[] = "0123456789ABCDEF";
 	char *d = raw_log[raw_seq % RAW_LINES];
@@ -193,7 +193,7 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	if (n != 0u) {
 		h = data_head(BT_TO_MIC, n, head);
 #if CONFIG_BT_HOSTLINK
-		raw_hex("< ", out, n);	// what goes to the microphone, beside what comes from it
+		bt_raw_hex("< ", out, n);	// what goes to the microphone, beside what comes from it
 #endif
 	}
 	unlock();
@@ -207,12 +207,13 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 // The host link: the user's Computer link, and a data link whose device was allowed it
 static bool host_ok(void)
 {
-	return cfg.host_link && (bt_data_uses(&bt) & HAL_BT_USE_HOST) != 0u;
+	return cfg.host_link && (bt_host_uses(&bt) & HAL_BT_USE_HOST) != 0u;
 }
 
-static void data_byte(uint8_t c)
+// A payload byte for the host link: its own payload's rights, by the tunnel it came in
+static void bt_dev_data_byte(uint8_t c)
 {
-	if (host_ok()) {
+	if (cfg.host_link && (bt_data_uses(&bt) & HAL_BT_USE_HOST) != 0u) {
 		bt_stream_put(&stream, c);
 	}
 }
@@ -229,26 +230,45 @@ void bt_dev_init(void)
 #if CONFIG_BT_HOSTLINK
 	bt_stream_init(&stream);
 	stream.cut_a55a = port->no_a55a;
-	bt.data_byte = data_byte;
+	bt.data_byte = bt_dev_data_byte;
 #endif
 	supply = CS->init(&ses, &bt, port->detect == NULL || port->detect(), cfg.on, port->steps, hal_millis());
 }
 
+// Bytes were lost (bt_lost): the speaker mic's own PTT goes at once, before any byte after the loss is read
+static void bt_dev_mic_lost(void)
+{
+	if (bt.mic_lost) {
+		bt.mic_lost = false;
+#if BT_SPKMIC
+		bt_spkmic_lost();
+#endif
+	}
+}
+
 void bt_dev_byte(uint8_t c)
 {
+	uint32_t t = hal_millis();
+	bt_skip_quiet(&bt, t);
+	if (bt.frame_gap && CS->stall != NULL) {
+		CS->stall(&bt, t);	// the frame ended in the quiet before this byte
+	}
+	bt_dev_mic_lost();
 #if CONFIG_BT_HOSTLINK
 	uint32_t lines = bt.lines;
 	bt.mic_end = false;
 	CS->byte(&bt, c);
 	if (bt.lines != lines) {
-		raw_put("", bt.line, strlen(bt.line));	// a whole line: the parser keeps its text until the next byte
+		bt_raw_put("", bt.line, strlen(bt.line));	// a whole line: the parser keeps its text until the next byte
 	} else if (bt.mic_end) {
 		// a whole speaker mic payload, in hex: its binary frames
-		raw_hex("= ", (const uint8_t *)bt.line, bt.payload < BT_LINE_KEEP ? bt.payload : BT_LINE_KEEP);
+		bt_raw_hex("= ", (const uint8_t *)bt.line, bt.payload < BT_LINE_KEEP ? bt.payload : BT_LINE_KEEP);
 	}
 #else
 	CS->byte(&bt, c);
 #endif
+	bt_dev_mic_lost();
+	bt_skip_mark(&bt, t);
 }
 
 // A command line out to the module, framed by the command set (the raw log keeps the line, not its framing)
@@ -265,7 +285,7 @@ static bool send(const char *line, uint16_t n)
 #if CONFIG_BT_HOSTLINK
 	if (ok) {
 		lock();
-		raw_put("> ", line, n);
+		bt_raw_put("> ", line, n);
 		unlock();
 	}
 #endif
@@ -279,6 +299,8 @@ void bt_dev_error(void)
 	} else {
 		bt_error(&bt);
 	}
+	bt_dev_mic_lost();
+	bt_skip_mark(&bt, hal_millis());
 }
 
 // A request to the command set, under the lock
@@ -433,6 +455,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	} else {
 		bt_stall(&bt, now);
 	}
+	bt_dev_mic_lost();
 	if (tick) {
 		d = CS->tick(&ses, &bt, cfg.on, cfg.has_paired, now);
 	}
@@ -442,7 +465,9 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_release(&bt);
 		bt.links = 0;
 		bt_off_list_clear(&bt);
+		bt_mic_left(&bt, true);
 		bt.data_link = false;
+		bt_host_gone(&bt);
 		bt.send_wait = false;
 		gate_on = false;
 		bt.detents = 0;
@@ -463,10 +488,29 @@ uint8_t bt_dev_poll(uint32_t now)
 		hello = r == BT_DATA_OK;
 		bt.mic_hello = r == BT_DATA_LATER;	// answered once the link takes it
 	}
-	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
+	// The mic's PTT line, keying at the last poll, holds while a new link waits for its rights, as its binary PTT does
+	// (bt_spkmic_tick). Refused, or pressed while the link waits, it is let go: rights given later key nothing
+	// without a new press. Its monitor key too
+	bool may = (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
+	bool text = bt.mic_ptt && (may || (bt.mic_held && bt_link_pending(&bt)));
+	if (!text) {
+		bt.mic_ptt = false;
+	}
+	if (!may) {
+		bt.monitor = false;
+	}
+	bt.mic_held = text;
+	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) || text ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
-	if (bt_spkmic_tick(on && bt_linked(&bt), now) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u) {
+	bool mic = on && bt_linked(&bt) && (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
+	if (mic && bt.mic_open) {
+		static const uint8_t open = BT_SPKMIC_ID_OPEN;
+		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
+	}
+	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
+	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now) || text;
+	if (bt.mic_held) {
 		keys |= BT_KEY_PTT;
 	}
 #endif
@@ -493,7 +537,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		}
 	}
 #if BT_SPKMIC
-	if (on) {
+	if (mic) {
 		mic_send(now);
 	}
 #endif
@@ -536,7 +580,7 @@ static void hal_mic_view(const hal_bt_mic_view_t *v)
 static uint8_t hal_mic_setting(uint8_t *value)
 {
 	lock();
-	uint8_t what = bt_spkmic_setting(value);
+	uint8_t what = (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_setting(value) : HAL_BT_MIC_SET_NONE;
 	unlock();
 	return what;
 }
@@ -550,7 +594,7 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 
 uint8_t bt_dev_mic_key(void)
 {
-	return (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_key() : 0u;
+	return (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_key() : 0u;
 }
 #endif
 
@@ -558,7 +602,7 @@ int8_t bt_dev_detents(void)
 {
 	lock();
 	int8_t d = bt_detents(&bt);
-	bool keys = (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u;
+	bool keys = (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
 	unlock();
 	return bt_session_on(&ses) && keys ? d : 0;
 }
@@ -621,7 +665,11 @@ static void hal_status(hal_bt_status_t *st)
 	st->keys = bt.key_events;
 	st->lines = bt.lines;
 	st->errors = bt.errors;
-	st->name_default = CS->name_default != NULL && strncmp(bt.name, CS->name_default, strlen(CS->name_default)) == 0;
+	st->name_default = false;
+	for (uint8_t i = 0; i < 2u; i++) {
+		const char *d = CS->name_default[i];
+		st->name_default |= d != NULL && strncmp(bt.name, d, strlen(d)) == 0;
+	}
 #if CONFIG_BT_HOSTLINK
 	st->raw_seq = raw_seq;
 #endif
@@ -643,7 +691,8 @@ static uint8_t hal_peers(uint8_t list, uint8_t first, hal_bt_peer_t *out, uint8_
 	const bt_peer_t *src = list == HAL_BT_LINKED ? bt.linked : bt.scan;
 	uint8_t all = list == HAL_BT_LINKED ? bt.links : bt.scan_n, n = 0;
 	for (uint8_t i = first; i < all && n < max; i++) {
-		out[n++] = src[i];
+		out[n] = src[i];
+		out[n++].flags = 0;	// the driver's own marks (BT_LINK_*)
 	}
 	if (list == HAL_BT_LINKED && bt.data_link && n < max && first <= all &&
 	    (bt.data_kind != HAL_BT_KIND_OTHER || !bt_addr_zero(bt.data_addr))) {

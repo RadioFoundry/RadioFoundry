@@ -94,6 +94,7 @@
 #define HOLD_NO_TICK_US		35000u	// a hold after our transmission whose slot ticks stopped
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
+#define EMB_LC_TICKS		6u	// bursts B to E, which carry an embedded LC, take at least this long
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
 #define RX_IDLE_HEARD_TICKS	40u	// ... put off while the chip reports anything, at most this long (past a scan probe)
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
@@ -877,47 +878,75 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
-// last read holds the same burst, or a stale one, and is skipped. One slot is listened to between two reads, so an RC
-// the chip reported since (rc_report: a class 3 or burst F) is this burst's: not counted twice
+// last read holds the same burst, or a stale one, and is skipped. A read comes at the tick that sets up our next burst,
+// while the next listen slot is being received, so it sees the listen slot that ended before our last burst: until
+// that is a slot after our first burst (rc_live), what the areas hold came before this transmission (the cease that
+// ended the last one, repeated in the hang time) and only its checksums are taken. That slot's report came after the
+// read before this one, and no other listen slot ended in between, so an RC the chip reported since (rc_report: a
+// class 3 or burst F) is the tap's burst: not counted twice
 #define TAP_READ_LEN	12u	// the field (6) and as many voice bytes
-static void rc_tap_read(hrc6000_dmr_t *e)
+// One area's field and voice bytes, and their checksum. False when the chip has no such area or the read failed
+static bool tap_area(hrc6000_dmr_t *e, int a, uint8_t raw[TAP_READ_LEN], uint32_t *sum)
 {
 	const hrc_chip_t *chip = hrc_chip(e->dev);
+	uint8_t addr = chip->tap_addr[a];
+	if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
+		return false;
+	}
+	*sum = 2166136261u;	// FNV-1a
+	for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
+		*sum = (*sum ^ raw[i]) * 16777619u;
+	}
+	return true;
+}
+
+// False if an area's read failed: its checksum is still the one before
+static bool rc_tap_read(hrc6000_dmr_t *e)
+{
+	bool read = true;
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
-	if (e->cc_filter < 0) {
-		return;
-	}
+	int rank = -1;		// dmrFecRcRank of the best so far
+	bool weak = false;
+	uint8_t command = 0;
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
-		uint8_t addr = chip->tap_addr[a];
-		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
+		uint32_t sum;
+		if (!tap_area(e, a, raw, &sum)) {
+			read = read && hrc_chip(e->dev)->tap_addr[a] == 0u;
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (sum == e->rc_sum[a]) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
+		e->rc_sum[a] = sum;
+		if (!e->rc_live || e->cc_filter < 0) {
+			continue;
+		}
 		e->st.rc_tap_changed++;
-		uint8_t command;
-		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {
-			continue;
-		}
-		e->st.rc_tap++;
-		hrc6000_dmr_evslot_t *ev = ev_begin(e);
-		if (ev != NULL) {
-			ev->ev.kind = DMR_EV_RC;
-			ev->ev.ts = -1;
-			ev->ev.flags = 0;
-			ev->ev.arg = dmrFecRcInfo(command);
-			ev->ev.burst = NULL;
-			ev_commit(e);
+		uint8_t c;
+		bool w;
+		// One RC a read, the best (dmrFecRcRank): two weak ones from one slot would confirm each other
+		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &c, &w) >= 0 && dmrFecRcRank(c, w) > rank) {
+			rank = dmrFecRcRank(c, w);
+			command = c;
+			weak = w;
 		}
 	}
+	if (rank < 0 || reported) {
+		return read;
+	}
+	e->st.rc_tap++;
+	hrc6000_dmr_evslot_t *ev = ev_begin(e);
+	if (ev != NULL) {
+		ev->ev.kind = DMR_EV_RC;
+		ev->ev.ts = -1;
+		ev->ev.flags = weak ? DMR_RC_WEAK : 0u;
+		ev->ev.arg = dmrFecRcInfo(command);
+		ev->ev.burst = NULL;
+		ev_commit(e);
+	}
+	return read;
 }
 
 // One more tick of an aligned start's wait: refused once it found no slot in ALIGN_TIMEOUT_TICKS
@@ -992,7 +1021,10 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 	case TXS_RUN:
 		if (next_phase == e->tx_phase) {
 			if (e->tx_listen) {
-				rc_tap_read(e);	// the slot just listened to, before ours is set up
+				// The slot just listened to, before ours is set up. The next read's slot comes
+				// after a burst of ours; a failed read took no checksums, so the next takes them
+				bool read = rc_tap_read(e);
+				e->rc_live = e->tx_any_setup && (e->rc_live || read);
 			}
 			tx_slot(e);
 			if (e->tx_state == TXS_ENDING) {
@@ -1515,6 +1547,11 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
 		return;		// being rewritten: nothing to learn from this interrupt
 	}
+	if (e->tick - e->chan_tick < EMB_LC_TICKS) {	// the last channel's call's: the capture to tell the next one's from
+		cap_settled(e, lc);
+		e->scap_valid = false;
+		return;
+	}
 	if (e->cap_pending && lc_in_reception(e)) {
 		cap_settled(e, lc);
 		return;
@@ -1561,8 +1598,8 @@ static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint
 // after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
 // counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
 // call's own (once isn't enough: these reads miss bursts and can be torn). One whose checksum failed goes up flagged,
-// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum, which the RC reads
-// use only while we transmit); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
+// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum; the RC reads keep
+// their own, rc_sum); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
 static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 {
 	const hrc_chip_t *chip = hrc_chip(e->dev);
@@ -1614,13 +1651,14 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 	}
 	e->tap_cc = code;
 	dmr_emb_result_t r = tr_emb_put(e, frag, lcss);
+	if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
+		e->p2_tap_ok = true;
+		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
+	}
 	if (r == DMR_EMB_LC_BAD_CS) {
 		e->tr_emb_ok = !e->tap_two;
 		e->tr_emb_bad = true;
 		e->tr_emb_tick = e->tick;
-	} else if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
-		e->p2_tap_ok = true;
-		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
 	} else if (r == DMR_EMB_LC && dmr_lc_is_voice(e->tr_emb_lc)) {
 		if (e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0) {
 			e->tr_emb_ok = true;
@@ -1782,7 +1820,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
 		if (tap == DMR_EMB_LC) {
 			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot
-			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, false);
+			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, true);
 			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
 			e->f_crc_bad = !dmr_lc_is_voice(b->lc) && !s->crc_ok;
 			e->f_whole = e->voice_since_start >= 6u;
@@ -2868,6 +2906,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+	e->chan_tick = 0u - EMB_LC_TICKS;	// a start is no change: no old call to tell from
 	e->seen_tick = UINT32_MAX;
 	seq_forget(e);
 	e->timing = false;
@@ -3186,6 +3225,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
 	reception_end(e);
+	e->chan_tick = e->tick;
 	if (e->running) {
 		// A scan step between channels alike (no configure): the hunt's carrier is the new frequency's
 		chan_set(e, now(e));
@@ -3296,6 +3336,7 @@ void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
+		e->rc_live = false;
 	}
 	unlock(e);
 }

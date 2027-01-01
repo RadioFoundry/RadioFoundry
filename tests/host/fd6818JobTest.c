@@ -280,8 +280,14 @@ static void test_paths(void)
 	SEQ(&f, n, { 0x70, 0 }, { 0x47, 0x6140 }, { 0x03, 0xBFF5 });
 	CHECK(fd6818_job_af_rx(false, false) == 0x6140 && fd6818_job_af_rx(true, false) == 0x4840);
 	n = f.n;
-	fd6818_job_tx_on(&c);
+	fd6818_job_tx_on(&c, false);
 	SEQ(&f, n, { 0x47, 0x6140 }, { 0x03, 0xC1FE });
+	// Digital: the AF DAC on and the receive output word kept, so the baseband's input keeps its level
+	f.regs[0x47] = 0x6840;
+	n = f.n;
+	fd6818_job_tx_on(&c, true);
+	SEQ(&f, n, { 0x03, 0xC3FE });
+	CHECK(f.regs[0x47] == 0x6840);
 	n = f.n;
 	fd6818_job_lo_on(&c);
 	SEQ(&f, n, { 0x03, 0 }, { 0x03, 0xC1FE });
@@ -624,7 +630,7 @@ static void test_jobs(void)
 		fd6818_job_tone_gen(&b, false);
 		fd6818_job_tx_tone(&b, (fd6818_tone_t)fm[i].tone, fm[i].value, 0x2C, 0x33);
 		fd6818_job_tx_drive(&b, fm[i].hz, fm[i].wide, 0x41, dcs ? 0x33 : 0x2C);
-		fd6818_job_tx_on(&b);
+		fd6818_job_tx_on(&b, false);
 		CHECK(same_log(&fa, &fb));
 	}
 	pair(&fa, &a, &fb, &b, false);
@@ -633,7 +639,7 @@ static void test_jobs(void)
 	fd6818_job_tune(&b, fd6818_job_tx_subband(446000000u), 446000037u);
 	fd6818_job_path(&b, true, true, true, R49_TEST);
 	fd6818_job_dmr_tx(&b, 446000000u);
-	fd6818_job_tx_on(&b);
+	fd6818_job_tx_on(&b, true);
 	CHECK(same_log(&fa, &fb));
 }
 

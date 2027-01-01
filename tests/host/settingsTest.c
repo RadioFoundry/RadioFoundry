@@ -519,10 +519,20 @@ static void test_foreign(void)
 	CHECK(!storage_debug_read_allowed(0x3000u, 16) && !storage_debug_read_allowed(ring, 0));
 	CHECK(!storage_debug_read_allowed(0xFFFFFFF0u, 0x20));
 
-	// Claim: the housekeeping erases the ring and the journal, then saves what the radio runs with
+	// Claim: the housekeeping erases the ring and the journal, then saves what the radio runs with. Another user holds
+	// the sector buffer meanwhile, and the ownership mark leaves it alone
 	CHECK(storage_claim_request() && storage_claim_pending());
+	uint8_t *held = storage_buffer_acquire();
+	CHECK(held != NULL);
+	memset(held, 0xA5, STORAGE_SECTOR);
 	settings_poll(6000);
 	CHECK(storage_region() == STORAGE_REGION_OURS && storage_ready() && !storage_claim_pending());
+	bool untouched = held != NULL;
+	for (uint32_t i = 0; untouched && i < STORAGE_SECTOR; i++) {
+		untouched = held[i] == 0xA5;
+	}
+	CHECK(untouched);
+	storage_buffer_release();
 	settings_get_stats(&st);
 	CHECK(!st.dirty && st.saves == 1);
 	CHECK(sim_flash_data[jr] == 0xFF && sim_flash_data[jr + STORAGE_SECTOR + 5] == 0xFF);
@@ -1535,6 +1545,97 @@ static void test_settings_change_detection(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// A record that doesn't read back is built again and goes to the next slot, whole: the read-back uses the buffer the
+// record was built in. A cell that didn't take a bit, then a read that reports success and brings nothing, then the
+// same in the first slot of a new sector: the buffer still holds the old sector's last record, committed
+static bool (*real_write)(uint32_t, const void *, uint32_t);
+static bool (*real_read)(uint32_t, void *, uint32_t);
+static int bad_writes, empty_reads;
+static bool empty_sector_start;		// only a sector's first slot reads back empty
+
+static bool worn_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	bool ok = real_write(addr, buf, len);
+	if (len > 20 && bad_writes > 0) {
+		bad_writes--;
+		sim_flash_data[addr + 20] ^= 0x10;
+	}
+	return ok;
+}
+
+static bool empty_read(uint32_t addr, void *buf, uint32_t len)
+{
+	// the whole slot just written (its magic is there), not next_slot's look at a free one
+	if (len == STORAGE_SLOT_SIZE && empty_reads > 0 && sim_flash_data[addr] == 'O' &&
+	    (!empty_sector_start || addr % STORAGE_SECTOR == 0) &&
+	    sim_flash_data[addr + STORAGE_SLOT_COMMIT] == 0) {
+		empty_reads--;
+		return true;
+	}
+	return real_read(addr, buf, len);
+}
+
+// The slots checked below are for a save of two pages
+_Static_assert(SETTINGS_PAGES == 2, "test_settings_read_back counts slots for two pages");
+
+static void test_settings_read_back(void)
+{
+	settings_stats_t st;
+	settings_t s;
+
+	for (int kind = 0; kind < 3; kind++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		uint16_t sector = 0;
+		uint32_t saves = 0;
+		if (kind == 2) {
+			// A save writes page 1, then page 0: from the second to last slot, page 1 fills the last slot and
+			// page 0 goes to the next sector's first
+			for (int i = 0; i < 100; i++) {
+				settings_get_stats(&st);
+				if (st.saves > 0 && st.slot == STORAGE_SECTOR / STORAGE_SLOT_SIZE - 2u) {
+					break;
+				}
+				settings_begin()->squelch = (uint8_t)(i & 1);
+				settings_end(1);
+				CHECK(settings_flush());
+			}
+			settings_get_stats(&st);
+			CHECK(st.saves > 0 && st.slot == STORAGE_SECTOR / STORAGE_SLOT_SIZE - 2u);
+			sector = st.sector;
+			saves = st.saves;
+		}
+		real_write = sim_flash.write;
+		real_read = sim_flash.read;
+		bad_writes = kind == 0 ? 2 : 0;
+		empty_reads = kind >= 1 ? 1 : 0;
+		empty_sector_start = kind == 2;
+		sim_flash.write = worn_write;
+		sim_flash.read = empty_read;
+		settings_t *w = settings_begin();
+		w->squelch = 7;
+		((uint8_t *)w)[SETTINGS_PAGE_BYTES + 3] ^= 0x5A;	// and one in the second page
+		settings_t want = *w;
+		settings_end(1);
+		CHECK(settings_flush());
+		CHECK(bad_writes == 0 && empty_reads == 0);
+		sim_flash.write = real_write;
+		sim_flash.read = real_read;
+		settings_get_stats(&st);
+		if (kind == 2) {
+			// The first slot of the next sector was passed over: page 0 is in its second
+			CHECK(st.saves == saves + 1u && st.failures == 0 && st.sector != sector && st.slot == 1);
+		} else {
+			CHECK(st.saves == 1 && st.failures == 0 && st.slot == (kind == 0 ? 4 : 3));
+		}
+		boot();
+		settings_get_stats(&st);
+		settings_read(&s);
+		CHECK(st.load == SETTINGS_LOADED && memcmp(&s, &want, sizeof s) == 0);
+		CHECK(sim_flash_violations() == 0);
+	}
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1558,6 +1659,7 @@ int main(void)
 	test_settings_power_levels();
 	test_settings_bad_records();
 	test_settings_worn_sector();
+	test_settings_read_back();
 	test_write_across_sectors();
 	test_settings_change_detection();
 	test_u32_is_saved();

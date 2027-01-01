@@ -36,6 +36,16 @@ static void at_error(bt_t *b)
 	bt_at_error(&at, b);
 }
 
+static void at_stall(bt_t *b, uint32_t now)
+{
+	bool lost = bt_at_stall(&at, b, now) || at.line_lost || b->skip_done;
+	at.line_lost = false;
+	b->skip_done = false;
+	if (bt_at_lost(&at, lost, now)) {
+		bt_at_ctl_ask(&ctl, BT_AT_DO_CONN_Q);
+	}
+}
+
 static bt_do_t at_tick(bt_session_t *s, bt_t *b, bool on, bool stored, uint32_t now)
 {
 	(void)stored;	// the module reconnects by itself (AT+AUTOCONN=1)
@@ -124,13 +134,14 @@ static void at_diag(bt_diag_t *d)
 }
 
 const bt_cmdset_t bt_cmdset_at = {
-	.name_default = BT_AT_NAME_DEFAULT,
+	.name_default = { BT_AT_NAME_DEFAULT, BT_AT_NAME_DEFAULT_2 },
 	.line_end = "\r\n",
 	.reply_end = "\r\n",	// the host stream's chunk ends a tunnel line
 	.mic_end = "\r\n",	// the module passes a payload to the mic on only once its CR LF comes
 	.init = at_init,
 	.byte = at_byte,
 	.error = at_error,
+	.stall = at_stall,
 	.tick = at_tick,
 	.request = at_request,
 	.ask = at_ask,

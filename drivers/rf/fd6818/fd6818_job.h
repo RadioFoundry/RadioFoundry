@@ -30,6 +30,11 @@ typedef struct {
 #define FD6818_JOB_STATE_RX	0xBFF5u		// a transceiver receiving: the receive state with the microphone ADC
 #define FD6818_JOB_STATE_LO	0xC1FEu		// a local oscillator running
 #define FD6818_JOB_STATE_TX	0xC1FEu		// a transceiver transmitting (the same value)
+// A transceiver transmitting on a digital channel: FD6818_JOB_STATE_TX with bit 9, the audio output's DAC (BK4819 map),
+// on. That output is the baseband chip's receive input, which needs a steady DC level. Off in transmit, the DAC comes
+// back in receive with an offset that takes over 100 ms to decay, and the baseband fails every frame it hears meanwhile
+// (docs/spec/modem-sct.md 3)
+#define FD6818_JOB_STATE_TX_DIGITAL	0xC3FEu
 
 // 0x28 values (the PA driver and PA gain fields)
 #define FD6818_JOB_OUT_RX	0x0005u		// a transceiver receiving
@@ -112,7 +117,8 @@ uint16_t fd6818_job_af_rx(bool digital, bool inverted);
 void fd6818_job_beep(fd6818_job_t *c, uint16_t hz, uint8_t gain, uint16_t af);
 // 0x47 alone: what the AF output carries (FD6818_JOB_AF_*)
 void fd6818_job_af_out(fd6818_job_t *c, uint16_t af);
-void fd6818_job_tx_on(fd6818_job_t *c);
+// digital: a digital channel's transmission, the AF DAC kept on (FD6818_JOB_STATE_TX_DIGITAL)
+void fd6818_job_tx_on(fd6818_job_t *c, bool digital);
 // A local oscillator on (through off)
 void fd6818_job_lo_on(fd6818_job_t *c);
 void fd6818_job_out(fd6818_job_t *c, uint16_t value);			// 0x28
