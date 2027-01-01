@@ -3103,7 +3103,8 @@ static bool hib_hunt(const t3_ms_t *ms)
 // The hibernating TSCC asleep: hunting from it, or camped on it with nothing heard for T3_HIB_QUIET_MS
 static bool hib_asleep(const t3_ms_t *ms, uint32_t now)
 {
-	return hib_hunt(ms) || (ms->hib && ms->state == T3_CAMPED && since(now, ms->last_valid_ms, T3_HIB_QUIET_MS));
+	return hib_hunt(ms) || (ms->hib && ms->state == T3_CAMPED && since(now, ms->last_valid_ms, T3_HIB_QUIET_MS) &&
+				since(now, ms->woke_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS));
 }
 
 bool t3_ms_on_site(const t3_ms_t *ms)
@@ -3131,6 +3132,10 @@ static void wake_failed(t3_ms_t *ms, uint32_t now)
 // due wakes it too. Not for the de-registration: T_Dereg leaves no time for it. True while waking: nothing else runs
 static bool hib_wake(t3_ms_t *ms, uint32_t now)
 {
+	if (ms->wake == T3_HIB_UP && ms->state == T3_CAMPED && !since(now, ms->last_valid_ms, T3_HIB_QUIET_MS)) {
+		ms->wake = T3_HIB_NONE;	// a PDU from it since (C_BCAST, a grant): awake, the access goes without its Aloha
+		return false;
+	}
 	if (hib_hunt(ms) && ms->ax.state == T3_AX_IDLE && ms->reg == T3_REG_NEEDED && !ms->deregistered &&
 	    (ms->ax.retry_ms == 0 || !before(now, ms->ax.retry_ms))) {
 		start_access(ms, now, T3_SVC_REGISTER, 0, false);

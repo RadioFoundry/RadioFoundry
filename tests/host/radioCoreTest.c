@@ -17687,6 +17687,54 @@ static void test_t3_hibernate(void)
 	req(RREQ_PTT, 0);
 	t3_site_run(600);
 	t3_cp_done();
+
+	// An emergency alarm taken, then the site sleeps again: the cancel wakes it as any status does
+	t3_cp_zone(T3_OPT_PRIVATE, 3, 6, "Other");
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	t3_hib_gsp();
+	t3_hib_gsp();
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.hib);
+	dmr_emergency_settings_t es;
+	dmr_emergency_settings_default(&es);
+	es.mode = DMR_EMERGENCY_MODE_ALARM;
+	es.alarm_tries = 3;
+	dmr_emergency_set_settings(&es);
+	unsigned from = sim.air_count;
+	CHECK(dmr_emergency_start());
+	t3_csbk_t q;
+	for (int i = 0; i < 20 && !t3_rand_since(from, T3_SK_STATUS, &q); i++) {
+		t3_site_run(60);
+	}
+	CHECK(t3_rand_since(from, T3_SK_STATUS, &q) && t3_rand_status(&q) == T3_STATUS_EMERGENCY);
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_MESSAGE_ACCEPTED;
+	a.u.ack.dst = own_dmr_id;
+	a.u.ack.src = q.u.rand.dst;
+	t3_csbk_rx(&a, 1);
+	t3_site_run(600);
+	sim.repeater = false;	// asleep again
+	sim.ticks_only = false;
+	run(T3_NOSIG_MS + 4000);
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.hib);
+	sim.wake_repeater_on_csbk = true;
+	act = t3_bs_act();
+	from = sim.air_count;
+	dmr_emergency_cancel();
+	for (int i = 0; i < 300 && t3_bs_act() == act; i++) {
+		run(10);
+	}
+	run(100);
+	CHECK(t3_bs_act() > act && sim.repeater);
+	sim.ticks_only = true;
+	t3_site_run(1200);
+	CHECK(t3_rand_since(from, T3_SK_STATUS, &q) && t3_rand_status(&q) == T3_STATUS_EMERGENCY_CANCEL);
+	t3_csbk_rx(&a, 1);
+	run(100);
+	sim.wake_repeater_on_csbk = false;
+	dmr_emergency_settings_default(&es);
+	dmr_emergency_set_settings(&es);
+	t3_cp_done();
 }
 
 // The cancel of an emergency alarm goes to the system that took it (another system's IDs are another network's): the

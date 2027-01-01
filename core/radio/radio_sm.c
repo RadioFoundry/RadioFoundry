@@ -5576,7 +5576,7 @@ static void t3_emergency_tick(uint32_t now_ms)
 					    now_ms);
 		}
 	}
-	if (t3_em.alarm_sent && !dmr_emergency_in_progress() && t3s.sys == t3_em.alarm_sys && m->state == T3_CAMPED &&
+	if (t3_em.alarm_sent && !dmr_emergency_in_progress() && t3s.sys == t3_em.alarm_sys && t3_ms_on_site(m) &&
 	    m->ax.state == T3_AX_IDLE && !data_tx.t3_wait &&
 	    t3_ms_status(&t3m, now_ms, t3_em.alarm_dst, t3_em.alarm_group, T3_STATUS_EMERGENCY_CANCEL)) {
 		t3_em.alarm_sent = false;

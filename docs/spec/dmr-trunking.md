@@ -919,13 +919,16 @@ confirmed. The standard gives a radio no way to tell a sleeping TSCC from one ou
   (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
   a grant is heard when the site wakes itself, and every `T3_HIB_PARK_MS` (30 s) makes one pass over the other
   control channels. No fallback channel (12.5) while it does.
-- **Wakes it for an access.** A call, data, a status or a registration due, asked while the TSCC is quiet (hunting from
-  it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms), first wakes it: the radio sends BS_Dwn_Act on the
-  TSCC's slot after listen before talk (busy: again in 120 ms), back on that TSCC first when on a pass. It sends it
-  with the outbound keyed too: a site may keep the TSCC's carrier on for its other channels while the TSCC sleeps.
+- **Wakes it for an access.** A call, data, a status (an emergency's cancel too) or a registration due, asked while the
+  TSCC is quiet (hunting from it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms, and none of that in the
+  `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep), first wakes it. No
+  random access goes meanwhile. The radio sends BS_Dwn_Act on the TSCC's slot after listen before talk (busy: again
+  in 120 ms), back on that TSCC first when on a pass. It sends it with the outbound keyed too: a site may keep the
+  TSCC's carrier on for its other channels while the TSCC sleeps.
   With the outbound quiet, the stack first wakes it as it wakes a conventional repeater (`dmr_call`'s wake-up,
   `DMR_CALL_WAKEUP_ATTEMPTS` tries with a 360 ms listen each). Then the radio waits up to `T3_HIB_ALOHA_MS` (1 s) for
-  its Aloha, and the access goes as usual (6.2.1.3).
+  its Aloha (camped: any PDU from it), and the access goes as usual (6.2.1.3). An access that ends meanwhile (PTT
+  released) ends the wake; another TSCC (C_MOVE, a vote, P_CLEAR) drops the flag.
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only): no BS_Dwn_Act; the
@@ -962,7 +965,7 @@ T_Nosig doesn't run out while a wake is under way.
 | Sample again | 30 s | |
 | Weak before leaving | 5 s | |
 | Weak hold, after a pass found nothing better | 30 s, doubled each pass, 5 min at most | |
-| Hibernating TSCC: quiet before a wake | 360 ms | |
+| Hibernating TSCC: quiet before a wake | 360 ms, from 400 ms after a power save wake | |
 | ... a pass over the other control channels | every 30 s | |
 | ... its Aloha after the wake | 1 s | |
 | ... channel busy, the wake again | 120 ms | |

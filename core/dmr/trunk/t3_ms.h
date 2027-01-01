@@ -95,6 +95,7 @@
 #define T3_ALS_REQUEST_MS	5000	// T_ALS_REQUEST_LIFE_SPAN (1-10 s)
 #define T3_LENT_MS		360	// a composite TSCC lent to a call: no access for 3 short LCs after the last such one
 #define T3_HIB_QUIET_MS		360	// a TSCC that said it would hibernate and sent nothing this long sleeps
+#define T3_HIB_RESYNC_MS	400	// after a power save wake: the receiver hears the outbound again in 200-380 ms
 #define T3_HIB_PARK_MS		30000	// hunting from a hibernating TSCC: listening on it this long between passes
 #define T3_HIB_ALOHA_MS		1000	// woken: its Aloha (C_SYScode) within this
 #define T3_HIB_BUSY_MS		120	// the wake waits this long again while the channel carries another's burst

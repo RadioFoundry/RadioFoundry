@@ -1635,6 +1635,31 @@ static void test_hib_wake(void)
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
 	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha: the request");
 
+	// Woken, it sends other PDUs (C_BCAST) before an Aloha: awake all the same, the request goes, no wake failed
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	aloha_on = false;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	for (int i = 0; i < 40 && nsent == 0; i++) {
+		gen_site(&ms, true);
+		frame(&ms);
+	}
+	aloha_on = true;
+	CHECK(ms.wake == 0 && nsent == 1 && sent[0].op == T3_OP_C_RAND && ms.st.wake_fails == 0,
+	      "a PDU from it: the request (%d sent, %u failed)", nsent, ms.st.wake_fails);
+
+	// Just back from a power save sleep: quiet only while the receiver finds the outbound again, so no wake yet; its
+	// Aloha then lets the request go
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.woke_ms = T;		// as the power save's wake sets it
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, T3_HIB_RESYNC_MS);
+	CHECK(nwake == 0, "no wake while the receiver finds it");
+	CHECK(sent_rand(&ms) && nwake == 0, "its Aloha: the request, no wake");
+
 	// The channel busy (listen before talk): the wake again a little later
 	hib_asleep(&ms, T3_OPT_PRIVATE);
 	quiet(&ms, 600);
