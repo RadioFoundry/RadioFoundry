@@ -467,10 +467,11 @@ void position_gps_enable(bool on)
 	LOCK();
 	p.gps_off = !on;
 	if (!on) {
-		p.gps.valid = false;
+		// All of it: the first sentence with a position, RMC or GGA, has only its own half of the figures
+		clear_fix(&p.gps);
 		p.gps_heard = false;
-		p.gps.utc_date_valid = false;
-		p.gps.utc_time_valid = false;
+		p.gps_sats = 0;
+		p.gps_hdop10 = 0xFFFFu;
 #if CONFIG_GPS_SKY
 		nmea_sky_init(&p.sky);
 #endif
