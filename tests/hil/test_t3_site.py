@@ -27,6 +27,10 @@ Pass criteria:
   site's Chan_Freq broadcasts (t3.learned >= 1). Over that time CSBKs keep coming (t3.csbk grows), none is from
   another system (t3.foreign 0), at most 1 % fail their CRC, the modem reads the CACH's AT bit (t3.at_known grows)
   and the radio sent nothing (t3.sent 0). After the stop: t3.on=0, t3.state off.
+- test_t3_ends_dual (receive only; skips on a radio with a second receiver): the system started while dual watch has
+  the receiver on its other channel (dual.at b) ends the watch at once (scan off, dual.stops one more) on the selected
+  channel (zone_pos, channel_number) and camps; 2 s later the watch hasn't started again. After the stop the radio
+  is still on the selected channel.
 - test_t3_register[syscode|talkgroup] (radio_tx): registration open, the radio registers by random access
   within REG_S: t3.reg ok, t3.ax_svc register with t3.ax_result done, t3.sent >= 1. With talkgroup the request names
   --t3-tg (TRGT_ADR_CNTS 01b); the site may answer Reg_Accepted or Reg_Subscription (t3.ax_reason 0x62 or 0x65).
@@ -81,8 +85,9 @@ Pass criteria:
 - test_t3_cp_channel (radio_tx): the system from the codeplug instead (dmr-trunking-codeplug.md): a system record in
   slot CP_SYS with --t3-system's identity, its control channel and a tag on the channel in use. Selecting the channel
   starts the system (t3.sys CP_SYS + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
-  Another channel of the zone stops it (t3.sys 0, t3.on 0) within DEREG_S. The channel's talkgroup is its contact's,
-  so the channel in use must be a DMR channel whose contact the site serves.
+  Another channel of the zone (not of the system) de-registers first and then stops it within DEREG_S: t3.sys 0,
+  t3.on 0, and the engine's last access t3.ax_svc deregister with t3.ax_result done (the site's Reg_Accepted). The
+  channel's talkgroup is its contact's, so the channel in use must be a DMR channel whose contact the site serves.
 - test_t3_cp_unavailable (radio_tx): the same system marked as needing its key, with no key: the channel is
   unavailable (t3.unavail 1, t3.on 0) and PTT is refused: nothing is sent (t3.sent 0) and the radio never transmits
   (core state never tx).
@@ -277,8 +282,8 @@ def trunk_tx(trunk):
     return trunk
 
 
-def start(radio, s, listen_only=False, reg_tg=False, talk_id=0, talk_private=False, more_tgs=(), broadcast_tg=0):
-    """Stage the rig's site and start; returns once the radio is camped on it"""
+def stage(radio, s, listen_only=False, reg_tg=False, talk_id=0, talk_private=False, more_tgs=(), broadcast_tg=0):
+    """Stage the rig's site, not started"""
     L = radio.link
     L.t3("stop")
     L.t3_reset()
@@ -292,13 +297,22 @@ def start(radio, s, listen_only=False, reg_tg=False, talk_id=0, talk_private=Fal
         L.t3_tg(tg, listen=True, talk=False)
     if broadcast_tg and broadcast_tg != s["tg"]:
         L.t3_tg(broadcast_tg, listen=True, talk=False, broadcast=True)
-    L.t3("start")
+
+
+def camped(radio):
     try:
         return wait_t3(radio, lambda v: v.get("t3.state") == "camped" and v.get("t3.confirmed") == "1", CAMP_S,
                        "camped on the site's control channel")
     except AssertionError:
         print("t3 view:", t3(radio))
         raise
+
+
+def start(radio, s, **kw):
+    """Stage the rig's site and start; returns once the radio is camped on it"""
+    stage(radio, s, **kw)
+    radio.link.t3("start")
+    return camped(radio)
 
 
 def register(radio, s, reg_tg=False, **kw):
@@ -432,6 +446,52 @@ def test_t3_camp(trunk, pytestconfig):
     trunk.link.t3("stop")
     v = wait_t3(trunk, lambda x: x.get("t3.on") == "0", 2.0, "stopped")
     assert v.get("t3.state") == "off"
+
+
+@pytest.mark.feature("dmr_trunk")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_t3_ends_dual(trunk, pytestconfig):
+    """A system started while dual watch looks at its other channel ends the watch on the selected channel, as a stop
+    the UI follows (dual.stops), and camps; stopped, the radio is back on the selected channel (radio-features.md 2.1)"""
+    f = trunk.link.view(["features"])
+    if f.get("scan.built") != "1" or f.get("dual.built") != "1" or "dual.stops" not in f:
+        skip("not_built", "built without CONFIG_SCAN or CONFIG_DUAL_WATCH, or a build before dual.stops")
+    if f.get("dual.receivers") == "2":
+        skip("no_hw", "a second receiver watches the other channel: the main one never leaves the selected one")
+    s = site(pytestconfig, tx=False)
+    trunk.go_home()
+    trunk.leave_vfo()
+    core = trunk.core()
+    size, a = as_int(core.get("zone_size"), 0), as_int(core.get("zone_pos"), 0)
+    if size < 2:
+        skip("state", "the zone has one channel: no pair to watch")
+    sel = core.get("channel_number")
+    stage(trunk, s, listen_only=True)
+    stops = as_int(f.get("dual.stops"), 0)
+    trunk.link.scan("dual", (a + 1) % size)
+    try:
+        trunk.wait_for(lambda v: v.get("scan") == "dual" and v.get("dual.at") == "b", 15.0, interval=0.02,
+                       sections=("features",), what="the receiver on the other channel")
+        trunk.link.t3("start")
+        v = trunk.wait_for(lambda x: x.get("scan") == "off", 2.0, interval=0.02, sections=("features", "core"),
+                           what="the watch ended by the start")
+        assert as_int(v.get("dual.stops"), 0) == stops + 1, f"dual.stops {v.get('dual.stops')}, want {stops + 1}"
+        assert as_int(v.get("zone_pos"), -1) == a and v.get("channel_number") == sel, \
+            f"on {v.get('zone_pos')} ({v.get('channel_number')}), want the selected {a} ({sel})"
+        camped(trunk)
+        time.sleep(2.0)     # past the UI's grace: it doesn't start the watch again
+        v = trunk.link.view(["features"])
+        assert v.get("scan") == "off" and t3(trunk).get("t3.state") == "camped", v
+        trunk.link.t3("stop")
+        wait_t3(trunk, lambda x: x.get("t3.on") == "0", 2.0, "stopped")
+        c = trunk.core()
+        assert as_int(c.get("zone_pos"), -1) == a and c.get("channel_number") == sel, \
+            f"back on {c.get('zone_pos')} ({c.get('channel_number')}), want the selected {a} ({sel})"
+    finally:
+        if trunk.link.view(["features"]).get("scan") != "off":
+            trunk.link.scan("cancel")
 
 
 @pytest.mark.feature("dmr_trunk")
@@ -792,8 +852,10 @@ def test_t3_cp_channel(trunk_tx, cp_system):
         assert num(v, "t3.rx_hz") == s["rx"], f"on {v.get('t3.rx_hz')} Hz, not the control channel"
         print(f"camped and registered from the codeplug: reason {num(v, 't3.ax_reason'):#04x}")
         trunk_tx.link.zone_pos(other)
-        wait_t3(trunk_tx, lambda x: x.get("t3.sys") == "0" and x.get("t3.on") == "0", DEREG_S,
-                "the system stopped on another channel")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == "0" and x.get("t3.on") == "0", DEREG_S,
+                    "the system stopped on another channel")
+        assert v.get("t3.ax_svc") == "deregister" and v.get("t3.ax_result") == "done", \
+            f"left without a de-registration the site took: {v.get('t3.ax_svc')} {v.get('t3.ax_result')}"
     except AssertionError:
         print("t3 view:", t3(trunk_tx))
         raise
@@ -1002,6 +1064,7 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     d = counter_deltas(before, after, ["call.rc_good", "call.rc_bad", "call.rc_ceased"])
     print(f"over ended {took:.2f} s after the command; {d}")
     assert d["call.rc_ceased"] == 1, f"the over didn't end on a cease: {d}"
-    assert d["call.rc_good"] >= 2, f"fewer than two RCs heard: {d}"
+    # A whole dedicated cease ends the over at once; an embedded or weak one only with a second (dmr-modem.md)
+    assert d["call.rc_good"] >= 1, f"no RC heard: {d}"
     wait_t3(trunk_tx, lambda x: x.get("t3.state") == "camped" and num(x, "t3.returns") > returns0, CALL_S,
             "back on the control channel")

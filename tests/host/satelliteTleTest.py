@@ -35,10 +35,10 @@ def _checksum(line):
     return line + str(value % 10)
 
 
-def make_record(catalog_id, name=None, day=None):
+def make_record(catalog_id, name=None, day=None, years_ago=0):
     now = dt.datetime.now(dt.timezone.utc)
     day = now.timetuple().tm_yday if day is None else day
-    epoch = f"{now.year % 100:02d}{day:03d}.00000000"
+    epoch = f"{(now.year - years_ago) % 100:02d}{day:03d}.00000000"
     field = tle.catalog_field(catalog_id)
     line1 = f"1 {field}U 98067A   {epoch}  .00000000  00000-0  00000-0 0 0999"
     line2 = f"2 {field}  51.6400 120.0000 0005000  10.0000  20.0000 15.5000000012345"
@@ -233,7 +233,7 @@ def test_tle_validation():
         check(False, "malformed epoch rejected")
     except tle.SatelliteTleError:
         check(True, "malformed epoch rejected")
-    stale_record = make_record(12345, day=1)
+    stale_record = make_record(12345, day=1, years_ago=1)   # this year's day 1 is fresh all January
     stale = tle.validate_record(stale_record)
     check(stale["stale"], "old TLE is reported stale")
     try:

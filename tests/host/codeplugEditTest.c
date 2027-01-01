@@ -9,6 +9,7 @@
 #include <string.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_kv.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
 
@@ -396,7 +397,10 @@ static void test_dmr(void)
 	strcpy(c.name, "TG 91");
 	c.id = 91;
 	c.type = CONTACT_GROUP;
+	uint8_t kv = codeplug_kv_serial(), area = codeplug_kv_area_serial();
 	CHECK(codeplug_set_contact(1, &c));
+	// A record edited: what reads keys sees codeplug_kv_serial() move, and not codeplug_kv_area_serial()
+	CHECK(codeplug_kv_serial() != kv && codeplug_kv_area_serial() == area);
 	strcpy(c.name, "Joe");
 	c.id = 9991234;
 	c.type = CONTACT_PRIVATE;

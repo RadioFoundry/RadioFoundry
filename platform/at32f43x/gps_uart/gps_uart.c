@@ -69,11 +69,13 @@ static uint8_t uart_af(void)
 	return (cfg->uart == UART4 || cfg->uart == UART5) ? 8u : 7u;
 }
 
-// Polled: the set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h)
+// The set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h). The task sleeps
+// between them: a character takes 1 ms at 9600 baud
 static void tx_byte(uint8_t c)
 {
 	at32_usart_t *u = cfg->uart;
 	while ((u->STS & USART_STS_TDBE) == 0) {
+		vTaskDelay(1);
 	}
 	u->DT = c;
 }
@@ -106,6 +108,7 @@ static void gps_on(bool on)
 		if (cfg->setup_n != 0) {
 			// After the last character has left (TC): a set-up sent just before would otherwise be cut off
 			while ((u->STS & USART_STS_TDC) == 0) {
+				vTaskDelay(1);
 			}
 			at32_pin_in(cfg->tx_port, cfg->tx_pin, AT32_PULL_NONE);
 		}
