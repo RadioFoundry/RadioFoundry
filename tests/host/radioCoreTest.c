@@ -18715,19 +18715,23 @@ static void test_t3_dereg_leave(void)
 	run(100);
 	t3_dereg_done();
 
-	// PTT while the de-registration's burst is on the air ends the wait as well
+	// PTT while the de-registration's burst is on the air ends the wait as well, the burst's keying ended on the
+	// system's channel before the retune to the channel chosen (a DMR one, where the stack runs on)
 	t3_registered(T3_OPT_PRIVATE);
 	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 3);		// "DMR rptr"
 	t3_site_run(60);
 	bool on_air = false;
 	for (int i = 0; i < 400 && !on_air; i++) {
 		run(5);
 		on_air = sm.view.state == RS_TX;
 	}
-	CHECK(on_air && (sm.t3_part & 0x0Fu) != 0);
+	CHECK(on_air && (sm.t3_part & 0x0Fu) != 0 && hw.keyed && hw.tx_hz == T3_TX_HZ);
+	int offs = hw.tx_off_calls;
 	req(RREQ_PTT, 1);
+	CHECK(hw.tx_off_calls > offs && hw.tx_hz != T3_TX_HZ);	// not carried over to the new channel's receiver
 	run(100);
-	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && (sm.t3_part & 0x0Fu) == 0 && hw.rx_hz == 146520000);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 4 && (sm.t3_part & 0x0Fu) == 0 && hw.rx_hz == 438500000);
 	req(RREQ_PTT, 0);
 	run(300);
 	t3_dereg_done();

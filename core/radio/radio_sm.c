@@ -5088,6 +5088,10 @@ static void t3_part_end(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t kind = sm->t3_part & T3_PART_KIND;
 	sm->t3_part = kind == T3_PART_OFF ? (uint8_t)(T3_PART_OFF_LEFT | (sm->t3_part & T3_PART_THEN)) : T3_PART_NONE;
 	t3_leave(sm);	// a channel of the same system starts it afresh, registering again
+	if ((kind == T3_PART_VFO || kind == T3_PART_CH) && sm->dmr_keyed) {
+		// The burst still on the air (PTT ended the wait): ended on the system's channel before the retune, as t3_stop
+		dmr_end_keep(sm, true);
+	}
 	if (kind == T3_PART_VFO) {
 		enter_vfo(sm, now_ms);
 	} else if (kind == T3_PART_CH) {
