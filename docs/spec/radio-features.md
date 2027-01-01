@@ -162,7 +162,10 @@ The UI refuses a trunked channel (P25 or Tier III) and one outside the bands (6.
 watch key or tile doesn't use one it remembers or finds itself: when the last B (or the last A, taken when the radio is
 on the last B) is trunked, outside the bands or can't be read, B is the next channel that can be watched. A mode the
 board can't receive is refused by the radio core, and the watch doesn't start. The panes name the mode and show no tone
-or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call.
+or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call. A Tier III system that starts while
+the watch runs (the debug link's system) ends the watch on the selected channel, as a stop the UI follows: a look at
+the other channel would tune the radio off the system and stop it, and the radio comes back to the selected channel
+when the system stops.
 
 ### 2.2 A second receiver
 

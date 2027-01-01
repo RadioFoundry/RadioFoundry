@@ -18797,7 +18797,7 @@ static void test_t3_pick(void)
 	t3_site_run(3000);
 	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
 	// The TSCC lost and found again
-	run(6000);
+	run(11000);
 	CHECK(radio_t3v.state == T3_HUNT);
 	sim.air_count = 0;
 	t3_site_run(1500);
@@ -19010,6 +19010,57 @@ static void test_t3_dual(void)
 	radio_req_dual(r, 1);
 	t3_site_run(300);
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 7 && radio_t3v.state == T3_CAMPED);
+	t3_cp_done();
+}
+
+// A system started while dual watch runs ends the watch (radio-features.md 2.1), as a stop the UI follows: its look at
+// the other channel would tune the radio off the system and stop it
+static void test_t3_ends_dual(void)
+{
+	dmr_start(true);
+	uint16_t sel = sm.view.channel_number, pos = sm.view.zone_pos;	// the selected channel: the one the radio is on
+	const ui_dual_ref_t pair[2] = { { false, 0, pos }, { false, 0, (uint16_t)(pos == 0 ? 1 : 0) } };
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	for (int i = 0; i < 2000 && sm.dual_at != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.dual_at == 1 && sm.view.channel_number != sel);	// the receiver on the other channel
+	uint8_t stops = sm.view.dual_stops;
+	t3_stage_start();
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.dual_stops == (uint8_t)(stops + 1));	// the UI's watch ends too
+	CHECK(sm.view.channel_number == sel && sm.view.zone_pos == pos);	// on the selected channel, under the system
+	t3_site_run(3000);
+	CHECK(radio_t3v.on && radio_t3v.state == T3_CAMPED && sm.view.scan == SCAN_OFF);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	CHECK(!radio_t3v.on && sm.view.channel_number == sel && sm.view.zone_pos == pos);	// back where the user was
+}
+#endif
+
+#if CONFIG_SCAN
+// The debug link's system started during a zone scan begun on a trunked channel: the scan ends back on that channel,
+// whose own system doesn't start as well; the staged one runs alone (radio-features.md 2.1)
+static void test_t3_ends_scan(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	add(3, "Simplex 2", 145550000, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);	// 3 was empty
+	zones[2].channels[zones[2].count++] = 3;	// a conventional channel for the scan to stop on
+	req(RREQ_ZONE, 2);			// "Ops A", trunked
+	t3_site_run(600);
+	CHECK(radio_t3v.on && radio_t3v.sys == 1 && sm.view.zone_pos == 0 && sm.view.channel_number == 7);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(100);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 3 && !radio_t3v.on);
+	t3_stage_start();
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 0 && sm.view.channel_number == 7);
+	CHECK(radio_t3v.sys == 0 && !sm.t3_pending);	// the staged system, not the channel's
+	unsigned hunts = 0;
+	for (int i = 0; i < 20; i++) {
+		t3_site_run(60);
+		hunts += radio_t3v.state != T3_CAMPED;
+	}
+	CHECK(hunts == 0 && radio_t3v.sys == 0);	// started once: no second hunt
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
 	t3_cp_done();
 }
 #endif
@@ -19508,7 +19559,7 @@ static void test_t3_power_save(void)
 	ps_site_run(3000, false);	// no CSC: awake
 	CHECK(ps_sleeps == 0 && !radio_t3v.rx_off);
 	unsigned restarts = sim.rx_restarts;
-	ps_site_run(6000, true);
+	ps_site_run(12000, true);	// longer than T_Nosig
 	CHECK(radio_t3v.csc_valid && ps_sleeps > 2 && ps_wakes > 2 && radio_t3v.rx_offs == (uint32_t)ps_sleeps);
 	CHECK(radio_t3v.rx_off_ms > 2000u && sim.rx_restarts - restarts >= (unsigned)ps_wakes - 1u);
 	CHECK(radio_t3v.state == T3_CAMPED);	// T_Nosig counts only the time awake
@@ -20310,6 +20361,10 @@ int main(void)
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH
 	test_t3_dual();
+	test_t3_ends_dual();
+#endif
+#if CONFIG_SCAN
+	test_t3_ends_scan();
 #endif
 #endif
 	test_dmr_stalled();
