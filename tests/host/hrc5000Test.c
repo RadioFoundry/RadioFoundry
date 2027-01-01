@@ -541,7 +541,7 @@ static void test_tx_listen_rc_field(void)
 	hrc6000_dmr_stats_t st;
 	hrc6000_dmr_stats(&eng, &st);
 	CHECK(rc == 2 && st.rc_tap == 2);
-	CHECK(st.rc_tap_changed == 4);	// the empty area first, then each field
+	CHECK(st.rc_tap_changed == 3);	// each field: the empty area was there when the transmission began
 }
 
 // Received voice on the HR_C5000 (hardware-md380.md 4.8): no report per burst. A call's header starts the decoder

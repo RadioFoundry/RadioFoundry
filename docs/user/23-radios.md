@@ -279,6 +279,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 - No computer microphone on the web control page in the default image: `CONFIG_NET_WEBCTL_MIC` is off. To have it, build
   with `CONFIG_NET_WEBCTL_MIC=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 
 ### Verified on the DM-1701
 
@@ -1200,6 +1203,8 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
+
+No TFTP in the default image: `CONFIG_TFTP` is off to make room. The Codeplug Editor still reads and writes the codeplug and the DMR ID database over the programming cable. To have it, build with `CONFIG_TFTP=y` and turn off another feature to make room.
 
 ## Planned radios
 

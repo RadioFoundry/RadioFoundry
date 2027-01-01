@@ -90,6 +90,13 @@ the GPS driver's task, readers are the radio, UI and debug link tasks. Each read
 
 ## 4. The board GPS's state and satellites
 
+The board's driver keeps up to 255 received bytes until its task reads them, 266 ms at 9600 baud. A module sends a
+greeting of about 500 bytes at power-on, while the start-up task may keep the CPU for longer than that. So on the
+GD32F30x a driver that sends its module nothing reads above the start-up task's priority until that task is done, or
+until the listen time is over (`gps_rx_starting`) if that comes first. A driver with a set-up to send keeps the low
+priority: the set-up answers the module's first matching line, and must not go out during the greeting. A byte lost to
+the full buffer counts as one bad sentence.
+
 `position_gps()` gives the UI the board GPS as it is now: false while Settings > Location > GPS is off or no valid
 sentence came for 60 s, else the last fix (60 s old at most), satellites used and HDOP (GGA), speed, course and time
 (RMC).
@@ -98,12 +105,15 @@ With `CONFIG_GPS_SKY`, `nmea_sky.c` also reads the board GPS's satellite sentenc
 
 | Sentence | What it gives |
 |---|---|
-| GSV (talker GP, GL, GA, BD / GB, GQ, GN) | each satellite in view: number, elevation, azimuth, SNR. A round (messages 1 to N of one talker) replaces that system's satellites; one the round no longer lists is dropped. A receiver that sends a round per signal (the NMEA 4.1 signal ID, e.g. L1 and L5) has only the first signal heard kept per system. A GN talker places a satellite by its number (GLONASS 65-96, QZSS 193-200, BeiDou 201-263 and 401-463, Galileo 301-336); SBAS and unknown numbers are skipped |
+| GSV (talker GP, GL, GA, BD / GB, GQ, GN) | each satellite in view: number, elevation, azimuth, SNR. A round (messages 1 to N of one talker) replaces that system's satellites; one the round no longer lists is dropped. A receiver that sends a round per signal (the NMEA 4.1 signal ID, e.g. L1 and L5) has only the first signal heard kept per system. A GN talker places a satellite by its number (GLONASS 65-96, QZSS 193-200, BeiDou 201-263 and 401-463, Galileo 301-336). A receiver may list satellites under another system's talker too (GLONASS in GPGSV): that talker's rounds then replace them. SBAS and unknown numbers are skipped |
 | GSA | the fix mode (1 none, 2 2D, 3 3D) and the satellites the fix uses. The GSAs in a row (one per system, or several GN) make one round; the first clears the used set. A GN GSA takes its system from the NMEA 4.1 system ID when present, else from the numbers |
 
 The table holds 28 satellites of 4 bytes each (number, elevation, system, SNR, azimuth / 2); the used sets are a
-64-bit mask per system. In all 168 B, kept in the service's state under its lock; `position_gps_sat(i)` copies one
+64-bit mask per system. In all 176 B, kept in the service's state under its lock; `position_gps_sat(i)` copies one
 satellite out, so a reader needs no table of its own. Turning the GPS setting off empties it.
+
+A receiver set to fewer systems stops sending the others' rounds. So a system's satellites go once 16 rounds of the other
+systems passed without one of its own (`SKY_ROUNDS_GONE`, 16 s with one system left).
 
 ## 5. Settings
 
