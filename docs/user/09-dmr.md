@@ -573,6 +573,11 @@ wakes the site first, which adds about a second before the call request. If the 
 ("No control channel") and the radio searches as usual, going to the fallback channel after its hold time. With
 transmit inhibited the radio never wakes the site.
 
+The radio can't tell a sleeping site from one out of range. If you carry it out of range while the site sleeps, it
+keeps searching and doesn't go to the fallback channel until you press **PTT**: the wake fails, and the fallback
+channel follows after its hold time. With transmit inhibited, or on a receive-only system, it stays until it finds a
+control channel again.
+
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
 number is the one the control channel sends. A site tool or scanner that counts each timeslot as a channel shows
@@ -605,7 +610,8 @@ up is dimmed, and channel stepping passes it. Scan passes trunked channels by.
 
 When the radio has found no control channel for the hold time (30 s unless the system sets another), it goes to the
 fallback channel and works there as on any channel. While that channel is quiet it looks for the system again every
-10 s. When it finds it, it goes back, beeps and says "Back on" with the system's name.
+10 s. When it finds it, it goes back, beeps and says "Back on" with the system's name. A site that switched its
+control channel off (above) doesn't count as not found: the radio waits for it instead.
 
 ### Stun and kill
 

@@ -931,6 +931,12 @@ confirmed. The standard gives a radio no way to tell a sleeping TSCC from one ou
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only): no BS_Dwn_Act; the
   request is refused and the radio keeps listening on the TSCC.
 - **Leaving.** The de-registration (7.2) never wakes it: with the TSCC asleep the radio leaves without it.
+- **Limitation: out of range while it sleeps.** Nothing tells the radio it left the site's range while the TSCC
+  sleeps, so it stays on that TSCC, without the fallback channel (12.5), until a pass finds another TSCC or a wake
+  fails. A radio carried out of range of every site of the system, with no request, stays there indefinitely, Home
+  showing "Searching". A request ends it: the wake fails, and the hunt goes on as for a lost TSCC, the fallback
+  channel after its hold time. A radio that may not transmit (TX inhibit, listen only) sends no wake, so only a TSCC
+  found ends it.
 
 T_Nosig doesn't run out while a wake is under way.
 
