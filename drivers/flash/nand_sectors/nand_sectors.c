@@ -200,19 +200,18 @@ static meta_state_t read_meta_once(nand_sectors_t *ns, uint32_t page, meta_t *m)
 	return META_VALID;
 }
 
-// A blank spare area counts once two reads agree: a misread can return all 0xFF, and the scan stops at a blank page
+// A blank spare area counts once two reads say so: a misread can return all 0xFF, and the scan stops at a blank page
 static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 {
-	unsigned n = 0;
-	meta_state_t st, before = META_VALID;
+	unsigned n = 0, blanks = 0;
+	meta_state_t st;
 	do {
 		st = read_meta_once(ns, page, m);
-		if (st == META_BLANK && before == META_BLANK) {
-			break;
+		if (st == META_BLANK && ++blanks == 2u) {
+			return META_BLANK;
 		}
-		before = st;
 	} while (st != META_VALID && again(ns, page, &n));
-	return st;
+	return st == META_BLANK ? META_INVALID : st;
 }
 
 // CRC-32 of a page's data as the chip reads it now

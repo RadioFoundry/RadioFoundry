@@ -88,7 +88,7 @@ lose the newer content for good. The layer therefore reads up to 3 times before 
 - A bad-block mark that says the block is bad, or can't be read. Once one read says bad, the block counts as good
   only after 2 good reads in a row.
 - A first or last page that looks foreign or unreadable (section 4).
-- A spare area that isn't a valid record. A blank one counts once two reads agree: a programmed page can read as all
+- A spare area that isn't a valid record. A blank one counts once two reads say so: a programmed page can read as all
   0xFF, and the scan stops at the first blank page of a block.
 - A data page that doesn't match its CRC.
 
