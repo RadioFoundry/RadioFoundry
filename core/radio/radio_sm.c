@@ -3452,6 +3452,11 @@ static uint8_t data_deny(const radio_sm_t *sm)
 		// In a voice call the channel is busy; TXDENY_TRUNK's text is the last refused PTT's (t3.why)
 		return t3m.state == T3_FOLLOW ? TXDENY_BUSY : TXDENY_TRUNK;
 	}
+	if (sm->t3_on && t3_ms_deregistering(&t3m)) {
+		// Leaving the system: it takes no data during the de-registration, nor after it. A switch-off meanwhile
+		// sends no ARS deregistration (dmrDataServicePowerOff finds nothing it can send)
+		return TXDENY_BUSY;
+	}
 #endif
 	return TXDENY_NONE;
 }

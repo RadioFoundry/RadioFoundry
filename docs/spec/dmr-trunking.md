@@ -1101,7 +1101,8 @@ channel change that isn't the user's (a scan, a detour, dual watch) drops the wa
 reload (a codeplug write) ends the wait and makes the change chosen. A hotspot that takes the radio meanwhile holds the
 change, PTT pressed too, until it gives the radio back. Switching off de-registers the same way, after the ARS
 deregistration (which has 3 s), with T_Dereg more; a change that waited is kept, and made if the switch-off is canceled.
-Nothing is sent, and the change is made at once, when:
+The system takes no data during a de-registration (TXDENY_BUSY), so a switch-off during a change's de-registration sends
+no ARS deregistration: the radio has left the system. Nothing is sent, and the change is made at once, when:
 
 - no registration was accepted: listen only (a receive-only channel, a system without the transmit side), a site that
   registers nobody (Reg 0), a registration refused, denied, unanswered or not sent yet, or the radio roamed to a site

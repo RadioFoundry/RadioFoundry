@@ -19090,6 +19090,41 @@ static void test_t3_dereg_power_off(void)
 	t3_dereg_accept();
 	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
 	t3_dereg_done();
+
+	// ARS on, and the switch-off comes while a change's de-registration is on air: the system being left takes no
+	// ARS deregistration, so the ARS part ends at once (no wait for a send that could never go, and none later)
+	t3_registered(T3_OPT_PRIVATE);
+	dmrDataSettings_t ds;
+	dmrDataServiceGetSettings(&ds);
+	ds.arsServer = 9998100;		// after the codeplug write, which reloads the data settings
+	dmr_data_set_settings(&ds);
+	t3_site_run(16000);		// the ARS registration asked for (the server's settle time on)
+	dmrDataStats_t dst;
+	dmrDataServiceGetStats(&dst);
+	CHECK(dst.arsAttempts >= 1);
+	for (int i = 0; i < 200 && dmrDataServiceIsBusy(); i++) {
+		t3_site_run(60);
+	}
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	run(20);
+	req(RREQ_POWER_OFF, 0);
+	run(20);
+	CHECK(!sm.power_off_busy && radio_sm_power_off_busy(&sm) && !dmrDataServiceIsBusy());
+	t3_site_run(240);
+	CHECK(radio_sm_power_off_busy(&sm) && t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	run(1000);
+	CHECK(!radio_sm_power_off_busy(&sm) && !dmrDataServiceIsBusy() && t3_regs_from(from, false) == 0);
+	req(RREQ_POWER_OFF, 1);
+	run(100);
+	t3_cp_done();
+	dmrDataServiceGetSettings(&ds);	// ARS off for what follows: the data service keeps its state from test to test
+	ds.arsServer = 0;
+	dmr_data_set_settings(&ds);
+	dmr_start(true);		// on a DMR channel, where its goodbye to the server goes out
+	run(10000);
+	CHECK(!dmrDataServiceIsBusy() && sm.view.state == RS_IDLE);
 }
 
 // A codeplug write that leaves the system's records as they were (a contact saved in the menus) keeps the engine
