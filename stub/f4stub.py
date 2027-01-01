@@ -724,20 +724,20 @@ def inside_git_tree(path):
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
-def load_segments(path, board_id, data=None, whole=False):
+def load_segments(path, board_id, data=None):
     """[(addr, bytes)] for a build: the application .bin at the board's application base, and for an image merged with
     the codec (rfoundry_<board>_codec.bin, which runs to the end of flash) the codec sectors as a second segment.
-    data: the file's bytes as they are written (stamped), when read already. whole: the manufacturer's firmware
-    (--replace-stage), split at the codec's start however far it runs"""
+    data: the file's bytes as they are written (stamped), when read already"""
     if data is None:
         data = open(path, "rb").read()
     base = BOARDS[board_id]["boot_end"]
     codec = BOARDS[board_id]["codec"]
     if codec is None or base + len(data) <= codec[0]:
         return [(base, data)]
-    if base + len(data) != codec[1] and not whole:
-        raise F4Refusal("%s runs to 0x%08X: a build merged with the codec runs to 0x%08X, a plain build ends before "
-                      "0x%08X. Nothing was written" % (path, base + len(data), codec[1], codec[0]))
+    if base + len(data) != codec[1]:
+        raise F4Refusal("%s runs to 0x%08X: an image for this radio ends before 0x%08X (the codec's start) or at "
+                        "0x%08X (the end of flash, codec included). Nothing was written"
+                        % (path, base + len(data), codec[0], codec[1]))
     cut = codec[0] - base
     return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
 
@@ -1824,8 +1824,7 @@ def run(a, port, reopen, log=print):
         try:
             data = stubtool.with_bl2(raw, BOARDS[board].get("bl2"), stubtool.sibling_install(a.write_app),
                                      name=BOARDS[board]["name"], board_id=board, log=log, replace=replace)
-            segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log),
-                                 whole=replace)
+            segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log))
         except stubtool.Refusal:
             leave_stub(radio, a, board, log)   # nothing written: back into the firmware as it was
             raise
@@ -2377,9 +2376,6 @@ def self_test():
         check(False, "an image ending inside the codec sectors refused")
     except F4Error:
         check(True, "an image ending inside the codec sectors refused")
-    cb = BOARDS["dm1701"]["codec"][0]
-    check([a for a, _ in load_segments(short, "dm1701", whole=True)] == [APP_BASE, cb],
-          "--replace-stage: the manufacturer's firmware ending inside the codec sectors is split at the codec's start")
 
     # Interrupted after a few programs: the first word is still erased, so the bootloader stays in DFU
     f = stock(7)

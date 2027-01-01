@@ -4148,7 +4148,8 @@ def self_test():
             # (replaces_stage keeps every BL2 rule for it, the flash check of a radio without a profile included)
             factory = b"\x00\x10\x00\x20" + bytes(range(256)) * 16
             rfapp = alone[size:] if b"RadioFoundry" in alone[size:] else alone[size:] + b"RadioFoundry"
-            check(replaces_stage(factory, True) and not replaces_stage(rfapp, True) and not replaces_stage(factory, False),
+            check(replaces_stage(factory, True) and not replaces_stage(rfapp, True) and not replaces_stage(factory, False)
+                  and not replaces_stage(factory + b"OpenDigitalRadio", True),
                   "replaces_stage: only a firmware that isn't ours, and only when asked")
             check(with_bl2(factory, prof["bl2"], replace=replaces_stage(factory, True), log=lambda m: None) == factory,
                   "--replace-stage: a firmware that isn't RadioFoundry's is taken as given")
@@ -5381,8 +5382,9 @@ def sibling_install(path):
 
 def replaces_stage(image, asked):
     """Whether --replace-stage (asked) writes this image as it is over the BL2: only a firmware that isn't RadioFoundry's
-    (the manufacturer's put back). RadioFoundry's own keeps every BL2 rule, with or without the option"""
-    return bool(asked) and b"RadioFoundry" not in image
+    (the manufacturer's put back), by the product name every build carries (the project's earlier name too).
+    RadioFoundry's own keeps every BL2 rule, with or without the option"""
+    return bool(asked) and not any(n in image for n in (b"RadioFoundry", b"OpenDigitalRadio"))
 
 
 def with_bl2(image, bl2, install=None, name="radio", board_id="<board>", log=print, replace=False):
