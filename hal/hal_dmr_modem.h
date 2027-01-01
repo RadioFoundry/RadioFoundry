@@ -87,7 +87,8 @@ typedef enum {
 	// bits (SLCO, then 3 octets), flags = the CRC-8 received (unchecked). Optional: drivers that can't read it don't
 	DMR_EV_SHORT_LC,
 	// A reverse channel heard between our bursts (ETSI TS 102 361-1 5.1.5): arg = the 11 RC info bits, CRC unchecked
-	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment. Optional
+	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment, DMR_RC_WEAK
+	// when it had many bit errors (dmrFecRcFromField) or only its symbols matched (dmrFecCeaseFromSymbols). Optional
 	DMR_EV_RC,
 	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
 	// a call it hasn't joined yet: ts = its slot, 0 if unknown. During an over through a repeater, any sign of the
@@ -96,9 +97,10 @@ typedef enum {
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
-// slot's access type), when the driver reads it and the reading is fresh
-enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u };
-enum { DMR_RC_EMBEDDED = 1u };
+// slot's access type), when the driver reads it and the reading is fresh. CC_OTHER: the last color code read on this
+// channel is another one's (a cach_ticks modem: its ticks are then not our repeater's)
+enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u, DMR_TICK_CC_OTHER = 4u };
+enum { DMR_RC_EMBEDDED = 1u, DMR_RC_WEAK = 2u };
 
 typedef struct {
 	uint8_t kind;		// dmr_event_kind_t
@@ -187,10 +189,14 @@ typedef struct {
 	// The chip's rate 3/4 encoder doesn't start each block in state 0 (TS 102 361-1 B.2.2), so receivers decode
 	// octets 0-1 wrong: the core sends no rate 3/4 of its own (confirmed data goes at rate 1/2)
 	bool tx_rate34_bad;
-	// The chip can't send a GPS Info LC mid-call: the core leaves it out of our overs
-	bool tx_no_gps_lc;
+	// Optional (NULL: it can): true while the chip can't send a GPS Info LC mid-call, so the core leaves it out of our
+	// overs
+	bool (*tx_no_gps_lc)(void);
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
+	// Optional (NULL: nothing to do). After rx_restart, the receiver is on another frequency: what the modem keeps of
+	// the last one's transmitters (another system's outbound heard there) goes
+	void (*rx_moved)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
 	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
 	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC

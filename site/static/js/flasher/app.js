@@ -41,7 +41,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
+import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, dropZone, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -1712,6 +1712,8 @@ function buildView() {
 				image));
 	};
 	draw();
+	// the whole step, choices and features as well as the own-build fold, takes a dropped image as that fold's picker does
+	dropZone(wrap, (f) => loadOwnImage(f, draw), { accept: [".bin"], onReject: () => alert(t("flash.build.drop_bin")) });
 	// a redraw replaces the buttons: put the focus back on the one that was used
 	const focusInfo = (name) => wrap.querySelector(`[aria-controls="tip-${name}"]`)?.focus();
 	wrap.addEventListener("click", () => { if (S.openTip) { S.openTip = null; draw(); } });

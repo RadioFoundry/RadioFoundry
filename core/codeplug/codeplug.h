@@ -142,6 +142,10 @@ bool codeplug_zones_stored(void);
 
 // Bumped on every change (edits, and codeplug_reload after the CPS wrote the image)
 uint32_t codeplug_serial(void);
+#if CONFIG_DMR_TRUNK
+// Bumped only by codeplug_reload: the image may have changed whole, not one record edited
+uint8_t codeplug_load_serial(void);
+#endif
 // Store a channel at number 1..CODEPLUG_CHANNELS_MAX (new or replaced; fields the model doesn't know are kept)
 bool codeplug_set_channel(uint16_t number, const channel_t *ch);
 bool codeplug_delete_channel(uint16_t number);
