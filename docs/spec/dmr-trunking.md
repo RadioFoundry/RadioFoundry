@@ -911,9 +911,12 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 
 ### 7.19 A hibernating TSCC (5.3.3, 6.1.1.2, 7.2.40)
 
-An asynchronous site stops transmitting its TSCC when nothing is going on. Gen_Site_Params says so with its
-Hibernating_Flag; the engine keeps the flag (`t3.hib`) until a Gen_Site_Params says otherwise or another TSCC is
-confirmed. The standard gives a radio no way to tell a sleeping TSCC from one out of range, so the engine:
+An asynchronous site stops transmitting its TSCC when nothing is going on. It may say so just before, with the
+Hibernating_Flag of one or more Gen_Site_Params (6.1.1.2: "may", and only then; 0 means "not about to hibernate", not
+"never"). The engine keeps the flag until a Gen_Site_Params says otherwise or another TSCC is confirmed. A control
+channel the codeplug marks as hibernating ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) counts as one that
+said so, whatever its Gen_Site_Params say (`t3.hib` is either). The standard gives a radio no way to tell a sleeping
+TSCC from one out of range, so the engine:
 
 - **Hunts as for any TSCC lost.** T_Nosig without a PDU starts the hunt (6.3.3.1 c), and nothing is sent while hunting
   (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
@@ -941,11 +944,40 @@ confirmed. The standard gives a radio no way to tell a sleeping TSCC from one ou
 - **Limitation: out of range while it sleeps.** Nothing tells the radio it left the site's range while the TSCC
   sleeps, so it stays on that TSCC, without the fallback channel (12.5), until a pass finds another TSCC or a wake
   fails. A radio carried out of range of every site of the system, with no request, stays there indefinitely, Home
-  showing "Searching". A request ends it: the wake fails, and the hunt goes on as for a lost TSCC, the fallback
+  showing "Site asleep". A request ends it: the wake fails, and the hunt goes on as for a lost TSCC, the fallback
   channel after its hold time. A radio that may not transmit (TX inhibit, listen only) sends no wake, so only a TSCC
   found ends it.
 
 T_Nosig doesn't run out while a wake is under way.
+
+**Entering a system with its site asleep.** A sleeping site sends nothing, so a radio that starts on the system (power
+on, a channel or zone of the system picked, coming from another system) hears no TSCC and, with nothing marked, hunts
+and goes to the fallback channel as for a site out of range. The standard has no way in for it but the MS's own
+activation of an inactive BS (361-1 5.2.1.3, 5.2.2.2; 6.1.1.2 allows it "for services"), so with marked control
+channels (`t3.cold`):
+
+- **Listens first.** The first pass over the control channels goes as always: a site awake (or woken by another
+  radio meanwhile) is found and confirmed, and nothing is sent.
+- **Then wakes the marked ones in turn**, in hunt order, each as a TSCC hunted from (above) with the registration as
+  its access (reg taken as needed until its Aloha says, 6.4.3): BS_Dwn_Act, its Aloha, the registration. The first that
+  answers ends it. Only marked control channels are woken; an unmarked one, or one the radio doesn't tune, never is.
+- **None answers:** the radio hunts as for a lost TSCC and goes to the fallback channel at once, not after its hold
+  time: the wakes showed there is no site to wait for. The system's retry (`hib_retry_min`, minutes, 0 never) wakes
+  them all again after that long: hunting, or from the fallback channel at its first probe after it (12.5), the probe
+  lasting until the wakes end. Otherwise selecting the system again or PTT (below) wakes them.
+- **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due, the
+  retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
+  until PTT. A radio that may not transmit parks the same way.
+- **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
+  carrying the access: the registration, or the call once registered. None answers: the fallback channel at once.
+- **The radio marks a control channel** of the codeplug's when its TSCC says it is about to hibernate and the channel
+  isn't marked yet (`t3.hib_marks`): the entry's flag 0x20, written once (`radio_t3_mark_hib`, one sector rewrite). The
+  system runs on without a restart. Nothing unmarks it (the flag's 0 says nothing); the user clears it in the editor. A
+  control channel the codeplug doesn't list (learned from the plan or a move) keeps the flag only until power off.
+
+Home's state while hunting from a sleeping TSCC: **Waking site** (a wake under way), **Site asleep** (PTT wakes it),
+**Asleep, no TX** (the radio may not transmit: TX inhibit, listen only, stunned or killed, or a refusal such as a
+critical battery).
 
 ## 8. Timers and constants
 
@@ -1183,7 +1215,8 @@ the registration as they were.
 **On screen.** A zone or channel list names a trunked channel's system after its name, in place of the frequency.
 An unavailable one is dimmed: OK on it says "System not set up" and stays, and channel stepping passes it. On a
 trunked channel Home's chips row shows the system's name and its state in place of slot and color code: Ready,
-Registering, Searching, Other system, Reg. refused, Calling, TX Request, In call, Refused, Fallback (12.5) or System not set up, then
+Registering, Searching, Waking site, Site asleep, Asleep, no TX (7.19), Other system, Reg. refused, Calling, TX Request, In
+call, Refused, Fallback (12.5) or System not set up, then
 the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
 press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
 the request. Any change to the brief (`radio_sm_t3_brief` returns true) moves the view's serial, so the screens
@@ -1231,8 +1264,8 @@ says "Fallback".
 |---|---|
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
-| When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s); never while it hunts from a hibernating TSCC (7.19) |
-| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
+| When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s); at once when no marked control channel answered its wake on entering (7.19); never while it hunts from a hibernating TSCC or wakes the marked ones |
+| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`). The first look after the system's wake retry (7.19) wakes the marked control channels too, and lasts until they answer or all fail |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |
 | PTT while looking | back to the fallback channel at once: PTT talks there |

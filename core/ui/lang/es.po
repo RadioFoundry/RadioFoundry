@@ -5888,6 +5888,21 @@ msgid "Reg. refused"
 msgstr "Reg. rechazado"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_WAKING"
+msgid "Waking site"
+msgstr "Despertando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_ASLEEP"
+msgid "Site asleep"
+msgstr "Sitio dormido"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_ASLEEP_NO_TX"
+msgid "Asleep, no TX"
+msgstr "Dormido, sin TX"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_SEARCHING"
 msgid "Searching"
 msgstr "Buscando"

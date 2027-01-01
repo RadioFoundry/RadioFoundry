@@ -16,12 +16,16 @@ _Static_assert(RADIO_T3_SYSTEMS == CODEPLUG_SYSTEMS_RUN, "an imported system lan
 // system code takes effect only while the system runs listen only (t3_channel): a radio never registers on a system
 // it only heard
 #define CP_OPTS		(T3_OPT_ALLCALL | T3_OPT_EMERGENCY_ANY | T3_OPT_MONITOR | T3_OPT_LEARN_SYSCODE | T3_OPT_PRIVATE | \
-			 T3_OPT_REG_TG | T3_OPT_ALS | T3_OPT_KILL | T3_OPT_NO_ROAM | T3_OPT_STUN)
+			 T3_OPT_REG_TG | T3_OPT_ALS | T3_OPT_KILL | T3_OPT_NO_ROAM | T3_OPT_STUN | T3_OPT_HIB_PTT)
 #define OPT_IP_GW	0x1000u		// off-net IP through the system's IP gateway (the radio core's, not the engine's)
 
-// The type's block (1): the fields up to the site count, then the sites
+// The type's block (1): the fields up to the site count, the sites, then the hibernation retry
 #define BLOCK_MIN	23u
-#define BLOCK_LEN	(BLOCK_MIN + 2u * T3_SITES_MAX)
+#define BLOCK_SITES	(BLOCK_MIN + 2u * T3_SITES_MAX)
+#define BLOCK_LEN	(BLOCK_SITES + 1u)
+// A control channel entry's flags of the type's (2): its site may hibernate, as the codeplug says and as the radio heard
+#define ENTRY_HIB		0x10u
+#define ENTRY_HIB_LEARNED	0x20u
 #define PLAN_TX_LOW	0x01u
 #define PLAN_NO_LEARN	0x02u
 #define CHAN_BODY	11u		// a system channel's body (2): LCN, MS receive Hz, MS transmit Hz, color code
@@ -91,6 +95,7 @@ static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s,
 	s->allcall = (opts & T3_OPT_ALLCALL) != 0;
 	c->own_id = h.own_id <= CODEPLUG_DMR_ID_MAX ? h.own_id : 0;
 	s->fb_hold_s = v[7];
+	c->hib_retry_min = len > (int)BLOCK_SITES ? v[BLOCK_SITES] : 0u;
 	s->fb_chan = h.fb_chan;
 	s->fb_check = h.fb_check;
 	c->plan.fixed.base_hz = rd32(&v[8]);
@@ -158,6 +163,8 @@ static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool cha
 			i = (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 ?
 				codeplug_page_slot(&pc, num, s->cfg.ctrl, sizeof s->cfg.ctrl[0]) : -1;
 			if (i >= 0) {
+				ch.flags = (uint8_t)(((e.flags & ENTRY_HIB) != 0 ? T3_CHAN_HIB : 0u) |
+						     ((e.flags & ENTRY_HIB_LEARNED) != 0 ? T3_CHAN_HIB_LEARNED : 0u));
 				s->cfg.ctrl[i] = ch;
 			}
 		}
@@ -179,6 +186,29 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 	channels_load(n, 0, s, true);
 	radio_t3_fix(s);
 	return s->cfg.nctrl > 0 && key_ok;
+}
+
+bool radio_t3_mark_hib(uint8_t n, uint32_t rx_hz)
+{
+	uint8_t r[CHAN_BODY];
+	codeplug_sys_entry_t e;
+	codeplug_kv_cursor_t c;
+	int num;
+	codeplug_sys_entries_begin(&c);
+	while ((num = codeplug_sys_entries_next(&c, n, &e, r, sizeof r)) >= 0) {
+		if (e.cls == CODEPLUG_ENTRY_CHANNEL && e.len >= CHAN_BODY && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 &&
+		    rd32(&r[2]) == rx_hz) {
+			if ((e.flags & (ENTRY_HIB | ENTRY_HIB_LEARNED)) != 0) {
+				return true;
+			}
+			// The header alone: the body stays as stored
+			uint8_t h[CODEPLUG_SYS_ENTRY_HDR] = { e.system, e.cls, e.group, (uint8_t)(e.flags | ENTRY_HIB_LEARNED) };
+			codeplug_kv_op_t op = { (uint16_t)(CODEPLUG_KEY_SYS_CHAN + num),
+						(uint16_t)(CODEPLUG_SYS_ENTRY_HDR | CODEPLUG_KV_HEAD), h };
+			return codeplug_kv_write(&op, 1);
+		}
+	}
+	return false;
 }
 
 bool radio_t3_next_ctrl(radio_t3_setup_t *s)

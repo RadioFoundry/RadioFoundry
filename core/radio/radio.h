@@ -312,7 +312,12 @@ typedef struct {
 	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
+	uint8_t asleep;		// hunting from a hibernating TSCC: RADIO_T3_ASLEEP_*
 } radio_t3_brief_t;
+#define RADIO_T3_ASLEEP_NO	0
+#define RADIO_T3_ASLEEP_PTT	1	// PTT wakes it
+#define RADIO_T3_ASLEEP_NO_TX	2	// the radio may not transmit, so nothing wakes it
+#define RADIO_T3_ASLEEP_WAKING	3
 
 // ... and all of it, for the debug link: radio_get_t3_view, one copy (the view itself is copied by every task)
 #define RADIO_T3_DGNA	15	// T3_DGNA_MAX
@@ -388,6 +393,8 @@ typedef struct {
 	uint16_t last_unmapped;
 	uint8_t hib;		// 1: the TSCC said it is about to hibernate (kept while hunting from it)
 	uint8_t wake;		// waking it: 0 no, 1 due, 2 sent, 3 its Aloha awaited
+	uint8_t cold;		// entering the system: 0 no marked control channel woken, 1 listening first, 2 waking, 3 none answered
+	uint16_t hib_marks;	// control channels the radio marked as hibernating in the codeplug
 	uint32_t own_id;
 	uint8_t ax_info;	// Response_Info of the last final acknowledgement (a poll's answer)
 	uint8_t own_status;	// sent in answer to a poll

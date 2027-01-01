@@ -4573,7 +4573,8 @@ static void t3_publish(radio_sm_t *sm)
 	v->adj_refused = m->st.adj_refused;
 	v->wakes = m->st.wakes;
 	v->wake_fails = m->st.wake_fails;
-	v->hib = m->hib;
+	v->hib = t3_ms_hib(m);
+	v->cold = m->cold;
 	v->wake = m->wake;
 	v->level_dbm = m->level_dbm;
 	v->leave_dbm = t3s.cfg.leave_dbm;
@@ -4866,6 +4867,11 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(unmapped, x->last_unmapped);
 	T3_BRIEF(why, x->why);
 	T3_BRIEF(fails, sm->t3_fails);
+	T3_BRIEF(asleep, !x->on || t3m.state != T3_HUNT || !t3_ms_hib(&t3m) ? RADIO_T3_ASLEEP_NO :
+			 t3m.wake != 0 ? RADIO_T3_ASLEEP_WAKING :
+			 !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY) && !t3m.stunned && !t3m.killed &&
+				 sm->view.tx_check == TXDENY_NONE ? RADIO_T3_ASLEEP_PTT :
+			 RADIO_T3_ASLEEP_NO_TX);
 #undef T3_BRIEF
 	return diff;
 }
@@ -4922,6 +4928,7 @@ static void t3_off(radio_sm_t *sm)
 	sm->t3_pending = false;
 	sm->t3_tagged = false;
 	sm->t3_fb = 0;
+	sm->t3_wake_retry_ms = 0;
 	sm->t3_fb_number = 0;
 	radio_t3v.sys = 0;
 	radio_t3v.unavail = false;
@@ -4992,6 +4999,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		return false;
 	}
 	sm->t3_fb = 0;
+	sm->t3_wake_retry_ms = 0;
 	radio_t3v.fallback = 0;
 	radio_t3v.unavail = false;
 	sm->t3_tagged = true;
@@ -5045,9 +5053,35 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	return false;
 }
 
+// The TSCC said it would hibernate on a control channel the codeplug didn't mark: marked now (dmr-trunking.md 7.19),
+// once. The engine goes on (the write is the radio's own, so the system stays) and takes it as marked
+static void t3_mark_hib(radio_sm_t *sm, uint32_t rx_hz)
+{
+	if (!sm->t3_tagged) {
+		return;		// the debug link's system: nothing of the codeplug's
+	}
+	bool kept = sm->t3_kv == codeplug_kv_area_serial();
+	if (!radio_t3_mark_hib(t3s.sys, rx_hz)) {
+		return;		// a CPS session holds the codeplug: the next time it says so
+	}
+	for (uint8_t i = 0; i < t3s.cfg.nctrl; i++) {
+		if (t3s.cfg.ctrl[i].rx_hz == rx_hz) {
+			t3s.cfg.ctrl[i].flags |= T3_CHAN_HIB_LEARNED;
+		}
+	}
+	t3m.hib_known = t3m.tscc.rx_hz == rx_hz;
+	if (kept) {
+		sm->t3_kv = codeplug_kv_area_serial();
+	}
+	radio_t3v.hib_marks++;
+}
+
 // To the fallback channel (12.5): the engine stops, the radio works the channel as any conventional one
 static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 {
+	if (t3_ms_unanswered(&t3m)) {
+		sm->t3_wake_retry_ms = t3m.cold_retry_ms;	// the engine stops: its retry goes on from here
+	}
 	t3_leave(sm);
 	if (sm->t3_fb == 0) {
 		radio_t3v.fallbacks++;
@@ -5076,6 +5110,10 @@ static void t3_fallback_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.fallback = 2;
 	t3_begin(sm, now_ms);
 	sm->t3_probe_ms = now_ms + RADIO_T3_PROBE_HUNT_MS;
+	if (sm->t3_wake_retry_ms != 0 && (int32_t)(now_ms - sm->t3_wake_retry_ms) >= 0) {
+		sm->t3_wake_retry_ms = 0;
+		(void)t3_ms_wake_all(&t3m, now_ms);	// the marked control channels woken again: the probe waits for them
+	}
 }
 
 static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
@@ -5490,7 +5528,8 @@ static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, boo
 #if CONFIG_DMR_EMERGENCY
 	emergency = dmr_emergency_in_progress();
 #endif
-	bool here = t3_ms_on_site(&t3m);	// a hibernating TSCC the request wakes too
+	// A hibernating TSCC the request wakes too; with none heard, the system's marked control channels (7.19)
+	bool here = t3_ms_wake_site(&t3m, now_ms) || t3_ms_on_site(&t3m);
 	if (here && dst != 0 && t3_ms_request(&t3m, now_ms, dst, group, emergency)) {
 		sm->t3_ask_kept = t3_kept(sm);
 		sm->t3_ptt_wait = true;
@@ -5801,7 +5840,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 				 now_ms - sm->t3_tune_ms >= (sm->t3_waking ? RADIO_T3_WAKE_HOLD_MS : RADIO_T3_TUNE_HOLD_MS))) {
 		t3_retune(sm, &sm->t3_tune_chan, sm->t3_tune_slot, now_ms);
 	}
-	if (sm->t3_fb == 2 && !(t3m.state == T3_CAMPED && t3m.confirmed) && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {
+	if (sm->t3_fb == 2 && !(t3m.state == T3_CAMPED && t3m.confirmed) && (int32_t)(now_ms - sm->t3_probe_ms) >= 0 &&
+	    !t3_ms_waking(&t3m)) {
 		t3_to_fallback(sm, now_ms);	// not found: back, before the engine tunes a fourth (12.5)
 		return;
 	}
@@ -5815,6 +5855,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			t3_wake(sm, &a, now_ms);	// never asked without TX: the wake code drops out
 		}
 	}
+	if (t3m.hib_learn_hz != 0) {
+		t3_mark_hib(sm, t3m.hib_learn_hz);
+		t3m.hib_learn_hz = 0;
+	}
 	t3_rx_sleep(sm, t3_ms_asleep(&t3m) && board.radio->rx_sleep_dmr && board.radio->rx_sleep != NULL &&
 		    sm->board_mode == RADIO_MODE_DMR && sm->view.state == RS_IDLE && !sm->ptt, now_ms);
 #if CONFIG_DMR_DATA_CORE && CONFIG_DMR_TRUNK_TX
@@ -5824,7 +5868,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	t3_emergency_tick(now_ms);
 #endif
 	// Fallback (12.5): hunting with no TSCC for the hold time goes to it; a probe from it that finds the TSCC stays
-	if (t3m.state != T3_HUNT || t3m.hib) {
+	if (t3m.state != T3_HUNT || t3_ms_hib(&t3m) || t3_ms_waking(&t3m)) {
 		sm->t3_hunt_ms = 0;	// a hibernating TSCC isn't lost: no fallback for it
 	} else if (sm->t3_hunt_ms == 0) {
 		sm->t3_hunt_ms = now_ms | 1u;
@@ -5836,14 +5880,16 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			load_trunked(sm, &ch);
 		}
 		sm->t3_fb = 0;
+	sm->t3_wake_retry_ms = 0;
 		dmr_reconfigure(sm);	// off a call again: the probe's listening ends
 		radio_t3v.fallback = 0;
 		radio_t3v.backs++;
 		beep(sm, BEEP_SYSTEM_BACK);
 		changed(sm);
 	} else if (sm->t3_fb == 0 && sm->t3_fb_number != 0 && sm->t3_hunt_ms != 0 &&
-		   (int32_t)(now_ms - sm->t3_hunt_ms) >=
-			   (int32_t)(t3s.fb_hold_s != 0 ? t3s.fb_hold_s : RADIO_T3_FALLBACK_HOLD_S) * 1000) {
+		   (t3_ms_unanswered(&t3m) || (int32_t)(now_ms - sm->t3_hunt_ms) >=
+			   (int32_t)(t3s.fb_hold_s != 0 ? t3s.fb_hold_s : RADIO_T3_FALLBACK_HOLD_S) * 1000)) {
+		// (at once when no marked control channel answered its wake: the radio knows there is no site to wait for)
 		t3_to_fallback(sm, now_ms);
 		return;
 	}

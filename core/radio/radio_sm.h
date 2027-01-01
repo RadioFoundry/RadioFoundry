@@ -636,6 +636,7 @@ typedef struct {
 	uint16_t t3_fb_number;		// the fallback channel, 0: none
 	uint32_t t3_hunt_ms;		// since when the engine has been hunting with no TSCC (0: it isn't)
 	uint32_t t3_probe_ms;		// on the fallback channel: when to look next; probing: until when
+	uint32_t t3_wake_retry_ms;	// on it after the marked control channels went unanswered: a probe wakes them then
 	uint32_t t3_off_ms;		// switching off: when (T3_PART_OFF_WAIT gives the ARS RADIO_POWER_OFF_ARS_MS)
 	channel_t t3_fb_ch;
 	bool t3_both;			// on a control channel: both slots

@@ -211,6 +211,7 @@ function systemDialog(api, s, isNew) {
 			assignNumbers(m.systems, MODE_LIMITS.systems);
 		}
 		const v = work.secret;
+		if (!isNew && mod.edited) mod.edited(s, work);	// the type's own follow-ups of a change (what the radio learned)
 		Object.assign(s, work, { number: s.number });
 		if (sec) s.secret = !v || Object.values(v).every((x) => x === "" || x === 0) ? null : v;
 		syncModes(m);

@@ -707,6 +707,7 @@ static struct {
 	uint8_t v[96];		// a system record is CODEPLUG_SYS_HDR + its block
 } kv_t3[KV_T3_MAX];
 static uint8_t kv_t3_n;
+static unsigned kv_writes;	// system entries the radio wrote
 // A channel's tag written as the real codeplug writes it (cp_tags_follow): codeplug_set_channel has the tag follow
 // the record, the tag layer's own writes are stored, and the radio core runs when a write lets go of the storage lock
 // with nobody else holding it: its task, which saw codeplug_serial() move during the write, reads the channel then
@@ -818,6 +819,20 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	}
 	if (key == CODEPLUG_KEY_APRS_DMR_DST) {
 		kv_t3_set(key, v, (uint8_t)len);
+		return true;
+	}
+	if (key >= CODEPLUG_KEY_SYS_CHAN && key < CODEPLUG_KEY_SYS_CHAN + 0x100u) {
+		// A system entry's header from the front (the radio marking a control channel): its body stays
+		uint8_t rec[sizeof kv_t3[0].v] = { 0 };
+		bool head = (len & CODEPLUG_KV_HEAD) != 0;
+		int have = head ? codeplug_kv_get(key, rec, sizeof rec) : 0;
+		len &= (uint16_t)~CODEPLUG_KV_HEAD;
+		if (len > sizeof rec) {
+			return false;
+		}
+		memcpy(rec, v, len);
+		kv_t3_set(key, rec, (uint8_t)(have > (int)len ? have : (int)len));
+		kv_writes++;
 		return true;
 	}
 	if (kv_is_tone(key) && len == 1) {
@@ -17636,6 +17651,207 @@ static unsigned t3_bs_act(void)
 	return t3_sent(0x38);	// BS_Dwn_Act
 }
 
+// System 0 with its control channel (and a second, at T3_HIB_CC2_HZ) marked as hibernating in the codeplug
+// (dmr-trunking-codeplug.md 2: flags 0x10 the user's, 0x20 the radio's), the system's options and its retry (block
+// byte 39), entered with the site asleep: nothing on the air
+static void kv_t3_patch(uint16_t key, uint8_t at, uint8_t set, uint8_t len_min)
+{
+	for (uint8_t i = 0; i < kv_t3_n; i++) {
+		if (kv_t3[i].key == key) {
+			uint8_t v[sizeof kv_t3[0].v] = { 0 };
+			uint8_t len = kv_t3[i].len > len_min ? kv_t3[i].len : len_min;
+			memcpy(v, kv_t3[i].v, kv_t3[i].len);
+			v[at] |= set;
+			kv_t3_set(key, v, len);
+			return;
+		}
+	}
+	CHECK(false);
+}
+
+static void t3_cold_enter(uint8_t marks, uint8_t marks2, uint16_t opts, uint8_t hold_s, uint8_t retry_min)
+{
+	t3_cp_zone(T3_OPT_PRIVATE | opts, hold_s, 6, "Other");
+	kv_t3_patch((uint16_t)(CODEPLUG_KEY_SYSTEM + 0), CODEPLUG_SYS_HDR + 39, retry_min, CODEPLUG_SYS_HDR + 40);
+	kv_t3_patch(CODEPLUG_KEY_SYS_CHAN + 0, 3, (uint8_t)(marks << 4), 0);
+	if (marks2 != 0xFF) {
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE,
+							   (uint8_t)(CODEPLUG_ENTRY_CONTROL | marks2 << 4), 2, 0 };
+		uint32_t rx = T3_HIB_CC2_HZ, tx = rx + (T3_TX_HZ - T3_RX_HZ);
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + 1), c, sizeof(c));
+	}
+	sim.repeater = false;
+	sim.ticks_only = false;
+	req(RREQ_ZONE, 2);
+}
+
+// Entering a system whose site may hibernate (dmr-trunking.md 7.19) with the site asleep: a first pass listens, then
+// the marked control channels are woken in turn, with the registration; none answering, the fallback channel at once
+static void test_t3_hibernate_cold(void)
+{
+	// Marked (the user's): woken after the first pass, then registered once its Aloha is back
+	t3_site_reg = true;
+	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	sim.wake_repeater_on_csbk = true;	// (after the zone's start, which resets the modem)
+	run(300);
+	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 1);	// the first pass first: nothing sent
+	for (int i = 0; i < 300 && !sim.repeater; i++) {
+		run(10);
+	}
+	CHECK(sim.repeater && t3_bs_act() >= 1 && hw.rx_hz == T3_RX_HZ && radio_t3v.cold == 2);
+	CHECK(sm.view.t3.asleep == RADIO_T3_ASLEEP_WAKING);
+	unsigned rand = t3_sent(T3_OP_C_RAND);
+	sim.ticks_only = true;
+	t3_site_run(900);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.cold == 0 && t3_sent(T3_OP_C_RAND) > rand);
+	sim.wake_repeater_on_csbk = false;
+	t3_cp_done();
+
+	// Two marked (the user's and the radio's), neither answers: each woken in turn, then the fallback channel at once,
+	// not after its hold time
+	t3_cold_enter(1, 2, 0, 30, 0);
+	uint32_t first = 0, second = 0;
+	unsigned fb = radio_t3v.fallbacks;
+	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
+		unsigned b = t3_bs_act();
+		run(10);
+		if (t3_bs_act() > b) {
+			if (first == 0) {
+				first = hw.rx_hz;
+			} else if (hw.rx_hz != first) {
+				second = hw.rx_hz;
+			}
+		}
+	}
+	CHECK(first == T3_RX_HZ && second == T3_HIB_CC2_HZ && t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS);
+	CHECK(radio_t3v.fallback == 1 && radio_t3v.fallbacks == fb + 1);
+	t3_cp_done();
+
+	// Marked, and awake when entered: found on the first pass, nothing woken
+	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.cold == 0 && t3_bs_act() == 0);
+	t3_cp_done();
+
+	// Not marked: nothing woken on entering, and the fallback channel after its hold time as before
+	t3_cold_enter(0, 0xFF, 0, 3, 0);
+	run(5000);
+	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 0 && radio_t3v.fallback == 1);
+	t3_cp_done();
+
+	// Woken only by PTT (system option): parked on the marked one showing it asleep, no fallback channel; PTT wakes it
+	t3_cold_enter(1, 0xFF, T3_OPT_HIB_PTT, 3, 0);
+	run(6000);
+	CHECK(t3_bs_act() == 0 && radio_t3v.fallback == 0 && radio_t3v.hib && sm.view.t3.asleep == RADIO_T3_ASLEEP_PTT);
+	sim.wake_repeater_on_csbk = true;
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 100 && !sim.repeater; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() >= 1 && sim.repeater);
+	sim.ticks_only = true;
+	rand = t3_sent(T3_OP_C_RAND);
+	t3_site_run(900);
+	CHECK(radio_t3v.state == T3_CAMPED && t3_sent(T3_OP_C_RAND) > rand);	// the registration
+	req(RREQ_PTT, 0);
+	sim.wake_repeater_on_csbk = false;
+	t3_cp_done();
+
+	// Woken only by PTT, and neither marked one answers the press: the fallback channel at once, and the retry never
+	// wakes them unasked
+	t3_cold_enter(1, 2, T3_OPT_HIB_PTT, 30, 1);
+	run(6000);
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.cold == 3);
+	req(RREQ_PTT, 0);
+	run(130000);
+	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback != 0);
+	t3_cp_done();
+
+	// Registered on an unmarked control channel that goes quiet: PTT wakes the marked one, with the call; unanswered,
+	// the fallback channel at once
+	t3_cold_enter(0, 1, 0, 30, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(900);
+	t3_csbk_t ack = { .lb = true, .op = T3_OP_C_ACKD };
+	ack.u.ack.reason = T3_RC_REG_ACCEPTED;
+	ack.u.ack.dst = sm.view.dmr.own_id;	// (the codeplug's ID)
+	ack.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&ack, 1);
+	run(100);
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.reg == T3_REG_OK && hw.rx_hz == T3_RX_HZ && !radio_t3v.hib);
+	sim.repeater = false;
+	sim.ticks_only = false;
+	for (int i = 0; i < 1000 && radio_t3v.state != T3_HUNT; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.fallback == 0);
+	unsigned acts = t3_bs_act();
+	bool elsewhere = false;
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
+		unsigned b = t3_bs_act();
+		run(10);
+		elsewhere |= t3_bs_act() != b && hw.rx_hz != T3_HIB_CC2_HZ;
+	}
+	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == acts + DMR_CALL_WAKEUP_ATTEMPTS && !elsewhere && radio_t3v.cold == 3);
+	req(RREQ_PTT, 0);
+	t3_cp_done();
+
+	// TX inhibited: nothing sent; parked on it, shown asleep and not wakeable
+	t3_cold_enter(1, 0xFF, 0, 3, 0);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	run(6000);
+	CHECK(t3_bs_act() == 0 && sim.air_count == 0 && radio_t3v.fallback == 0 && sm.view.t3.asleep == RADIO_T3_ASLEEP_NO_TX);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	t3_cp_done();
+
+	// Retry (block byte 39, minutes): from the fallback channel, the first probe after it wakes them again
+	t3_cold_enter(1, 0xFF, 0, 30, 1);
+	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);
+	run(50000);
+	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);	// not before the minute
+	run(RADIO_T3_PROBE_MS + 20000);		// the first probe after it
+	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS);
+	t3_cp_done();
+
+	// Learned: camped on an unmarked control channel that says it will hibernate, the radio marks it once in the
+	// codeplug (0x20), and the system goes on without a restart
+	t3_cold_enter(0, 0xFF, 0, 30, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(900);
+	CHECK(radio_t3v.state == T3_CAMPED && !radio_t3v.hib);
+	unsigned writes = kv_writes, hunts = radio_t3v.hunts;
+	t3_hib_gsp();
+	t3_hib_gsp();
+	uint8_t e[CODEPLUG_SYS_ENTRY_HDR + 11];
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_SYS_CHAN + 0, e, sizeof e) == (int)sizeof e);
+	CHECK(kv_writes == writes + 1 && (e[3] & 0x30) == 0x20 && radio_t3v.hib_marks == 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.hunts == hunts);	// not restarted by its own write
+	t3_cp_done();
+	t3_site_reg = false;
+}
+
 static void test_t3_hibernate(void)
 {
 	t3_hib_asleep();
@@ -20734,6 +20950,7 @@ int main(void)
 	test_t3_other_kind();
 	test_t3_fallback();
 	test_t3_hibernate();
+	test_t3_hibernate_cold();
 	test_t3_many_control();
 	test_t3_off_band();
 	test_t3_many_control_shrunk();

@@ -7,7 +7,7 @@
 import { u8, u16, u32, s8, put16, put32, grow, hex, unhex } from "./modebytes.js";
 import { ID_MAX } from "./kv.js";
 
-export const T3_BLOCK = 39, T3_SITES = 8, T3_LCN = 4094, T3_CTRL = 4;
+export const T3_BLOCK = 40, T3_SITES = 8, T3_LCN = 4094, T3_CTRL = 4;
 
 // The network model's NET and site bits: tiny, small, large, huge
 export const NET_BITS = [9, 7, 4, 2];
@@ -18,7 +18,7 @@ export const siteMax = (model) => 2 ** (12 - NET_BITS[model & 3]) - 1;
 export const OPTS = {
 	allCalls: 0x0002, emergencyAny: 0x0004, followAll: 0x0008, learnSystem: 0x0010, privateCalls: 0x0020,
 	registerTalkgroups: 0x0040, acceptAls: 0x0080, acceptKill: 0x0100, noRoaming: 0x0200, acceptStun: 0x0400,
-	ipGateway: 0x1000,
+	ipGateway: 0x1000, wakePttOnly: 0x2000,
 };
 const OPT_MASK = Object.values(OPTS).reduce((a, b) => a | b, 0);
 
@@ -26,7 +26,7 @@ export function newT3System() {
 	return {
 		model: 0, net: 0, category: "a", colorCode: 1, ...Object.fromEntries(Object.keys(OPTS).map((k) => [k, k === "privateCalls"])),
 		fallbackHold: 0, planBaseHz: 0, planFirstLcn: 0, planSep: 0, planTxLow: false, planNoLearn: false, planSplitHz: 0,
-		leaveDbm: 0, powerSave: 0, sites: [],
+		leaveDbm: 0, powerSave: 0, hibRetry: 0, sites: [],
 	};
 }
 
@@ -36,7 +36,7 @@ function decodeBlock(v) {
 		model: u8(v, 0) & 3, net: u16(v, 1), category: u8(v, 3) === 2 ? "b" : "a", colorCode: u8(v, 4) & 0x0F,
 		fallbackHold: u8(v, 7), planBaseHz: u32(v, 8), planFirstLcn: u16(v, 12), planSep: u8(v, 14) & 7,
 		planTxLow: (u8(v, 15) & 1) !== 0, planNoLearn: (u8(v, 15) & 2) !== 0, planSplitHz: u32(v, 16), leaveDbm: s8(v, 20),
-		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, sites: [],
+		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, hibRetry: v.length > 39 ? u8(v, 39) : 0, sites: [],
 	};
 	for (const [k, bit] of Object.entries(OPTS)) s[k] = (opts & bit) !== 0;
 	for (let i = 0; i < Math.min(u8(v, 22), T3_SITES); i++) s.sites.push(u16(v, 23 + 2 * i));
@@ -62,6 +62,7 @@ function encodeBlock(s, prev) {
 	v[22] = sites.length;
 	v.fill(0, 23, 39);
 	sites.forEach((x, i) => put16(v, 23 + 2 * i, x));
+	v[39] = s.hibRetry & 0xFF;
 	return v;
 }
 
@@ -84,9 +85,9 @@ const range = (lo, hi) => ({ type: "int", min: lo, max: hi });
 // Each option's section in the system form, and its help (editor.t3.opt.<key>_help) where it has one
 const OPT_SECTION = { learnSystem: "identity", allCalls: "calls", emergencyAny: "calls", followAll: "calls", privateCalls: "calls",
 	registerTalkgroups: "radio", ipGateway: "radio", acceptAls: "commands", acceptKill: "commands", acceptStun: "commands",
-	noRoaming: "roaming" };
+	noRoaming: "roaming", wakePttOnly: "hibernation" };
 const OPT_HELP = new Set(["learnSystem", "allCalls", "followAll", "registerTalkgroups", "ipGateway", "acceptAls", "acceptKill",
-	"acceptStun", "noRoaming"]);
+	"acceptStun", "noRoaming", "wakePttOnly"]);
 const optionFields = (section) => Object.keys(OPTS).filter((k) => OPT_SECTION[k] === section).map((k) =>
 	({ key: k, label: `editor.t3.opt.${k}`, type: "bool", section, help: OPT_HELP.has(k) ? `editor.t3.opt.${k}_help` : undefined }));
 
@@ -121,6 +122,7 @@ export const t3System = {
 		{ id: "calls" },
 		{ id: "fallback" },
 		{ id: "roaming", advanced: true },
+		{ id: "hibernation", intro: "editor.t3.intro.hibernation", advanced: true },
 		{ id: "commands", intro: "editor.t3.intro.commands", advanced: true },
 		{ id: "plan", intro: "editor.t3.intro.plan", advanced: true },
 		{ id: "sharing" },
@@ -138,6 +140,8 @@ export const t3System = {
 		...optionFields("roaming"),
 		{ key: "leaveDbm", label: "editor.t3.leave_dbm", help: "editor.t3.leave_dbm_help", ...range(-128, 127), section: "roaming" },
 		{ key: "fallbackHold", label: "editor.t3.fallback_hold", help: "editor.t3.fallback_hold_help", ...range(0, 255), section: "fallback" },
+		...optionFields("hibernation"),
+		{ key: "hibRetry", label: "editor.t3.hib_retry", help: "editor.t3.hib_retry_help", ...range(0, 255), section: "hibernation" },
 		...optionFields("commands"),
 		{ key: "planBaseHz", label: "editor.t3.plan_base", type: "freq", zero: true, section: "plan", help: "editor.t3.plan_base_help" },
 		{ key: "planFirstLcn", label: "editor.t3.plan_first", ...range(0, T3_LCN), section: "plan" },
@@ -149,7 +153,9 @@ export const t3System = {
 	classes: [
 		{
 			cls: 0, name: "channels", group: false, control: true,
-			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null }),
+			// a control channel's site may hibernate: the user's mark, and the radio's once it heard it say so
+			flags: { hibernates: 0x10, hibLearned: 0x20 },
+			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null, hibernates: false, hibLearned: false }),
 			decode: (body) => ({ cc: u8(body, 10) === 0xFF || body.length < 11 ? null : u8(body, 10) & 0x0F }),
 			encode: (e, body) => {
 				const v = grow(body, 11);
@@ -162,6 +168,8 @@ export const t3System = {
 				{ key: "rxHz", label: "editor.col.rx", type: "freq" },
 				{ key: "txHz", label: "editor.col.tx", type: "freq" },
 				{ key: "cc", label: "editor.col.cc", type: "select", options: () => [[null, "editor.t3.cc_system"], ...[...Array(16).keys()].map((n) => [n, String(n)])] },
+				{ key: "hibernates", label: "editor.t3.hibernates", type: "bool" },
+				{ key: "hibLearned", label: "editor.t3.hib_learned", type: "bool" },
 			],
 		},
 	],
@@ -174,6 +182,11 @@ export const t3System = {
 		],
 		valid: (k) => validKey(k.key) && Number.isInteger(k.psn) && k.psn >= 0 && k.psn <= 0xFFFFFF,
 		empty: () => ({ key: "", psn: 0 }),
+	},
+	// Another network (model or NET changed): what the radio learned of the old one's control channels goes
+	edited(was, work) {
+		if (was.fields.model === work.fields.model && was.fields.net === work.fields.net) return;
+		work.entries = (work.entries ?? was.entries).map((e) => (e.hibLearned ? { ...e, hibLearned: false } : e));
 	},
 	// the records of the type's own family (keys 0x0800 and 0x0900 + n: the poll setting and the supplementary data),
 	// kept as stored, written at the system's number wherever it goes, and removed with the system

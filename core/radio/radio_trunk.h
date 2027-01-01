@@ -95,6 +95,9 @@ void radio_t3_dial_args(const char *digits, uint32_t w[2]);
 bool radio_t3_load(uint8_t n, radio_t3_setup_t *s);
 // The control channels after s's into its cfg.ctrl, the first again after the last (true)
 bool radio_t3_next_ctrl(radio_t3_setup_t *s);
+// System n's control channel on rx_hz marked as hibernating, as the radio heard (dmr-trunking-codeplug.md 2): false if
+// the codeplug has no such channel or the write was refused (a CPS session); true too when already marked
+bool radio_t3_mark_hib(uint8_t n, uint32_t rx_hz);
 // The channel's talk target and the talkgroups of its RX group list into s (replacing any). pick, when not 0, is a
 // talkgroup the user picked: first in the list, listened to and talked to (the registration subscribes it first)
 void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s, uint32_t pick);

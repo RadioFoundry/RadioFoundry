@@ -21,10 +21,13 @@
 typedef struct {
 	uint16_t lcn;
 	uint8_t cc;		// color code, T3_CC_ANY = the control channel's
+	uint8_t flags;		// a control channel's T3_CHAN_* (the codeplug's); 0 elsewhere
 	uint32_t rx_hz;		// the MS receives here
 	uint32_t tx_hz;		// the MS transmits here
 } t3_chan_t;
 _Static_assert(sizeof(t3_chan_t) == 12, "t3_chan_t packs into 12 bytes");
+#define T3_CHAN_HIB		0x01	// its site may hibernate (the codeplug says so)
+#define T3_CHAN_HIB_LEARNED	0x02	// ... the radio heard it say it would (written back to the codeplug)
 
 // Annex C.1.1.2: fMS_Tx = base + (CHAN - first) x separation; fMS_Rx = fMS_Tx -/+ split
 typedef struct {
