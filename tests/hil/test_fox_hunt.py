@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """Fox hunt (docs/spec/radio-features.md, "Fox hunt") on the radio, through the debug link's hunt section and RADIO
-op 45. The radio's FM VFO is tuned to --fm-mhz, no sub-audio tone.
+op 46. The radio's FM VFO is tuned to --fm-mhz, no sub-audio tone.
 
 test_fox_hunt_controls (nothing transmits): the hunt starts on the FM VFO (hunt.on=1, hunt.why=0). Attenuator step 2:
 hunt.offset_khz above 0 and hunt.rx_hz the VFO's plus that. When the radio can receive a harmonic (hunt.harms past bit 1), the next one tunes

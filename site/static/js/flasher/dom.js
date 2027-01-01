@@ -13,6 +13,17 @@ export { LANG };
 export const ROOT = globalThis.document?.body.dataset.root || "";
 // the root of the page's language (data-home): links to other pages, so they stay in the visitor's language
 export const HOME = globalThis.document?.body.dataset.home ?? ROOT;
+// The project's backend: custom builds, the flash log and problem reports
+export const API = "https://api.radiofoundry.org/v1/";
+
+// An error with a catalog text that keeps its key: reports group by the key, not by the translated text
+export const keyedError = (key, args) => Object.assign(new Error(t(key, args)), { key });
+
+// A string with nodes in it (a link inside a sentence): nodes {name: node, text or a list of them} for its {name}
+// placeholders, fmt as for t(). A list for h()
+export function tNodes(key, nodes, fmt = {}) {
+	return t(key, fmt).split(/(\{\w+\})/).flatMap((part) => nodes[part.slice(1, -1)] ?? [part]);
+}
 
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
@@ -141,8 +152,21 @@ export const spinner = () => {
 	const period = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 2400 : 800;	// as in site.css
 	return h("span", { class: "spinner", "aria-hidden": "true", style: `animation-delay: -${Date.now() % period}ms` });
 };
+// A handler that waits (a connection, a file) takes no second click until it is done: on Connect, the second one opened
+// the port the first was still opening
+const oneAtATime = (f) => {
+	let running = false;
+	return f && ((ev) => {
+		if (running) return undefined;
+		const r = f(ev);
+		if (typeof r?.then !== "function") return r;
+		running = true;
+		return r.finally(() => { running = false; });
+	});
+};
+
 export const button = (label, onclick, { primary = false, disabled = false, danger = false, quiet = false } = {}) =>
-	h("button", { class: `btn${primary ? " btn-primary" : ""}${danger ? " btn-danger" : ""}${quiet ? " btn-quiet" : ""}`, type: "button", onclick, disabled }, label);
+	h("button", { class: `btn${primary ? " btn-primary" : ""}${danger ? " btn-danger" : ""}${quiet ? " btn-quiet" : ""}`, type: "button", onclick: oneAtATime(onclick), disabled }, label);
 
 export function panel(title, ...children) {
 	return h("section", { class: "panel" }, h("h2", {}, title), ...children);

@@ -24,13 +24,13 @@ typedef struct {
 	// 16 (RGB565, native byte order in the frame buffer), 4 (16 colors: palette indexes, two pixels a byte, high
 	// nibble left; a full-resolution frame in a quarter of the RAM) or 1 (rows of bytes, MSB left)
 	uint8_t bpp;
-	// Safe area: pixels at each edge that are hard to see (bezel, lens). The UI draws inside them; they stay background
+	// Safe area: pixels at each edge that are hard to see (bezel, lens). The UI draws inside them; they stay black
 	uint8_t inset_top, inset_bottom, inset_left, inset_right;
 	// The frame buffer holds the safe area only, not the whole panel (bpp 4 only): nothing is drawn in the insets, so a
 	// board whose RAM is short keeps (width x height - safe area) pixels fewer. flush_indexed then gets rows of a
 	// (width - inset_left - inset_right) x (height - inset_top - inset_bottom) buffer, its row 0 the safe area's top
-	// row, and shows them inside the insets; fill_insets(color) paints the four insets in the background color, which
-	// gfx asks for with the first frame and whenever the background changes. Screen captures rebuild the whole panel
+	// row, and shows them inside the insets; fill_insets(color) paints the four insets in color (black), which gfx
+	// asks for with the first frame and after gfx_invalidate. Screen captures rebuild the whole panel
 	// (gfx_read_rgb565, gfx_read_packed)
 	bool fb_safe_area;
 	void (*fill_insets)(uint16_t rgb565);
@@ -40,6 +40,8 @@ typedef struct {
 	// bpp 4 instead of flush: the same with the palette, 16 RGB565 colors the indexes stand for
 	void (*flush_indexed)(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
 	void (*set_backlight)(uint8_t percent);
+	// Optional: the keypad's backlight, switched with the display's (on only while it is at the set brightness)
+	void (*set_key_light)(bool on);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the board's
 	// raw duty setting straight (a timer's compare value, a PWM chip's register), 0 (off) .. backlight_raw_max (on
 	// through the whole period), and the one in force. A board without them has the brightness page alone

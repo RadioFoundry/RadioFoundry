@@ -123,8 +123,10 @@ static void hunt_draw(void)
 	const font_t *sf = L->small;
 	if (!v->hunt) {
 		const char *why = why_text(v->hunt_why);
-		gfx_text_fit(L->medium, why, w - 4, buf, sizeof buf);
-		gfx_text(L->medium, (w - gfx_text_width(L->medium, buf)) / 2, y + (L->hint_y - y - L->medium->h) / 2, buf,
+		// medium where it fits whole, else small (a narrow panel), cut only past that
+		const font_t *f = gfx_text_width(L->medium, why) <= w - 4 ? L->medium : sf;
+		gfx_text_fit(f, why, w - 4, buf, sizeof buf);
+		gfx_text(f, (w - gfx_text_width(f, buf)) / 2, y + (L->hint_y - y - f->h) / 2, buf,
 			 v->hunt_why == RHUNT_WHY_STOPPED ? ui_col.dim : ui_col.warn);
 		ui_draw_bottom(&ui_st, TR(HUNT_HINT_START, "OK start  Back"));
 		return;

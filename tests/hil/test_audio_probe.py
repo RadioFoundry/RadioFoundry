@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """USB audio feasibility on the DM-1701: which HR_C6000 settings put FM audio on the I2S link between the chip and the
-MCU (docs/spec/hardware-dm1701.md 21.3). Needs firmware built with CONFIG_AUDIO_PROBE=y (skipped otherwise): the debug
+MCU (docs/spec/hardware-dm1701.md 21.3). Needs firmware built with CONFIG_BENCH_DIAG=y (skipped otherwise): the debug
 link's audio probe (docs/spec/debuglink.md 3.14) reads and writes HR_C6000 registers and reports the PCM levels of
 both I2S channels. These are measurements, not regression tests: they print a table, and assert only that the
 measurement ran. Every register they touch is read first and written back in a finally block; the radio's own
@@ -176,7 +176,7 @@ def probe(radio):
     try:
         radio.link.probe_status()
     except DebugLinkError as e:
-        skip("not_built", f"firmware without the audio probe (build with CONFIG_AUDIO_PROBE=y): {e}")
+        skip("not_built", f"firmware without the audio probe (build with CONFIG_BENCH_DIAG=y): {e}")
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
@@ -213,7 +213,7 @@ def levels(link, settle=0.4, n=5):
 
 @pytest.mark.feature("audio_probe", optional=True)
 def test_probe_stream_in_fm(probe, pytestconfig):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     hz = round(rig(pytestconfig, "noaa-mhz") * 1e6)
@@ -230,7 +230,7 @@ def test_probe_stream_in_fm(probe, pytestconfig):
 
 
 def test_probe_fm_rx_variants(probe, pytestconfig):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     noaa = round(rig(pytestconfig, "noaa-mhz") * 1e6)
@@ -347,7 +347,7 @@ def print_tx_rows(title, rows, base_row=0):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 def test_probe_fm_tx_variants(probe, sdr_bench, pytestconfig):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
 
@@ -364,7 +364,7 @@ def test_probe_fm_tx_variants(probe, sdr_bench, pytestconfig):
 
 
 def test_probe_fm_ram_rx(probe, pytestconfig):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     noaa = round(rig(pytestconfig, "noaa-mhz") * 1e6)
@@ -410,7 +410,7 @@ def test_probe_fm_ram_rx(probe, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 def test_probe_fm_ram_tx_variants(probe, sdr_bench, pytestconfig):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, RAM_TX_SAVED)
@@ -455,7 +455,7 @@ MUSIC_MS = 2000
 def test_probe_music_fifo(probe, pytestconfig):
     """Radio only: with the prompt tone path open (0x06 bit 1), does the chip drain the FIFO (about 8000 samples a
     second = 250 writes of 32), and with it closed, not? Tells whether the path runs at all in FM."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     rows = []
@@ -482,7 +482,7 @@ def test_probe_music_fifo(probe, pytestconfig):
 def test_probe_fm_tx_music(probe, sdr_bench, pytestconfig):
     """The prompt tone path into the modulator: the FIFO feeds the codec DAC; with 0xE3 bit 0 the DAC loops into the
     ADC that feeds the FM transmit chain. Keyed with the microphone muted, a 1400 Hz tone through the FIFO."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0x06, 0xE3})
@@ -531,7 +531,7 @@ def test_probe_fm_tx_sweep(probe, sdr_bench, pytestconfig):
     (big endian, FM flags unmasked), each bit of SWEEP_REGS flipped for 0.5 s in turn. Each key-up starts with
     LINEIN2 on for 1.5 s, whose own 2.49 kHz tone marks the time (it shows up for the last 0.3-0.8 s of it); a tone the SDR finds during a flip says which bit
     and which source (600 Hz: I2S, 1000 Hz: TX RAM) reach the modulator."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     mhz = rig(pytestconfig, "fm-mhz")
@@ -726,7 +726,7 @@ def print_steps(title, n, hits, unmapped, missing, texts):
 def test_probe_fm_tx_mode_sweep(probe, sdr_bench, pytestconfig):
     """Experiment 1: every FM value of 0x10 (bit 7 set, 0x81-0xFF), keyed with tones on I2S (600 Hz) and in the TX
     RAM (1000 Hz). On the DM-1701 (2026-10-12): none put a tone on air, none dropped the carrier."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     steps = [(f"4:0x10 = 0x{v:02X}", PAGE, 0x10, v) for v in range(0x81, 0x100)]
     hits, unmapped, missing, texts = marked_steps(probe, sdr_bench, pytestconfig, steps)
@@ -740,7 +740,7 @@ def test_probe_fm_tx_mode_sweep(probe, sdr_bench, pytestconfig):
 def test_probe_fm_tx_hwcfg_sweep(probe, sdr_bench, pytestconfig):
     """Each bit of 0x01 (H/W config: two-point modulation) and page 1 0x50 / 0x51 (FM writes 0) flipped while keyed,
     tones as in test_probe_fm_tx_mode_sweep."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     steps = [(f"{p}:0x{r:02X} bit {b}", p, r, ("xor", 1 << b)) for p, r in ((PAGE, 0x01), (1, 0x50), (1, 0x51))
              for b in range(8)]
@@ -764,7 +764,7 @@ def test_probe_fm_tx_offsets(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone muted, per register: 0.6 s as set, then the value +8, +32, -8, -32 and with bit 7
     flipped (OFFSET_HOLD_S each, back to the base between them), then a toggle between the base and +32 as fast as
     the debug link writes. The SDR's carrier track (50 ms) shows which steps move the carrier and by how much."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     mhz = rig(pytestconfig, "fm-mhz")
@@ -840,7 +840,7 @@ MOD_MS = 2000
 def test_probe_fm_tx_mod_tone(probe, sdr_bench, pytestconfig):
     """FM transmit from the MCU through 0x04: keyed with the microphone muted, the firmware writes base + a sine into
     0x04 for 2 s; the SDR reports the tone and its deviation. The frequency response and the deviation per step."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
 
@@ -872,7 +872,7 @@ SWEEP2_REGS = [0x11, 0x21, 0x22, 0x30, 0x31, 0x32, 0x33, 0x34, 0x37, 0x40, 0x41,
 def test_probe_fm_tx_sweep2(probe, sdr_bench, pytestconfig):
     """As test_probe_fm_tx_sweep, over SWEEP2_REGS: each bit of the keyed value flipped for 0.5 s, tones on I2S
     (600 Hz) and in the TX RAM (1000 Hz, both FM buffers and 0x000-0x02F)."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     steps = [(f"4:0x{r:02X} bit {b}", PAGE, r, ("xor", 1 << b)) for r in SWEEP2_REGS for b in range(8)]
     hits, unmapped, missing, texts = marked_steps(probe, sdr_bench, pytestconfig, steps)
@@ -901,7 +901,7 @@ ACK_S = 3.0
 def test_probe_fm_tx_ram_ack(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone muted, the TX RAM holding a 1 kHz tone (big endian) and the FM flags unmasked, the
     host polls 0x82 and answers each "sending data request" (clear it, then the variant's writes)."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0x81, 0x22, 0x41, 0x50, 0x60})
@@ -964,7 +964,7 @@ def test_probe_fm_tx_ram_readback(probe, sdr_bench, pytestconfig):
     """Unkeyed: a pattern written through page 2 reads back through page 6 (the TX RAM). Keyed (microphone on, then
     muted), the FM buffers read through page 6: does the chip write the codec's samples there, and does what we
     wrote survive?"""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     pattern = bytes(range(64))
@@ -1031,7 +1031,7 @@ def test_probe_fm_tx_ram_chase(probe, sdr_bench, pytestconfig):
     """The codec fills the TX RAM FM halves while keyed (test_probe_fm_tx_ram_readback). Keyed with the microphone
     muted, overwrite each half with a 1 kHz tone (big endian, then little endian) as soon as the codec moves to the
     other one. If the modulator reads a half after the codec, the tone goes on air."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
 
@@ -1072,7 +1072,7 @@ def ram_moving(L, gap=0.045):
 def test_probe_fm_tx_ram_writer_sweep(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone muted, each bit of WRITER_REGS flipped in turn: does the codec stop writing the TX RAM
     FM buffers (read back through page 6)? Prints the flips that stop it (no RF analysis; the SDR records anyway)."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     mhz = rig(pytestconfig, "fm-mhz")
@@ -1161,7 +1161,7 @@ def test_probe_fm_tx_ramfeed_rerun(probe, sdr_bench, pytestconfig):
 
 
 def ramfeed_sweep(probe, sdr_bench, pytestconfig, flips):
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     mhz = rig(pytestconfig, "fm-mhz")
@@ -1222,7 +1222,7 @@ def ramfeed_sweep(probe, sdr_bench, pytestconfig, flips):
 @pytest.mark.sdr_rx
 def test_probe_fm_tx_mod_shaped(probe, sdr_bench, pytestconfig):
     """The 0x04 path's quality: a 1 kHz tone at 32 and 16 steps, plain and noise shaped; SINAD in the voice band."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
 
@@ -1261,7 +1261,7 @@ FEED_COMBOS = [
 def test_probe_fm_tx_ramfeed_combos(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone muted: FEED_COMBOS applied together while the firmware keeps a 1 kHz tone in the TX
     RAM FM halves for 2 s; the voice band level and tones per combination."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     regs = {r for _, w in FEED_COMBOS for r, _, _ in w}
@@ -1299,7 +1299,7 @@ def test_probe_fm_tx_mod_gain(probe, sdr_bench, pytestconfig):
     """Does 0x46 (two-point MOD1 amplitude, hrc6000-registers.md 5.1) scale the 0x04 offset? The same 16-step 1 kHz
     tone through 0x04 with 0x46 as set, halved and quartered: if the deviation follows, a small 0x46 gives finer
     steps (more resolution, less range)."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
 
@@ -1331,7 +1331,7 @@ def test_probe_fm_tx_tone_gen(probe, sdr_bench, pytestconfig):
     (f / 32000 x 2^16), deviation 0xA0. Keyed with the microphone muted: 2-tone mode, "long A" with tone A set to
     1000 Hz, retriggered by 0x60 0x00 -> 0x80; then tone A's step rewritten from the host every 100 ms between 1200
     and 2200 Hz (AFSK-style). Shows whether the generator is programmable and follows step writes while it plays."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     regs = (0xA0, 0xA1, 0xA3, 0xA4, 0xA5, 0xA6, 0xAE, 0xAF, 0x60)
@@ -1397,7 +1397,7 @@ def test_probe_fm_tx_ext_codec_switch(probe, sdr_bench, pytestconfig):
     chip block diagram figure 1.1)? LINEIN2's own 2.5 kHz oscillation is a known source on the built-in codec: keyed
     with LINEIN2 on for 1.5 s, then 0x06 bit 2 set for 1.5 s. If the tone stops, the chain reads the external port,
     and a wire from the MCU's PCM line to ADCDAT (pin 19) would be full quality FM transmit audio."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0x06, 0x36})
@@ -1438,7 +1438,7 @@ EXT_I2S_VARIANTS = [
 def test_probe_fm_tx_ext_i2s(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone muted and the probe sending a 1 kHz tone on the I2S stream, the external-codec
     settings of EXT_I2S_VARIANTS: a 1 kHz tone on air means the FM chain reads the MCU's I2S samples."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0x06, 0x36, 0x22})
@@ -1489,7 +1489,7 @@ LOOP_VARIANTS = [
 def test_probe_fm_tx_linein2_loop(probe, sdr_bench, pytestconfig):
     """Keyed with the microphone (LINEIN1) muted and a 1 kHz tone on the I2S stream: does LINEIN2 hear LINEOUT2, and
     with the loop gain lowered, does the I2S tone reach the air through DAC -> LINEOUT2 -> LINEIN2?"""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0xE4, 0x37})
@@ -1581,7 +1581,7 @@ def test_probe_fm_tx_pin_tone(probe, sdr_bench, pytestconfig):
     """Keyed FM with a 1 kHz square wave on PC8 (the stock beep PWM) and each codec input on in turn: a 1 kHz tone on
     air means the beep net reaches the transmit audio. Then, keyed, pins 16-20 as timed GPIO outputs while the MCU's
     pins are scanned."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     skip_without_pins(L)
@@ -1643,7 +1643,7 @@ PWM_VARIANTS = [
 def test_probe_fm_tx_pin_pwm(probe, sdr_bench, pytestconfig):
     """Keyed FM with MIC_P / MIC_N on and a PWM sine on PC8: the quality (SINAD) of PWM audio through the board's own
     filtering and the chip's FM chain, by carrier and level."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     from rfoundry_debug import DebugLinkError
@@ -1709,7 +1709,7 @@ PWM_SWEEP = [
 @pytest.mark.sdr_rx
 def test_probe_fm_tx_pin_pwm_sweep(probe, sdr_bench, pytestconfig):
     """PWM audio on PC8 below the limiter, and the flat path's frequency response."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     rows = pwm_runs(probe, sdr_bench, pytestconfig, PWM_SWEEP)
     print_tx_rows("FM TX with PWM audio on PC8: level and response", rows)
@@ -1723,7 +1723,7 @@ def test_probe_fm_tx_pin_pwm_sweep(probe, sdr_bench, pytestconfig):
 @pytest.mark.sdr_rx
 def test_probe_fm_tx_wideband(probe, sdr_bench, pytestconfig):
     """The PWM path's noise with no audio, and 0x04 tones up to 6 kHz."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     rows = pwm_runs(probe, sdr_bench, pytestconfig, [
         ("PC8 low, MIC_P / MIC_N on, flat", 1023, 0, 0, [FLAT]),
@@ -1750,7 +1750,7 @@ def test_probe_fm_tx_wideband(probe, sdr_bench, pytestconfig):
 def test_probe_fm_tx_sinad_reference(probe, sdr_bench, pytestconfig):
     """The measurement's own ceiling: the chip's selcall tone generator (a digital sine inside the FM chain, as in
     test_probe_fm_tx_tone_gen) playing 1 kHz, measured like the PWM and 0x04 paths."""
-    if "VFO_FM" not in probe.features():
+    if not {"VFO", "FM"} <= probe.features():
         skip("not_built", "built without the FM VFO")
     L = probe.link
     saved = regs_saved(L, {0xA0, 0xA1, 0xA3, 0xA4, 0xA5, 0xA6, 0xAE, 0xAF, 0x60})

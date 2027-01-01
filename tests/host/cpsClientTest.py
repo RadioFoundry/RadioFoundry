@@ -24,9 +24,12 @@ def check(cond, what):
         failures += 1
 
 
-def make_area(ars):
-    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector"""
+def make_area(ars, aprs=None):
+    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector; aprs: the
+    APRS DMR destination too"""
     data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
+    if aprs is not None:
+        data += (0x0011).to_bytes(2, "little") + (4).to_bytes(2, "little") + aprs.to_bytes(4, "little")
     head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
     return (head + data).ljust(4096, b"\xff")
 
@@ -42,6 +45,10 @@ def area_cases(sim, open_fn, read_area, write):
     check(cps_client.area_kept(b"\xff" * 4096, make_area(5)) and not cps_client.area_kept(make_area(6), make_area(5))
           and cps_client.area_kept(make_area(6), bytes(newer)),
           "area_kept: an empty file area or a newer radio area keeps the radio's (verify leaves it out)")
+    same = cps_client.area_verified
+    check(same(make_area(5), make_area(5, aprs=5057)) and not same(make_area(5), make_area(6, aprs=5057))
+          and not same(make_area(5, aprs=9057), make_area(5, aprs=5057)) and not same(make_area(5, aprs=5057), make_area(5)),
+          "area_verified: only a key the radio added itself is left out")
     with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
         dump = os.path.join(d, "flash.bin")
         subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
@@ -106,12 +113,48 @@ def test_channels(sim):
         check('zone 0 "Test zone" 2: 1 2' in out, f"zone: {out}")
         check('contact 1 "TG 91" id 91 type 0' in out, f"contact: {out}")
 
+        # --repeater: channel 3, duplex (RX the repeater's output, TX --rx), in the zone after the other two
+        path3 = os.path.join(d, "cp3.bin")
+        rc = cps_client.main(["test-channels", path3, "--rx", "433.45", "--tg", "91", "--cc", "1", "--repeater", "438.5"])
+        img3 = cps_client.load_image(path3)
+        check(rc == 0 and cps_client.decode_channel(img3, 3) ==
+              {"name": "DMR RPT 438.5000", "rx_hz": 438500000, "tx_hz": 433450000}, "repeater channel in the image")
+        zone = img3[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 24]
+        check(zone == bytes([1, 0, 2, 0, 3, 0, 0, 0]), f"zone holds channels 1-3: {zone.hex()}")
+
+        # --watch: channel 4, FM receive only, last in the zone; --zone2: zone 2 holding channel 1
+        path4 = os.path.join(d, "cp4.bin")
+        rc = cps_client.main(["test-channels", path4, "--rx", "433.45", "--tg", "91", "--cc", "1", "--watch", "433.5",
+                              "--zone2"])
+        img4 = cps_client.load_image(path4)
+        check(rc == 0 and cps_client.decode_channel(img4, 4) ==
+              {"name": "Watch 433.5000", "rx_hz": 433500000, "tx_hz": 433500000}, "watch channel in the image")
+        _, a4 = cps_client.channel_addr(4)
+        check(img4[a4 + 0x33] & 0x04, "watch channel receive only")
+
+        # --repeater with two frequencies: channel 5, the second site, after channel 4
+        path5 = os.path.join(d, "cp5.bin")
+        rc = cps_client.main(["test-channels", path5, "--rx", "433.45", "--tg", "91", "--cc", "1", "--repeater", "438.5",
+                              "438.6", "--watch", "433.5"])
+        img5 = cps_client.load_image(path5)
+        check(rc == 0 and cps_client.decode_channel(img5, 5) ==
+              {"name": "DMR RPT 438.6000", "rx_hz": 438600000, "tx_hz": 433450000}, "second site in the image")
+        zone = img5[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 28]
+        check(zone == bytes([1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 0, 0]), f"zone holds channels 1-5: {zone.hex()}")
+        zone = img4[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 24]
+        check(zone == bytes([1, 0, 2, 0, 4, 0, 0, 0]), f"zone holds channels 1, 2, 4: {zone.hex()}")
+        z2 = img4[cps_client.ZONE_DATA + 176:cps_client.ZONE_DATA + 176 + 20]
+        check(z2[:11] == b"Test zone 2" and z2[16:20] == bytes([1, 0, 0, 0]) and
+              img4[cps_client.ZONE_BITMAP] & 3 == 3, f"zone 2: {z2.hex()}")
+
 
 def firmware_power(n, count):
     """The level the firmware reads from power byte n (core/codeplug power_from_byte)"""
     step = n - 1
-    if count == 0 or count >= 9:
-        return count - 1 if count and step >= count else step
+    if count == 0:
+        return step
+    if count >= 7:          # core/codeplug POWER_DIRECT_MIN: the top level at 9, one byte per level down
+        return min(max(step - max(9 - count, 0), 0), count - 1)
     return (min(step, 9) * (count - 1) + 4) // 9
 
 
@@ -127,6 +170,8 @@ def test_power_byte():
     cps_client.set_channel_power(img, 2, 1, 5)
     _, a = cps_client.channel_addr(2)
     check(img[a + 0x19] == 3, f"set_channel_power: byte {img[a + 0x19]}")
+    check(cps_client.power_byte(0, 7) == 3 and cps_client.power_byte(6, 7) == 9 and cps_client.power_byte(7, 8) == 9,
+          "7 and 8 levels: one byte per level, the top at 9")
 
 
 def main():

@@ -303,37 +303,34 @@ static bool blank(uint32_t addr, uint32_t len)
 // An ownership mark: a valid settings slot of layout 0 (which no settings layout uses, so the settings load their
 // defaults past it) in the first free slot of the ring. Written while the region holds no valid record of ours, so
 // from then on one always exists (saves never erase the sector holding the newest record) and a cut in the middle
-// of a journal rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot
-// One slot's buffer for scan_region and the mark it may write after its scan, under the storage lock (off the start-up
-// task's stack)
-static uint8_t region_slot[STORAGE_SLOT_SIZE];
-
+// of a journal rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot. The record is built
+// on the stack, not in the sector buffer: storage_claim() marks while the system runs, when another user may hold it
 static void mark(const hal_flash_map_t *m)
 {
-	uint8_t *r = region_slot;
+	uint8_t r[STORAGE_SLOT_HDR + 4u];
 	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
 	     a += STORAGE_SLOT_SIZE) {
-		if (!rd(a, r, STORAGE_SLOT_SIZE) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
+		if (!blank(a, STORAGE_SLOT_SIZE)) {
 			continue;
 		}
-		memset(r, 0xFF, STORAGE_SLOT_SIZE);
 		put32(&r[0], STORAGE_SLOT_MAGIC);
 		put32(&r[4], 0);		// sequence 0: any real record is newer
 		r[8] = r[9] = 0;		// layout 0
 		r[10] = r[11] = 0;		// no payload
 		put32(&r[STORAGE_SLOT_HDR], storage_crc32(0, r, STORAGE_SLOT_HDR));
 		static const uint8_t commit[4] = { 0, 0, 0, 0 };
-		if (wr(a, r, STORAGE_SLOT_HDR + 4u)) {
+		if (wr(a, r, sizeof(r))) {
 			wr(a + STORAGE_SLOT_COMMIT, commit, sizeof(commit));
 		}
 		return;
 	}
 }
 
-// Classify the settings ring and the journal (storage.h "Foreign region guard")
+// Classify the settings ring and the journal (storage.h "Foreign region guard"). Start-up only (storage_init), before
+// anything can have acquired the sector buffer: a slot at a time goes there, off the start-up task's stack
 static storage_region_t scan_region(const hal_flash_map_t *m)
 {
-	uint8_t *r = region_slot;
+	uint8_t *r = buffer;
 	bool ours = false;			// one valid record of ours somewhere
 	uint16_t other = 0;
 
@@ -408,9 +405,15 @@ storage_region_t storage_region(void)
 	return region;
 }
 
+// A range of the flash the driver keeps unmounted for foreign data (board.flash_range), claimable with the region
+bool storage_range_foreign(void)
+{
+	return region == STORAGE_REGION_OURS && board.flash_range != NULL && board.flash_range->foreign();
+}
+
 bool storage_claim_request(void)
 {
-	if (region != STORAGE_REGION_FOREIGN) {
+	if (region != STORAGE_REGION_FOREIGN && !storage_range_foreign()) {
 		return false;
 	}
 	claim_pending = true;
@@ -427,23 +430,31 @@ bool storage_claim(void)
 	const hal_flash_map_t *m = storage_map();
 	bool ok = true;
 
+	// Pending until the work is done: a host polling claim_pending then range_foreign must not see the range's
+	// state mid-claim. The range's claim runs outside the storage lock: the driver keeps the range to itself meanwhile,
+	// and the core's other flash users (a channel read by the UI, CPS) aren't held up while it erases each foreign block
+	if (storage_range_foreign()) {
+		ok = board.flash_range->claim();
+		claim_pending = false;
+		return ok;
+	}
 	storage_lock();
-	claim_pending = false;
 	if (region != STORAGE_REGION_FOREIGN) {
-		storage_unlock();
-		return false;
+		ok = false;
+	} else {
+		for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		if (ok) {
+			region = STORAGE_REGION_OURS;
+			stats.foreign_slots = 0;
+			mark(m);
+		}
 	}
-	for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	if (ok) {
-		region = STORAGE_REGION_OURS;
-		stats.foreign_slots = 0;
-		mark(m);
-	}
+	claim_pending = false;
 	storage_unlock();
 	return ok;
 }
@@ -536,6 +547,17 @@ void storage_buffer_release(void)
 	storage_lock();
 	buffer_taken = false;
 	storage_unlock();
+}
+
+bool storage_sync(void)
+{
+	if (board.flash == NULL || board.flash->sync == NULL) {
+		return true;
+	}
+	storage_lock();
+	bool ok = board.flash->sync();
+	storage_unlock();
+	return ok;
 }
 
 bool storage_write(uint32_t addr, const void *buf, uint32_t len)
@@ -656,4 +678,5 @@ void storage_get_stats(storage_stats_t *s)
 {
 	*s = stats;
 	s->claim_pending = claim_pending;
+	s->range_foreign = storage_range_foreign();
 }

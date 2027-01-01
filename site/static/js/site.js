@@ -132,6 +132,13 @@ for (const box of document.querySelectorAll("[data-carousel]")) {
 
 // glossary terms in the docs: <abbr class="gl" title="..."> becomes a popover on hover, focus and tap.
 // Without this script the browser's own title tooltip still shows the definition.
+// A button that opens a dialog on the page (data-dialog = its id); data-dialog-close inside closes it
+for (const b of document.querySelectorAll("[data-dialog]")) {
+	const dlg = document.getElementById(b.dataset.dialog);
+	b.addEventListener("click", () => dlg?.showModal());
+	for (const c of dlg?.querySelectorAll("[data-dialog-close]") || []) c.addEventListener("click", () => dlg.close());
+}
+
 const terms = document.querySelectorAll("abbr.gl");
 if (terms.length) {
 	const pop = document.createElement("div");

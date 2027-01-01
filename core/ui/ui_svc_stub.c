@@ -11,6 +11,14 @@
 
 #define WEAK __attribute__((weak))
 
+#if CONFIG_DMR
+WEAK bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	(void)id; (void)out; (void)len;
+	return false;
+}
+#endif
+
 // What each package provides, ORed; a package defines its own ui_svc_feat_* when it connects its calls
 WEAK uint32_t ui_svc_feat_voice(void) { return 0; }
 WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
@@ -27,6 +35,9 @@ WEAK uint32_t ui_svc_features(void)
 }
 
 WEAK bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life) { (void)id; (void)private_call; (void)life; return false; }
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+WEAK void ui_svc_p25_pattern(uint8_t id) { (void)id; }
+#endif
 WEAK void ui_svc_focus_target(uint32_t id, bool private_call) { (void)id; (void)private_call; }
 
 WEAK bool ui_svc_dmr_timeslot(uint8_t ts) { (void)ts; return false; }
@@ -41,7 +52,18 @@ WEAK bool ui_svc_vox(bool on) { (void)on; return false; }
 WEAK bool ui_svc_save_channel(void) { return false; }
 WEAK void ui_svc_next_aes_key(channel_t *ch) { (void)ch; }
 WEAK bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from) { (void)number; (void)ch; (void)from; return false; }
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_YSF
+WEAK void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
+{
+	out[0] = '\0';
+	if (weak)
+		*weak = true;
+}
+WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0'; }
+WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
+WEAK bool ui_svc_ysf_vw_can(void) { return true; }
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)conv;
@@ -62,21 +84,32 @@ WEAK bool ui_svc_roam(uint8_t cmd) { (void)cmd; return false; }
 WEAK int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable) { (void)num; (void)ch; (void)usable; return -1; }
 WEAK bool ui_svc_t3_name(uint8_t n, char *name) { (void)n; name[0] = '\0'; return false; }
 WEAK void ui_svc_t3_cancel(void) {}
+WEAK void ui_svc_t3_end(void) {}
 WEAK void ui_svc_t3_reject(void) {}
 WEAK void ui_svc_t3_poll(uint32_t id) { (void)id; }
 WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
-WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
+WEAK bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len) { (void)gw; (void)ring; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
 #if CONFIG_FOX_HUNT
 WEAK bool ui_svc_hunt(uint8_t cmd, uint8_t value) { (void)cmd; (void)value; return false; }
 WEAK uint8_t ui_svc_hunt_history(int8_t *out, uint8_t n) { (void)out; (void)n; return 0; }
 #endif
+#if CONFIG_FOTA
+WEAK uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step) { *pct = 0; *step = 0; return UI_FOTA_NONE; }
+#endif
 WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (void)sel; return false; }
+WEAK void ui_svc_selected_view(const radio_view_t *v) { (void)v; }
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out; return false; }
 WEAK uint8_t ui_svc_receivers(void) { return 1; }
-WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)out; return false; }
+WEAK bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
+{
+	(void)v;
+	(void)pane;
+	(void)out;
+	return false;
+}
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }
 WEAK void ui_svc_ptt_block(bool blocked) { (void)blocked; }
@@ -98,11 +131,12 @@ WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 
 WEAK uint16_t ui_svc_msg_count(void) { return 0; }
 WEAK uint16_t ui_svc_msg_unread(void) { return 0; }
-WEAK bool ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; return false; }
-WEAK void ui_svc_msg_read(uint16_t i) { (void)i; }
-WEAK bool ui_svc_msg_delete(uint16_t i) { (void)i; return false; }
+WEAK uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; return 0; }
+WEAK int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
+{ (void)id; (void)out; (void)mark_read; return -1; }
+WEAK bool ui_svc_msg_delete(uint16_t id) { (void)id; return false; }
 WEAK bool ui_svc_msg_send(uint32_t dst, bool group, const char *text) { (void)dst; (void)group; (void)text; return false; }
-WEAK bool ui_svc_msg_reply(uint16_t i, const char *text) { (void)i; (void)text; return false; }
+WEAK bool ui_svc_msg_reply(uint16_t id, const char *text) { (void)id; (void)text; return false; }
 WEAK bool ui_svc_radio_check(uint32_t id) { (void)id; return false; }
 WEAK bool ui_svc_call_alert(uint32_t id) { (void)id; return false; }
 WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
