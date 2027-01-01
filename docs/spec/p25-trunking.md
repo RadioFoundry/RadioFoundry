@@ -379,6 +379,9 @@ The chips show the site on the control channel, whatever the talk line says: `p2
 again from the moment the control channel is lost, so a hunt and the next control channel never show the last site.
 During a call the follower keeps them, but the screen shows the call.
 
+The NAC beside them, `p25.rx_nac`, is the follower's `nac` from the moment a control channel is held, and on the calls
+followed from it. While hunting it is the system's `cc_nac`, where "any" shows as F7E.
+
 `groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
 takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.
 

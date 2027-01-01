@@ -408,8 +408,9 @@ The configured system identity still has to match; receive-only operation never 
 While the radio is on a control channel, the line below also shows the site it is on, as in "1W 001-002 NAC 293": the
 power, then the site, then the network access code. The first three digits are the RFSS (a part of the system) and the
 last three are the site. The site appears once the control channel has announced it. It is gone while the radio is
-finding the system or following a call. Where the line is too long for the screen, the access code is
-shown without "NAC", as in "10W 001-002 293". The site is not shown with **Large text** on.
+finding the system or following a call. The access code is the one the site sends. While the radio is finding the
+system, it is the one set for the system instead, where F7E means any. Where the line is too long for the screen, the
+access code is shown without "NAC", as in "10W 001-002 293". The site is not shown with **Large text** on.
 
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".

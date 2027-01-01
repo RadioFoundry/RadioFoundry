@@ -90,7 +90,7 @@ typedef struct {
 	uint8_t flags;		// RADIO_P25_*
 	uint8_t tx;		// air_tx_state_t of the engine
 	uint16_t nac;
-	uint16_t rx_nac;	// the NAC received (the settings' rx_nac; 0xF7E: any)
+	uint16_t rx_nac;	// the NAC received: the settings' rx_nac (0xF7E: any), a held control channel's own
 	// Packed, with every bit used (radio_p25_poll compares the bytes): the radio view has six copies
 	uint8_t trunk : 7;	// RADIO_P25_TRUNK_*
 	uint8_t tsys_ok : 1;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)

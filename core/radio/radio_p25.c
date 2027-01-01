@@ -1351,6 +1351,11 @@ bool radio_p25_poll(radio_p25_view_t *v)
 	}
 #endif
 	settings_view(&n);
+#if CONFIG_P25_TRUNK
+	// The system's setting is often "any NAC": once its control channel is held, the one that channel sends
+	if (n.trunk >= RADIO_P25_TRUNK_CONTROL)
+		n.rx_nac = tview.v.nac;
+#endif
 	bool changed = memcmp(&n, v, sizeof(n)) != 0;
 	*v = n;
 	return changed;

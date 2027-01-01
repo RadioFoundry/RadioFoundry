@@ -10946,6 +10946,52 @@ static void test_p25_trunk_off_band(void)
 	site.on = false;
 }
 
+// The NAC shown on a system set to any NAC: the setting (F7E) while the system isn't found, the control channel's own
+// once it is held and on a call followed from it, the setting again when it is lost
+static void test_p25_trunk_nac(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = P25_NAC_ANY };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1 };
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	start();
+	p25_defaults();
+
+	req(RREQ_ZONE_POS, 2);
+	run(1000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->rx_nac == P25_NAC_ANY);
+	site.on = true;
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rx_nac == TS_NAC);
+	site.grant_ch = 0x100A;
+	site.grant_tg = 201;
+	bool followed = false, other = false;
+	for (int i = 0; i < 40; i++) {
+		run(20);
+		followed |= v->trunk == RADIO_P25_TRUNK_VOICE;
+		other |= v->trunk >= RADIO_P25_TRUNK_CONTROL && v->rx_nac != TS_NAC;
+	}
+	CHECK(followed && !other);
+	site.grant_tg = 0;
+	site.on = false;
+	run(8000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->rx_nac == P25_NAC_ANY);
+	req(RREQ_ZONE_POS, 0);
+}
+
 #if CONFIG_P25_PHASE2
 // ---- P25 Phase 2 (docs/spec/p25-phase2.md 7.2): a TDMA carrier of the site on p2_hz, a call on one of its slots ----
 #include "p25/p25p2.h"
@@ -11767,6 +11813,7 @@ static void test_p25(void)
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
 	test_p25_trunk_off_band();
+	test_p25_trunk_nac();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
