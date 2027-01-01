@@ -85,6 +85,7 @@ typedef struct {
 	uint16_t retired;		// blocks retired this session (the chip reported a program or erase failure)
 	uint16_t torn;			// pages the last mount found torn and set aside
 	uint16_t sectors_used;		// logical sectors holding data
+	uint16_t rereads;		// repeated reads since the mount began, after one that wasn't good
 	uint32_t seq;			// the next sequence number
 	uint32_t mount_reads;		// spare-area reads the last mount took
 	uint32_t writes;		// records written (sector rewrites and erase records)
