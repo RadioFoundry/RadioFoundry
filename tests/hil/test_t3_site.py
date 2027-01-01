@@ -85,8 +85,9 @@ Pass criteria:
 - test_t3_cp_channel (radio_tx): the system from the codeplug instead (dmr-trunking-codeplug.md): a system record in
   slot CP_SYS with --t3-system's identity, its control channel and a tag on the channel in use. Selecting the channel
   starts the system (t3.sys CP_SYS + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
-  Another channel of the zone stops it (t3.sys 0, t3.on 0) within DEREG_S. The channel's talkgroup is its contact's,
-  so the channel in use must be a DMR channel whose contact the site serves.
+  Another channel of the zone (not of the system) de-registers first and then stops it within DEREG_S: t3.sys 0,
+  t3.on 0, and the engine's last access t3.ax_svc deregister with t3.ax_result done (the site's Reg_Accepted). The
+  channel's talkgroup is its contact's, so the channel in use must be a DMR channel whose contact the site serves.
 - test_t3_cp_unavailable (radio_tx): the same system marked as needing its key, with no key: the channel is
   unavailable (t3.unavail 1, t3.on 0) and PTT is refused: nothing is sent (t3.sent 0) and the radio never transmits
   (core state never tx).
@@ -851,8 +852,10 @@ def test_t3_cp_channel(trunk_tx, cp_system):
         assert num(v, "t3.rx_hz") == s["rx"], f"on {v.get('t3.rx_hz')} Hz, not the control channel"
         print(f"camped and registered from the codeplug: reason {num(v, 't3.ax_reason'):#04x}")
         trunk_tx.link.zone_pos(other)
-        wait_t3(trunk_tx, lambda x: x.get("t3.sys") == "0" and x.get("t3.on") == "0", DEREG_S,
-                "the system stopped on another channel")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == "0" and x.get("t3.on") == "0", DEREG_S,
+                    "the system stopped on another channel")
+        assert v.get("t3.ax_svc") == "deregister" and v.get("t3.ax_result") == "done", \
+            f"left without a de-registration the site took: {v.get('t3.ax_svc')} {v.get('t3.ax_result')}"
     except AssertionError:
         print("t3 view:", t3(trunk_tx))
         raise
