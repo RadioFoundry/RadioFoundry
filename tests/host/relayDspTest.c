@@ -9,7 +9,7 @@
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-#define MAX	19456	// 76 of a PWM's 128 steps
+#define MAX	16896	// 66 of a PWM's 128 steps
 static relay_dsp_t d;
 static int16_t line[RELAY_DSP_DELAY];
 static double phase;
