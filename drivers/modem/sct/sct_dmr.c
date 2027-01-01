@@ -244,6 +244,7 @@ static struct {
 	uint8_t spk_stale;
 	bool spk_sent;		// a speaker block went out at spk_sent_ms (PCM_SPK_MIN_MS)
 	uint32_t spk_sent_ms;
+	bool spk_owed;		// a request held by PCM_SPK_MIN_MS with spk_pull: answered once the window has passed
 	// A transmission uses the stream's microphone (pcm_tx), and the board's codec outputs are muted for it now
 	bool pcm_tx, pcm_muted;
 	// With the board's task (pcm_wake): a microphone block waiting for it or in its callback, and the callback running
@@ -1931,9 +1932,10 @@ static bool spk_due(uint8_t st)
 }
 
 // A second speaker write before the chip has taken the first replaces it and loses both (modem-sct.md 7.3).
-// Hold back any write within PCM_SPK_MIN_MS of the previous one and clear spk_half so the next request after the
-// window resyncs immediately instead of being held as a stale half
-static bool spk_hold_if_recent(void)
+// True: a write went out less than PCM_SPK_MIN_MS ago, so this one waits. The caller keeps the request (pcm_want or
+// spk_owed) and spk_owed_step answers it once the window has passed. spk_half stays the half expected after the last
+// write, so a repeat of the half just answered is still turned away
+static bool spk_recent(void)
 {
 	if (s.port->pcm_ctl == 0 || !s.spk_sent)
 		return false;
@@ -1941,7 +1943,13 @@ static bool spk_hold_if_recent(void)
 		s.spk_sent = false;
 		return false;
 	}
-	s.spk_half = -1;
+	return true;
+}
+
+static bool spk_hold_if_recent(void)
+{
+	if (!spk_recent())
+		return false;
 	s.st.spk_held++;
 	return true;
 }
@@ -2022,8 +2030,24 @@ static void spk_feed_req(uint8_t st)
 		s.st.spk_held++;
 		return;
 	}
-	if (!spk_hold_if_recent())
+	if (spk_hold_if_recent())
+		s.spk_owed = true;
+	else
 		spk_answer();
+}
+
+// Poll: a request held by PCM_SPK_MIN_MS gets its block once the window has passed
+static void spk_owed_step(void)
+{
+	if (spk_recent())
+		return;
+	if (s.spk_owed) {
+		s.spk_owed = false;
+		if (spk_feed() || (s.rec && s.port->spk_pull != NULL))
+			spk_answer();
+	} else if (s.pcm_want && s.pcm_ready && !spk_feed()) {
+		pcm_send();
+	}
 }
 
 // A report of the PCM stream: a microphone block (to the callback, whose speaker block goes on the chip's next
@@ -2039,7 +2063,9 @@ static bool pcm_report(const sct_fields_t *it)
 		} else if (s.port->pcm_ctl != 0 && !spk_due(it->p[1])) {
 			s.pcm_want = false;
 		} else if (s.pcm_ready) {
-			if (!spk_hold_if_recent())
+			if (spk_hold_if_recent())
+				s.pcm_want = true;	// sent by spk_owed_step once the window has passed
+			else
 				pcm_send();
 		} else {
 			s.pcm_want = true;	// answered by the next block made
@@ -2119,12 +2145,8 @@ void sct_dmr_pcm_run(void)
 	s.pcm_busy = false;
 	if (s.pcm && !spk_feed()) {
 		pcm_frame();
-		if (s.pcm_want) {
-			if (spk_hold_if_recent())
-				s.pcm_want = false;
-			else
-				pcm_send();
-		}
+		if (s.pcm_want && !spk_hold_if_recent())
+			pcm_send();	// held: pcm_want stays, and spk_owed_step sends once the window has passed
 	}
 	s.pcm_mic = false;
 	unlock();
@@ -2634,7 +2656,7 @@ static void x_rec_end(void)
 // the length table doesn't know: raw bytes
 static bool pcm_switch(uint8_t bits)
 {
-	s.spk_sent = false;
+	s.spk_sent = s.spk_owed = false;
 	if (bits & PCM_CTL_SPK) {
 		if (++s.spk_session == 0)
 			s.spk_session = 1;
@@ -2766,9 +2788,9 @@ static void x_pcm_tx(bool on)
 		// Switching between callback playback and spk_pull abandons any pending RX speaker block or request;
 		// reset spk_half when an unanswered request is dropped so TX does not reject the next half as stale,
 		// while keeping spk_sent intact so a write already in the chip's buffer is not overwritten
-		if (s.pcm_want)
+		if (s.pcm_want || s.spk_owed)
 			s.spk_half = -1;
-		s.pcm_ready = s.pcm_want = false;
+		s.pcm_ready = s.pcm_want = s.spk_owed = false;
 	}
 	pcm_mute(&p, on);
 	if (pcm_io() != was) {	// playback and the recorder share the chip's buffer: one at a time
@@ -3328,6 +3350,7 @@ void sct_dmr_poll(uint32_t now_ms)
 	}
 	pcm_watch();
 	spk_watch();
+	spk_owed_step();
 	play_step();
 	tx_step();
 	rx_voice_step();
