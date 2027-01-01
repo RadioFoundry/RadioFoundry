@@ -3110,6 +3110,30 @@ static void test_vfo_copy(void)
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK && sm.view.vfo);
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_ALREADY);
 	req(RREQ_VFO, 0);
+	// A channel of a kind the VFO can't be (trunked, AES), or one parked out of its kind's mode, is refused as such;
+	// a plain channel in a digital mode the build has no VFO for is refused for its mode
+	{
+		channel_t c = sm.view.ch;
+		c.kind = CODEPLUG_KIND_DMR_TRUNK;
+		c.mode = RADIO_MODE_DMR;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		c.kind = CODEPLUG_KIND_DMR_AES;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		c.kind = CODEPLUG_KIND_P25_TRUNK;
+		c.mode = RADIO_MODE_P25;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		c.kind = CODEPLUG_KIND_YSF;
+		c.mode = RADIO_MODE_DMR;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		c.kind = CODEPLUG_KIND_NXDN;
+		c.mode = RADIO_MODE_FM;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+#if !CONFIG_YSF
+		c.kind = CODEPLUG_KIND_NONE;
+		c.mode = RADIO_MODE_YSF;
+		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_NO_MODE);
+#endif
+	}
 	// An FM channel leaves the VFO's DMR values alone
 #if CONFIG_VFO && CONFIG_DMR
 	req(RREQ_VFO, 1);
@@ -10368,6 +10392,74 @@ static void test_p25_stored(void)
 	memset(stored_p25, 0, sizeof(stored_p25));
 }
 
+// Copy to VFO on a stored P25 channel: the VFO opens in P25 with the channel's NACs, talk group and squelch as its
+// settings; the unit ID stays the VFO's, and the VFO's FM tones stay for its FM mode
+static void test_p25_vfo_copy(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_settings_t s;
+
+	setup_codeplug_p25();
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = 451100000;
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = false };
+	start();
+	p25_defaults();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 440000000);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, (subtone_t){ TONE_CTCSS, 885 }));
+	req(RREQ_VFO, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_P25);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OK);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.kind == CODEPLUG_KIND_NONE &&
+	      radio_p25_running() && hw.rx_hz == 446100000 && sm.view.ch.tx_hz == 451100000);
+	radio_p25_settings(&s);
+	CHECK(s.rx_nac == 0x2A0 && s.tx_nac == 0x2A1 && s.rx_tgid == 201 && !s.unit_call && s.tx_dst == 201 &&
+	      s.talkaround == RADIO_P25_TA_OFF && s.unit_id == 0);
+	CHECK(v->rx_nac == 0x2A0 && v->talk == 201);
+	req(RREQ_PTT, 1);			// the channel's TX NAC and talk group, on its TX frequency
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 451100000);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
+	// Parked (a board without a P25 fit): not a P25 channel to copy, nothing changes
+	req(RREQ_VFO, 0);
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_P25 && sm.view.ch.mode != RADIO_MODE_P25);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_KIND);
+	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
+	run(50);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 3);
+	air_nofit = false;
+	// A plain channel in P25 for now runs on the settings: they stay as they are (talkaround Auto too)
+	p25_defaults();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE && sm.view.ch.mode == RADIO_MODE_P25);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(50);
+	radio_p25_settings(&s);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && s.talkaround == RADIO_P25_TA_AUTO &&
+	      s.rx_nac == P25_NAC_DEFAULT && s.tx_dst == 1);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	req(RREQ_VFO, 0);
+	p25_defaults();
+	settings_defaults(settings_begin());
+	settings_end(now);
+	memset(stored_p25, 0, sizeof(stored_p25));
+	setup_codeplug();
+}
+
 #if CONFIG_P25_TRUNK
 // ---- P25 trunked (docs/spec/p25-trunking.md 7): a site on the fake air (site above), the far radio its voice ----
 #define TS_WACN		0xA4C21u
@@ -11751,6 +11843,7 @@ static void test_p25(void)
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();
+	test_p25_vfo_copy();
 #if CONFIG_SCAN
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
@@ -12953,6 +13046,41 @@ static void test_nxdn_stored(void)
 	memset(stored_nxdn, 0, sizeof(stored_nxdn));
 }
 
+// Copy to VFO on a stored NXDN channel: the VFO opens in NXDN with the channel's rate, RANs and group as its settings;
+// the unit ID stays the VFO's
+static void test_nxdn_vfo_copy(void)
+{
+	radio_nxdn_settings_t s;
+
+	setup_codeplug_nxdn();
+	add(3, "NXDN rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = 451100000;
+	chans[3].kind = CODEPLUG_KIND_NXDN;
+	chans[3].system = 0xFF;
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = false, .rx_ran = 7, .tx_ran = 8,
+						      .squelch = NXDN_SQUELCH_SELECTIVE },
+					    .unit_id = 4321, .target = 20, .target_unit = false };
+	start();
+	nxdn_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_NXDN);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running() && hw.rx_hz == 446100000);
+	radio_nxdn_settings(&s);
+	CHECK(!s.rate9600 && s.rx_ran == 7 && s.tx_ran == 8 && s.rx_gid == 20 && !s.unit_call && s.tx_dst == 20 &&
+	      s.unit_id == nxdn_default_set.unit_id);
+	CHECK(sm.view.nxdn.rx_ran == 7 && sm.view.nxdn.tx_ran == 8 && sm.view.nxdn.talk == 20 &&
+	      !(sm.view.nxdn.flags & RADIO_NXDN_9600));
+	req(RREQ_MODE, RADIO_MODE_FM);
+	req(RREQ_VFO, 0);
+	nxdn_defaults();
+	settings_defaults(settings_begin());
+	settings_end(now);
+	memset(stored_nxdn, 0, sizeof(stored_nxdn));
+	setup_codeplug();
+}
+
 #if CONFIG_NXDN_SCRAMBLER
 static void test_nxdn_system(void)
 {
@@ -13011,6 +13139,7 @@ static void test_nxdn(void)
 #endif
 	test_nxdn_mode();
 	test_nxdn_stored();
+	test_nxdn_vfo_copy();
 #if CONFIG_SCAN
 	test_nxdn_scan();
 #if CONFIG_P25
@@ -13777,6 +13906,61 @@ static void test_ysf_temp_dgid(void)
 	CHECK(other && back);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
 #endif
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+// Copy to VFO on a stored YSF channel (#2009: refused as "no FM"): the VFO opens in YSF with the channel's DG-IDs and
+// DN / VW as its settings, or those set on it for now
+static void test_ysf_vfo_copy(void)
+{
+	radio_ysf_settings_t s;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = 441100000;
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 20, .rx_dgid = 30, .tx_vw = true };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	memset(&s, 0, sizeof s);
+	radio_req_ysf_settings(&s);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_YSF);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OK);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(200);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && hw.rx_hz == 446100000 &&
+	      sm.view.ch.tx_hz == 441100000);
+	radio_ysf_settings(&s);
+	CHECK(s.tx_dgid == 20 && s.rx_dgid == 30 && s.tx_vw && s.temp_chan == 0);
+	CHECK(sm.view.ysf.tx_dgid == 20 && sm.view.ysf.rx_dgid == 30);
+	// The DG-IDs set on the channel for now are the ones in effect
+	req(RREQ_VFO, 0);
+	run(200);
+	CHECK(sm.view.channel_number == 3 && sm.view.ysf.tx_dgid == 20);
+	radio_ysf_settings(&s);
+	s.temp_chan = 3;
+	s.temp_tx_dgid = 12;
+	s.temp_rx_dgid = 0;
+	s.temp_tx_vw = false;
+	radio_req_ysf_settings(&s);
+	CHECK(sm.view.ysf.tx_dgid == 12);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(200);
+	radio_ysf_settings(&s);
+	CHECK(sm.view.vfo && s.tx_dgid == 12 && s.rx_dgid == 0 && !s.tx_vw && sm.view.ysf.tx_dgid == 12);
+	req(RREQ_VFO, 0);
+	run(200);
+	memset(&s, 0, sizeof s);
+	radio_req_ysf_settings(&s);
+	settings_defaults(settings_begin());
+	settings_end(now);
+	memset(stored_ysf, 0, sizeof(stored_ysf));
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
@@ -20627,6 +20811,7 @@ int main(void)
 	test_ysf_gps();
 #endif
 	test_ysf_temp_dgid();
+	test_ysf_vfo_copy();
 	test_ysf_save_in_use();
 	test_ysf_no_vw();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
