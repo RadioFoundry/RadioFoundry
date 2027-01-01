@@ -88,15 +88,15 @@ lose the newer content for good. The layer therefore reads up to 3 times before 
 - A bad-block mark that says the block is bad, or can't be read. Once one read says bad, the block counts as good
   only after 2 good reads in a row.
 - A first or last page that looks foreign or unreadable (section 4).
-- A spare area that isn't a valid record, blank included: a programmed page can read as all 0xFF, and the scan stops
-  at the first blank page of a block.
+- A spare area that isn't a valid record. A blank one counts once two reads agree: a programmed page can read as all
+  0xFF, and the scan stops at the first blank page of a block.
 - A data page that doesn't match its CRC.
 
 Before each repeated read it reads one byte of a neighboring page. The chip keeps the last page in its buffer, and this
 makes it load the page from the flash again. A page torn by a power cut fails all 3 reads and is treated as torn.
 
-A mount repeats only the reads of blank spare areas when every page and mark is good: 2 more for the first blank page
-of each block, about 4 per block in a mostly empty region. Each bad block, and each torn page until its block is
+A mount repeats only the reads of blank spare areas when every page and mark is good: one repeated read for the first
+blank page of each block. Each bad block, and each torn page until its block is
 erased, costs up to 2 repeated reads in each check that meets it. `nand_sectors_stats_t.rereads` counts them.
 
 A read that returns another page of ours whole isn't noticed: it looks like a good page.
@@ -173,7 +173,7 @@ spare area and its data matches the CRCs. A block is erased only when nothing cu
 | RAM, per sector | 2 bytes (the map) |
 | RAM, per block | 6 bytes (current pages, flags, first sequence number) |
 | RAM, fixed | About 70 bytes. No page buffer: rewrites move pages inside the chip, reads go straight to the caller |
-| Mount | One spare-area read per programmed page and three for each block's first blank one, plus a whole-page read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check). Repeated reads only for what doesn't read as good (section 3) |
+| Mount | One spare-area read per programmed page and two for each block's first blank one, plus a whole-page read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check). Repeated reads only for what doesn't read as good (section 3) |
 | A write | A record's page programs and reads (two with 2 KB pages, one with 4 KB), plus a read of the old pages to work out the CRCs |
 | A replace | The same page programs (a CPS commit; on 2 KB pages a whole 1.06 MB codeplug takes 542 programs and 8 to 10 block erases, on 4 KB pages 271 programs and 4 or 5 erases) |
 
