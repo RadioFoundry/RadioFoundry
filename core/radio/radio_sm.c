@@ -1140,6 +1140,10 @@ static bool satellite_tx_active(const radio_sm_t *sm)
 	if (sm->dmr_keyed)
 		return true;
 #endif
+#if CONFIG_AIR
+	if (sm->air_tx || sm->air_keyed)
+		return true;
+#endif
 	return false;
 }
 
@@ -7452,6 +7456,11 @@ static bool aprs_can_start(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_AIR
+	if (sm->air_tx || sm->air_keyed) {
+		return false;
+	}
+#endif
 #if CONFIG_DMR_EMERGENCY
 	if (sm->em_keyed) {
 		return false;
@@ -8369,12 +8378,13 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		return;
 	}
 	bool primed = o->tx_prepare();
-	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	if (!primed) {
 		o->tx_abort();
+		sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 		deny(sm, TXDENY_REFUSED);
 		return;
 	}
+	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
 	sm->view.tx_auto = false;
 	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
@@ -8452,6 +8462,11 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 		radio_p25_trunk_burst_drop();
 		return;
 	}
+	if (!tx_limit_allows(hz)) {
+		tx_limit_refused(hz);
+		radio_p25_trunk_burst_drop();
+		return;
+	}
 	if (!radio_p25_trunk_burst_start()) {
 		radio_p25_tx_abort();
 		sm->air_tx = radio_p25_tx_state() != AIR_TX_IDLE;
@@ -8500,7 +8515,7 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 			changed(sm);
 		}
 	}
-	if (!sm->air_tx && sm->view.state != RS_TX) {
+	if (!sm->air_tx && sm->view.state == RS_IDLE) {
 		uint32_t hz = radio_p25_trunk_burst_hz();
 		if (hz != 0) {
 			p25t_burst(sm, hz);
@@ -8533,6 +8548,10 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 		air_apply(sm);
+		bool trunked = false;
+#if CONFIG_P25_TRUNK
+		trunked = radio_p25_trunked();
+#endif
 		if (sm->view.state == RS_TX) {
 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
 			if (failed) {
@@ -8542,6 +8561,10 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
 				ptt_down(sm, now_ms);
 			}
+		} else if (sm->view.state == RS_IDLE && sm->ptt && !trunked) {
+			// Fresh PTT after an aborted/denied conventional TX was released while still finishing
+			sm->ptt = false;
+			ptt_down(sm, now_ms);
 		}
 		changed(sm);
 	}
@@ -9154,6 +9177,9 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 #if CONFIG_SFR
 	keyed = keyed && !sm->sfr_rpt;	// the repeater role's keying stays armed while it runs: dmr_end ends it
 #endif
+#if CONFIG_AIR
+	keyed = keyed || sm->air_tx || sm->air_keyed;
+#endif
 	if (sm->hotspot || board.dmr == NULL || sm->ptt || sm->view.state == RS_TX || keyed || sm->dmr_killed) {
 		return;		// refused for now: the hotspot asks again
 	}
@@ -9256,6 +9282,9 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 	bool keyed = false;
 #if CONFIG_DMR
 	keyed = sm->dmr_keyed;
+#endif
+#if CONFIG_AIR
+	keyed = keyed || sm->air_tx || sm->air_keyed;
 #endif
 	if (sm->air_bench || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed) {
 		return;
@@ -10109,7 +10138,11 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		sm->detour_why = why;
 	}
 	ptt_release(sm, false, now_ms);
-	if (sm->view.state == RS_TX) {
+	bool air_busy = false;
+#if CONFIG_AIR
+	air_busy = sm->air_tx || sm->air_keyed;
+#endif
+	if (sm->view.state == RS_TX || air_busy) {
 		d->returning = true;	// a reception is cut; a transmission ends first (the data a radio queued with it)
 		changed(sm);
 		return false;
@@ -11618,12 +11651,15 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
-// The transmitter is in use: a transmission, or DMR keying between its bursts
+// The transmitter is in use: a transmission, or DMR/air keying between or during bursts
 static bool tx_keyed(const radio_sm_t *sm)
 {
 	bool tx = sm->view.state == RS_TX;
 #if CONFIG_DMR
 	tx = tx || sm->dmr_keyed;
+#endif
+#if CONFIG_AIR
+	tx = tx || sm->air_keyed;
 #endif
 	return tx;
 }
@@ -12007,9 +12043,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
+	bool air_busy = false;
+#if CONFIG_AIR
+	air_busy = sm->air_tx || sm->air_keyed;
+#endif
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
-	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
+	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX && !air_busy) {
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
@@ -12053,16 +12093,19 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
-	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
+	// not at every step. It waits for an APRS job or an air TX burst; while transmitting or a hotspot, for the end of it
 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
-		bool aprs = false;
+		bool busy = false;
 #if CONFIG_APRS_AFSK
-		aprs = sm->aprs_phase != APRS_RF_OFF;
+		busy = sm->aprs_phase != APRS_RF_OFF;
+#endif
+#if CONFIG_AIR
+		busy = busy || sm->air_tx || sm->air_keyed;
 #endif
 		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
-		} else if (!aprs) {
+		} else if (!busy) {
 			tune(sm, now_ms);
 		}
 	}
