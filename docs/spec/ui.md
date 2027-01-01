@@ -99,7 +99,8 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only, or
   blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Its chips are the power, the site of
   the control channel held and the NAC ("1W 001-002 NAC 293"). The site is its RFSS and site numbers in decimal, three
-  digits each. It is there only on a control channel and once heard. The NAC is the one the control channel sends; until
+  digits each. It is there only on a control channel and once heard. "-P" or "-S" after it is the site's primary control
+  channel or a secondary one, where the site says so and the row has room for it beside the NAC ("1W 001-002-P 293"). The NAC is the one the control channel sends; until
   one is held, the system's setting (F7E for any). Where the row is too narrow for all three, the
   NAC goes without its word ("10W 001-002 293"). Large-text Home doesn't show the site. The short form of a talkgroup
   is its number ("TG 91 World" becomes "TG 91"); of a private contact, its name ("Joe Smith 9991234" becomes "Joe

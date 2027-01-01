@@ -390,6 +390,9 @@ static struct {
 	bool iden2;			// identifier 2 (out of the radio's bands) sent too
 	uint8_t id;			// the site it says it is, 0: 7
 	bool no_id;			// ... not said at all
+	uint8_t ssc;			// the service class it gives the control channel
+	uint16_t sec[2];		// the secondary control channels it lists, 0: none
+	uint8_t sec_site;		// ... as another site's, 0: its own
 	uint32_t units, rot;
 	uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t unit_syms, unit_at;
@@ -10443,6 +10446,7 @@ static void site_unit(void)
 			m.u.site.rfss = 1;
 			m.u.site.site = site.id != 0 ? site.id : 7;
 			m.u.site.ch = 0x1001;
+			m.u.site.ssc = site.ssc;
 			break;
 		case 2:
 			if (!site.iden2) {
@@ -10456,6 +10460,14 @@ static void site_unit(void)
 			m.u.iden.bw_khz8 = 100;
 			break;
 		default:
+			if (site.sec[0] != 0) {
+				m.kind = P25_TSBK_SCCB;
+				m.u.sccb.rfss = 1;
+				m.u.sccb.site = site.sec_site != 0 ? site.sec_site : 7;
+				m.u.sccb.ch[0] = site.sec[0];
+				m.u.sccb.ch[1] = site.sec[1];
+				break;
+			}
 			m.kind = P25_TSBK_SYS_SRV;
 			m.u.svc.avail = m.u.svc.supp = 0x1F;
 			break;
@@ -10990,6 +11002,56 @@ static void test_p25_trunk_nac(void)
 	run(8000);
 	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->rx_nac == P25_NAC_ANY);
 	req(RREQ_ZONE_POS, 0);
+}
+
+// Which of its site's control channels the radio is on, as the site says: nothing until it has listed its secondary
+// ones, the primary when the one held isn't among them, a secondary one when it is or the site calls it a backup
+static void test_p25_cc_role(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	test_rx_group_count = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1 };
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	for (unsigned k = 0; k < 6; k++) {
+		static const struct { uint16_t sec[2]; uint8_t ssc, sec_site, role; } cases[] = {
+			{ { 0, 0 }, 0xF0, 0, P25_CC_UNKNOWN },		// no list: not told
+			{ { 0x1002, 0x1003 }, 0xF0, 0, P25_CC_PRIMARY },
+			{ { 0x1002, 0x1001 }, 0xF0, 0, P25_CC_SECONDARY },	// the one held is in the list
+			{ { 0, 0 }, 0x04, 0, P25_CC_SECONDARY },	// a backup by its class
+			{ { 0x1002, 0x1003 }, 0x04, 0, P25_CC_SECONDARY },	// ... also where the list leaves it out
+			{ { 0x1001, 0x1003 }, 0xF0, 8, P25_CC_UNKNOWN },	// another site's list
+		};
+		memset(&site, 0, sizeof site);
+		site.cc_hz = TS_CC1;
+		site.voice_hz = TS_VOICE;
+		site.on = true;
+		site.ssc = cases[k].ssc;
+		site.sec[0] = cases[k].sec[0];
+		site.sec[1] = cases[k].sec[1];
+		site.sec_site = cases[k].sec_site;
+		start();
+		p25_defaults();
+		req(RREQ_ZONE_POS, 2);
+		run(2500);
+		CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->site == 7 && v->cc_role == cases[k].role);
+		if (k == 1) {		// the control channel lost: not known for the next one
+			site.on = false;
+			run(8000);
+			CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->cc_role == P25_CC_UNKNOWN);
+		}
+		req(RREQ_ZONE_POS, 0);
+	}
+	site.on = false;
 }
 
 #if CONFIG_P25_PHASE2
@@ -11814,6 +11876,7 @@ static void test_p25(void)
 	test_p25_trunk();
 	test_p25_trunk_off_band();
 	test_p25_trunk_nac();
+	test_p25_cc_role();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();

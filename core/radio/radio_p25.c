@@ -1333,6 +1333,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.tsys_ok = tview.v.sys_ok;
 		n.rfss = tview.v.rfss;
 		n.site = tview.v.site;
+		n.cc_role = tview.v.cc_role;
 		n.twhy = twhy;
 		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
 		// the view's last refusal: another wanted call refused for another reason would make the notice flicker

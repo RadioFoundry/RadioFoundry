@@ -310,6 +310,15 @@ static const flow_t flows[] = {
 	  "screen=home shows=RX_only shows=001-002 shows=NAC_293", 0, false },
 	{ "P25 trunked home: the highest site", "dlmode:p25", "p25t:2,0,0,0,0,0,254,254",
 	  "screen=home shows=RX_only shows=254-254", 0, false },
+	// ... with the control channel it is on there: P the primary, S a secondary one, nothing until the site has said
+	{ "P25 trunked home: the site's primary control channel", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,1",
+	  "screen=home shows=001-002-P shows=293", 0, false },
+	{ "P25 trunked home: a secondary control channel", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,2",
+	  "screen=home shows=001-002-S shows=293", 0, false },
+	{ "P25 trunked home: the control channel not told apart", "dlmode:p25", "p25t:2,0,0,0,0,0,1,2,0",
+	  "screen=home shows=001-002 hides=001-002-", 0, false },
+	{ "P25 trunked home: no mark without a site", "dlmode:p25", "p25t:2,0,0,0,0,0,255,255,1",
+	  "screen=home shows=NAC_293 hides=-P", 0, false },
 	{ "P25 trunked home: the site, transmit on", "dlmode:p25", "p25t:2,0,4,1,0,0,1,2",
 	  "screen=home shows=TG_1 shows=001-002", 0, false },
 	{ "P25 trunked home: the site, registering", "dlmode:p25", "p25t:2,0,3,1,0,0,1,2",
@@ -2513,6 +2522,9 @@ static void p25_site_checks(void)
 		{ "the longest power", NULL, "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254",
 		  "shows=500mW shows=254-254 shows=293" },
 		{ "no room for the word", "240x320i10x5", "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254", "shows=293 hides=NAC" },
+		{ "the mark", NULL, "dlmode:p25 p25t:2,0,0,0,0,0,254,254,2", "shows=1W shows=254-254-S shows=293" },
+		{ "the mark goes before the NAC", "240x320i10x5", "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254,2",
+		  "shows=500mW shows=254-254 shows=293 hides=254-254-S" },
 		{ "room for it without a site", "240x320i10x5", "worst dlmode:p25 p25t:2", "shows=500mW shows=NAC_293" },
 	};
 	geom_cases("P25 site", cases, sizeof cases / sizeof cases[0]);

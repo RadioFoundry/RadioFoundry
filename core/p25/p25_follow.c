@@ -158,6 +158,28 @@ static uint32_t cc_tx_hz(const p25_follow_t *f, uint8_t i)
 	return ch ? chan_tx_hz(f, ch, hz) : 0;
 }
 
+// The service class the site gives the control channel held: a backup one is a secondary one, whatever the list says
+static void cc_class(p25_follow_t *f, uint8_t ssc)
+{
+	if (ssc & P25_SSC_BACKUP)
+		f->view.cc_role = P25_CC_SECONDARY;
+}
+
+// The site's secondary control channels: the one held is one of them, or it is the primary
+static void cc_secondary(p25_follow_t *f, const uint16_t ch[2])
+{
+	bool held = false;
+
+	if (!ch[0] && !ch[1])
+		return;
+	for (uint8_t i = 0; i < 2; i++)
+		held |= ch[i] && (ch[i] == f->acc.cc_chan || chan_hz(f, ch[i]) == f->view.cc_hz);
+	if (held)
+		f->view.cc_role = P25_CC_SECONDARY;
+	else if (f->view.cc_role == P25_CC_UNKNOWN)
+		f->view.cc_role = P25_CC_PRIMARY;	// (a site with more of them lists them two at a time)
+}
+
 static void cc_learn(p25_follow_t *f, uint16_t ch)
 {
 	uint32_t hz = chan_hz(f, ch);
@@ -569,6 +591,7 @@ static void acc_lost(p25_follow_t *f)
 	a->cc_chan = 0;
 	f->view.sys_ok = false;	// (the next control channel is verified again)
 	f->view.rfss = f->view.site = 0xFF;
+	f->view.cc_role = P25_CC_UNKNOWN;
 	if (f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
 		f->view.req = P25_REQ_TIMEOUT;
 	if (f->view.reg == P25_REG_WAIT || f->view.reg == P25_REG_AFF)
@@ -969,6 +992,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		f->view.wacn = m.u.net.wacn;
 		f->view.sysid = m.u.net.sysid;
 		f->acc.cc_chan = m.u.net.ch;
+		cc_class(f, m.u.net.ssc);
 		break;
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
@@ -979,6 +1003,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		f->view.rfss = m.u.site.rfss;
 		f->view.site = m.u.site.site;
 		f->acc.cc_chan = m.u.site.ch;
+		cc_class(f, m.u.site.ssc);
 		acc_site(f);
 		break;
 	case P25_TSBK_ADJ:
@@ -988,6 +1013,8 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	case P25_TSBK_SCCB:
 		cc_learn(f, m.u.sccb.ch[0]);
 		cc_learn(f, m.u.sccb.ch[1]);
+		if (f->view.site != 0xFF && m.u.sccb.site == f->view.site && m.u.sccb.rfss == f->view.rfss)
+			cc_secondary(f, m.u.sccb.ch);
 		break;
 	case P25_TSBK_GRANT: {
 		const p25_grant_t *g = &m.u.grant;

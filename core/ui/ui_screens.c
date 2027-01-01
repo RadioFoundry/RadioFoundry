@@ -2003,6 +2003,10 @@ bool theme_list(uint8_t src, int i, sbuf_t *b, const theme_ctx_t *c, uint8_t *to
 				sb_u32(b, v->p25.rfss, 3);
 				sb_chr(b, '-');
 				sb_u32(b, v->p25.site, 3);
+				// "001-002-P": on the site's primary control channel, S a secondary one. The NAC's short form
+				// goes before it where there isn't room for both
+				if (v->p25.cc_role != P25_CC_UNKNOWN && gfx_text_width(c->f, "001-002-P 293") <= c->w)
+					sb_str(b, v->p25.cc_role == P25_CC_PRIMARY ? "-P" : "-S");
 			}
 #endif
 			if (i == 2) {	// the code alone where the word doesn't fit too: "10W 001-002 293"
