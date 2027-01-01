@@ -1713,7 +1713,7 @@ function buildView() {
 	};
 	draw();
 	// the whole step, choices and features as well as the own-build fold, takes a dropped image as that fold's picker does
-	dropZone(wrap, (f) => loadOwnImage(f, draw));
+	dropZone(wrap, (f) => loadOwnImage(f, draw), { accept: [".bin"], onReject: () => alert(t("flash.build.drop_bin")) });
 	// a redraw replaces the buttons: put the focus back on the one that was used
 	const focusInfo = (name) => wrap.querySelector(`[aria-controls="tip-${name}"]`)?.focus();
 	wrap.addEventListener("click", () => { if (S.openTip) { S.openTip = null; draw(); } });
