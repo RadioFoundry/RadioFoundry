@@ -1858,20 +1858,25 @@ static void test_may_deregister(void)
 	frames(&ms, 10);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
 
-	// ... and losing the TSCC ends it too: a sleeping one sends nothing that could, and its wake must go
+	// Entering with the marked control channel asleep (dmr-trunking.md 7.19), a bad-CRC PDU taken on the first pass:
+	// the wake still goes; taken again while waking, it's neither skipped nor parked
 	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
-	camp_registered(&ms);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.nctrl_all = 1;
+	cfg.nctrl_hib = 1;
 	aloha_on = false;
-	for (int i = 0; i < 2; i++) {
-		T += 60;
-		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
-		poll_all(&ms);
-	}
-	CHECK(ms.unverified, "unverified");
-	for (int i = 0; i < 2000 && ms.state != T3_HUNT; i++) {
+	t3_ms_start(&ms, &cfg, T);
+	frames(&ms, 2);
+	ms.unverified = true;
+	nwake = 0;
+	for (int i = 0; i < 500 && ms.cold != 2; i++) {	// (T3_COLD_WAKE)
 		frame(&ms);
 	}
-	CHECK(ms.state == T3_HUNT && !ms.unverified, "the TSCC lost: no longer unverified");
+	ms.unverified = true;
+	for (int i = 0; i < 100 && nwake == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nwake == 1 && ms.cold == 2, "woken though unverified (wakes %u, cold %u)", nwake, ms.cold);
 	aloha_on = true;
 
 	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands

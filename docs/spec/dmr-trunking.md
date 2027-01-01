@@ -158,8 +158,9 @@ radio's list (not follow all) and its channel was learned or is programmed (`gra
 the CRC. Not a frequency the fixed plan gives, as its formula has one for nearly any number. An MBC counts as failed
 when its header or its continuation failed.
 While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
-register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that, as
-does losing the TSCC (a sleeping one sends nothing that could).
+register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that. It
+doesn't hold the wake of a sleeping TSCC (7.19), which answers no PDU (a sleeping TSCC sends none that could end it);
+what the wake carries waits for a PDU that passes, the woken TSCC's Aloha.
 
 ### 6.1 States
 

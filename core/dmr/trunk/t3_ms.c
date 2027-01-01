@@ -55,9 +55,16 @@ const char *t3_reg_name(t3_reg_t r)
 // May the radio transmit at all? Access code behind this folds away when the build leaves it out. Not while the last
 // PDU taken failed its CRC (T3_OPT_ACCEPT_BAD_CRC): what it said may be wrong, and a site whose PDUs all fail the check
 // is one the radio can only listen to
+// A wake of a sleeping TSCC (7.19) answers no PDU, so an unverified one doesn't hold it: what the wake carries waits,
+// as always, for a PDU that passes (the woken TSCC's Aloha)
+static bool may_wake(const t3_ms_t *ms)
+{
+	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY);
+}
+
 static bool may_send(const t3_ms_t *ms)
 {
-	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY) && !ms->unverified;
+	return may_wake(ms) && !ms->unverified;
 }
 
 static uint32_t my_id(const t3_ms_t *ms)
@@ -336,7 +343,6 @@ static void on_mass_reg(t3_ms_t *ms, uint32_t now, const t3_bcast_t *b)
 static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 {
 	ms->state = T3_HUNT;	// first: a payload interrupt's call isn't resumed by the access lost here (finish)
-	ms->unverified = false;	// no PDU left to act on: a sleeping TSCC sends none to end it
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_LOST);
 	}
@@ -3194,7 +3200,7 @@ static bool cold_start(t3_ms_t *ms, uint32_t now, bool ask)
 	if (ms->cfg->nctrl_hib == 0) {
 		return false;	// none marked: nothing to wake
 	}
-	ms->cold = may_send(ms) && !ms->deregistered && (ask || !(ms->cfg->opts & T3_OPT_HIB_PTT)) ?
+	ms->cold = may_wake(ms) && !ms->deregistered && (ask || !(ms->cfg->opts & T3_OPT_HIB_PTT)) ?
 			   T3_COLD_WAKE : T3_COLD_PARKED;
 	ms->cold_retry_ms = 0;
 	ms->cold_idx = 0;
@@ -3207,7 +3213,7 @@ static bool cold_start(t3_ms_t *ms, uint32_t now, bool ask)
 
 bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now)
 {
-	if (ms->state != T3_HUNT || !may_send(ms)) {
+	if (ms->state != T3_HUNT || !may_wake(ms)) {
 		return false;
 	}
 	if (!hib_hunt(ms) || ms->cold == T3_COLD_PARKED) {
@@ -3369,11 +3375,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 	case T3_OFF:
 		break;
 	case T3_HUNT:
-		if (may_send(ms) && hib_wake(ms, now)) {
+		if (may_wake(ms) && hib_wake(ms, now)) {
 			break;	// waking the TSCC hunted from: it holds the hunt
 		}
 		if (ms->cold == T3_COLD_WAKE && ms->ax.state == T3_AX_IDLE && ms->wake == T3_HIB_NONE &&
-		    (ms->reg != T3_REG_NEEDED || ms->deregistered || !may_send(ms))) {
+		    (ms->reg != T3_REG_NEEDED || ms->deregistered)) {
 			(void)cold_next(ms, now);	// no registration may carry the wake (refused here): the next
 		}
 		if ((ms->cold == T3_COLD_FAILED || ms->cold == T3_COLD_PARKED) && ms->cold_retry_ms != 0 &&
