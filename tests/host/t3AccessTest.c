@@ -1635,6 +1635,38 @@ static void test_hib_wake(void)
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
 	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha: the request");
 
+	// Its last PDU taken with a bad CRC (Accept invalid CRC), then quiet: the request is taken and the wake goes; the
+	// request waits for a PDU that passes, not a bad one
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+	g.u.bcast.type = T3_ANN_GEN_SITE;
+	g.u.bcast.syscode = ours;
+	g.u.bcast.reg = al.reg;
+	g.u.bcast.backoff = al.backoff;
+	g.u.bcast.parms2 = 1u << 22;
+	uint8_t bad[T3_CSBK_BYTES];
+	t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
+	bad[10] ^= 0x01;
+	for (int i = 0; i < 2; i++) {
+		T += 60;
+		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+		poll_all(&ms);
+	}
+	CHECK(ms.unverified && ms.hib, "unverified, hibernating");
+	quiet(&ms, 600);
+	CHECK(t3_ms_may_request(&ms) && t3_ms_request(&ms, T, TG_A, true, false), "request taken though unverified");
+	quiet(&ms, 60);
+	CHECK(nwake == 1 && nsent == 0, "the wake, nothing else");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	for (int i = 0; i < 2; i++) {
+		T += 60;
+		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+		poll_all(&ms);
+	}
+	CHECK(nsent == 0, "a bad PDU back: the request still waits");
+	frames(&ms, 1);
+	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha passes: the request");
+
 	// Woken, it sends other PDUs (C_BCAST) before an Aloha: awake all the same, the request goes, no wake failed
 	hib_asleep(&ms, T3_OPT_PRIVATE);
 	quiet(&ms, 600);

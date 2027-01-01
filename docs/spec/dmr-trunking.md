@@ -159,8 +159,9 @@ the CRC. Not a frequency the fixed plan gives, as its formula has one for nearly
 when its header or its continuation failed.
 While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
 register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that. It
-doesn't hold the wake of a sleeping TSCC (7.19), which answers no PDU (a sleeping TSCC sends none that could end it);
-what the wake carries waits for a PDU that passes, the woken TSCC's Aloha.
+doesn't hold the wake of a sleeping TSCC (7.19), which answers no PDU (a sleeping TSCC sends none that could end it):
+on a TSCC that hibernates a request is taken, the wake goes, and the request waits for a PDU that passes, such as the
+woken TSCC's Aloha.
 
 ### 6.1 States
 
