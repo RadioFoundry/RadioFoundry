@@ -4829,9 +4829,15 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	return diff;
 }
 
+static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms);
+
 // RADIO_T3_START: the debug link's staged system, on whatever channel the radio is on
 static void t3_start(radio_sm_t *sm, uint32_t now_ms)
 {
+	// A system is never scanned or watched (radio-features.md 2.1): a scan or dual watch still running would tune the
+	// radio off it, and that ends it. It ends where it began, the channel the radio comes back to; before t3_off, which
+	// clears a system that channel's own start left pending
+	scan_stop_seen(sm, true, now_ms);
 	t3_off(sm);
 	t3s = *radio_t3_staged();
 	radio_t3_fix(&t3s);
@@ -5502,6 +5508,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->t3_pending) {
 		sm->t3_pending = false;
+		scan_stop_seen(sm, false, now_ms);	// as t3_start's, where it is: the selected channel is the system's
 		t3_begin(sm, now_ms);
 	}
 	t3_fallback_tick(sm, now_ms);
@@ -6776,12 +6783,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_publish(sm);
 }
 
-// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does, and the
-// view counts it so the UI knows it was asked for and doesn't start the watch again
-static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+// A scan stop the UI follows: the view counts a dual watch stop, so the UI knows it ended and doesn't start the watch
+// again
+static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
 	if (dual_running(sm)) {
-		cancel = true;
 		sm->view.dual_stops++;
 #if CONFIG_DUAL_WATCH
 		// The user's stop, as dual_request's: the UI asks for nothing after it, so the other's go here
@@ -6789,6 +6795,12 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #endif
 	}
 	scan_stop(sm, cancel, now_ms);
+}
+
+// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does
+static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+{
+	scan_stop_seen(sm, cancel || dual_running(sm), now_ms);
 }
 
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
@@ -6840,6 +6852,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 }
 #else
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
+static inline void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
 #endif
