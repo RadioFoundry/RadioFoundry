@@ -361,8 +361,8 @@ headers and voice frames. Only a tune to a granted voice channel enables call re
 therefore cannot open the speaker, light the receive LED or leave Home showing RX on a control channel.
 
 What the user sees: `p25.trunk` in the radio view (`RADIO_P25_TRUNK_*`: finding the system, on the control channel,
-following a call). Home's talk line says "Finding system" or "Following TG 201" (the grant's group until the call's
-own fields are in) instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
+following a call). Home's talk line says "Finding system" or the call's talk group (the grant's group until the call's
+own fields are in), named as in [p25.md](p25.md) 7.3, instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
 side off, or a blocked system, 5 BLOCKED, whatever the flag says) says "RX only" in the warning color, as a
 conventional RX-only channel does; a blocked system never reads "Registering". With the transmit side on it says
 "Finding system" until the system's identity is checked (`p25.tsys_ok`, the follower's `sys_ok`), "Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
@@ -373,6 +373,14 @@ follower's `tdma` count last moved; the notice lasts 3 s past the last refused g
 grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
+
+The chips show the site on the control channel, whatever the talk line says: `p25.rfss` and `p25.site`, the follower's
+`rfss` and `site` (4), as "001-002" ([ui.md](ui.md) 1). They are 0xFF until the RFSS status broadcast is heard, and
+again from the moment the control channel is lost, so a hunt and the next control channel never show the last site.
+During a call the follower keeps them, but the screen shows the call.
+
+The NAC beside them, `p25.rx_nac`, is the follower's `nac` from the moment a control channel is held, and on the calls
+followed from it. While hunting it is the system's `cc_nac`, where "any" shows as F7E.
 
 `groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
 takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.

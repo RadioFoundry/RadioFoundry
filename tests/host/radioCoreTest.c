@@ -388,6 +388,8 @@ static struct {
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
 	bool iden2;			// identifier 2 (out of the radio's bands) sent too
+	uint8_t id;			// the site it says it is, 0: 7
+	bool no_id;			// ... not said at all
 	uint32_t units, rot;
 	uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t unit_syms, unit_at;
@@ -10432,11 +10434,14 @@ static void site_unit(void)
 			m.u.net.ch = 0x1001;
 			break;
 		case 1:
+			if (site.no_id) {
+				continue;
+			}
 			m.kind = P25_TSBK_RFSS;
 			m.u.site.lra = 1;
 			m.u.site.sysid = TS_SYSID;
 			m.u.site.rfss = 1;
-			m.u.site.site = 7;
+			m.u.site.site = site.id != 0 ? site.id : 7;
 			m.u.site.ch = 0x1001;
 			break;
 		case 2:
@@ -10635,6 +10640,14 @@ static void test_p25_trunk(void)
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.built=1\np25t.on=1\np25t.state=2\np25t.cc=0\n") != NULL);
 	CHECK(strstr(buf, "p25t.nac=659\np25t.wacn=674849\np25t.sysid=755\np25t.rfss=1\np25t.site=7\n") != NULL);
+	CHECK(v->rfss == 1 && v->site == 7);
+	// The control channel held says it is another site: that one
+	site.id = 9;
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rfss == 1 && v->site == 9);
+	site.id = 0;
+	run(600);
+	CHECK(v->site == 7);
 	CHECK(strstr(buf, "p25t.blocks=0\n") == NULL && strstr(buf, "p25t.crc_fail=0\n") != NULL);
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
@@ -10791,11 +10804,24 @@ static void test_p25_trunk(void)
 	stored_trunk.iden_set &= (uint16_t)~(1u << 3);
 
 	// The primary goes quiet and the site moves to its other control channel (programmed by number): found
+	// Its site is not known from the last one: none during the hunt, nor on the new channel until it says
+	CHECK(v->site == 7);
 	site.cc_hz = TS_CC2;
-	run(5000);
+	site.no_id = true;
+	bool hunted = false, stale = false;
+	for (int i = 0; i < 100; i++) {
+		run(50);
+		hunted |= v->trunk == RADIO_P25_TRUNK_HUNT;
+		stale |= hunted && (v->rfss != 0xFF || v->site != 0xFF);
+	}
+	CHECK(hunted && !stale);
 	CHECK(hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=1\n") != NULL && strstr(buf, "p25t.cc_lost=0\n") == NULL);
+	site.no_id = false;
+	site.id = 9;
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rfss == 1 && v->site == 9);
 
 	// Leave for an FM channel: the follower stops with the engine; back, it hunts from the start
 	req(RREQ_ZONE_POS, 0);
@@ -10917,6 +10943,159 @@ static void test_p25_trunk_off_band(void)
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=1\n") != NULL);
 	req(RREQ_ZONE_POS, 0);
+	site.on = false;
+}
+
+// The NAC shown on a system set to any NAC: the setting (F7E) while the system isn't found, the control channel's own
+// once it is held and on a call followed from it, the setting again when it is lost
+static void test_p25_trunk_nac(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = P25_NAC_ANY };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1 };
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	start();
+	p25_defaults();
+
+	req(RREQ_ZONE_POS, 2);
+	run(1000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->rx_nac == P25_NAC_ANY);
+	site.on = true;
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rx_nac == TS_NAC);
+	site.grant_ch = 0x100A;
+	site.grant_tg = 201;
+	bool followed = false, other = false;
+	for (int i = 0; i < 40; i++) {
+		run(20);
+		followed |= v->trunk == RADIO_P25_TRUNK_VOICE;
+		other |= v->trunk >= RADIO_P25_TRUNK_CONTROL && v->rx_nac != TS_NAC;
+	}
+	CHECK(followed && !other);
+	site.grant_tg = 0;
+	site.on = false;
+	run(8000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && v->rx_nac == P25_NAC_ANY);
+	req(RREQ_ZONE_POS, 0);
+}
+
+// A grant for tg: followed until the grant and the silence on its channel let it go
+static void trunk_call(uint16_t tg)
+{
+	site.grant_ch = 0x100A;
+	site.grant_tg = tg;
+	run(400);
+	CHECK(sm.view.p25.trunk == RADIO_P25_TRUNK_VOICE && sm.view.p25.dst == tg);
+}
+
+static void trunk_call_end(void)
+{
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1500);
+	CHECK(sm.view.p25.trunk == RADIO_P25_TRUNK_CONTROL);
+}
+
+// The talk group of a call by its contact: the channel's own (its TX contact, its RX group list), which is surely a P25
+// one, apart from any other with the number; searched once per talk group, gone with the call
+static void test_p25_tg_name(void)
+{
+	const radio_view_t *v = &sm.view;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	chans[3].contact = 1;		// Main Ops, 201
+	chans[3].listen_list = 1;	// 201, Joe (private), Local 9
+	test_rx_group_count = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1 };
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	stored_trunk.follow_all = true;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->p25.trunk == RADIO_P25_TRUNK_CONTROL && RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v));
+
+	// The channel's own contact, without a search of every contact
+	uint32_t finds = contact_finds, looks = iddb_lookups;
+	trunk_call(201);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[0].name) == 0 && RADIO_P25_TG_OWN(v) && contact_finds == finds);
+	trunk_call_end();
+	CHECK(RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v));
+
+	// A contact that isn't the channel's: its name, not surely P25's. One search for the whole call
+	trunk_call(3100);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "TG USA") == 0 && !RADIO_P25_TG_OWN(v) && contact_finds == finds + 1);
+	run(300);
+	CHECK(contact_finds == finds + 1);
+	trunk_call_end();
+
+	// No contact: no name, none of the call before. One added during the call shows after the codeplug is read again
+	trunk_call(777);
+	CHECK(RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v) && contact_finds == finds + 2);
+	trunk_call_end();
+	added_contact = (contact_t){ "Troop G", 777, CONTACT_GROUP, 0 };
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	run(1500);
+	trunk_call(777);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "Troop G") == 0 && !RADIO_P25_TG_OWN(v));
+	memset(&added_contact, 0, sizeof(added_contact));
+	trunk_call_end();
+
+	// A group of its RX group list is its own too; a call to everyone is the all-call contact's
+	finds = contact_finds;
+	trunk_call(9);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[2].name) == 0 && RADIO_P25_TG_OWN(v) && contact_finds == finds);
+	trunk_call_end();
+	added_contact = (contact_t){ "Everyone", 0xFFFFFF, CONTACT_ALL_CALL, 0 };
+	trunk_call(0xFFFF);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "Everyone") == 0 && !RADIO_P25_TG_OWN(v));
+	memset(&added_contact, 0, sizeof(added_contact));
+	trunk_call_end();
+
+	// The same talk group on a channel without the contact: no longer its own
+	chans[3].contact = 0;
+	chans[3].listen_list = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	trunk_call(201);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[0].name) == 0 && !RADIO_P25_TG_OWN(v));
+
+	// Off the channel during the call, to a DMR channel and to an FM one: no name left in DMR's call
+	req(RREQ_ZONE_POS, 3);
+	CHECK(v->ch.mode == RADIO_MODE_DMR && v->dmr.call.dst_name[0] == '\0' && !v->dmr.call.group);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	trunk_call(201);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(v->ch.mode == RADIO_MODE_FM && v->dmr.call.dst_name[0] == '\0' && !v->dmr.call.group);
+	CHECK(iddb_lookups == looks);	// never the DMR ID database
 	site.on = false;
 }
 
@@ -11741,6 +11920,8 @@ static void test_p25(void)
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
 	test_p25_trunk_off_band();
+	test_p25_trunk_nac();
+	test_p25_tg_name();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();

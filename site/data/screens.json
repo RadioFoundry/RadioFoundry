@@ -241,6 +241,12 @@
     "DMR"
    ]
   },
+  "rx_p25_group": {
+   "group": "calls",
+   "needs": [
+    "P25_TRUNK"
+   ]
+  },
   "rx_private": {
    "group": "calls",
    "needs": [
@@ -257,6 +263,12 @@
    "group": "home",
    "needs": [
     "DMR_TRUNK_TX"
+   ]
+  },
+  "home_p25_trunked": {
+   "group": "home",
+   "needs": [
+    "P25_TRUNK"
    ]
   },
   "tx_denied_trunked": {

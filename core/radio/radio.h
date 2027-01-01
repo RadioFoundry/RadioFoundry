@@ -197,6 +197,15 @@ typedef struct {
 	uint16_t gps_bearing;	// degrees from north, from us to the caller
 } radio_dmr_call_t;
 
+#if CONFIG_P25
+// The contact name of the talk group a P25 call is for, "" for none, and whether the contact is the channel's own (its TX
+// contact or in its RX group list), so surely a P25 one: any other is found by its number alone, which DMR's talkgroups
+// share. In DMR's call, free on a P25 channel (the DMR stack is stopped there): no field of its own in every copy of the
+// radio view
+#define RADIO_P25_TG_NAME(v)	((v)->dmr.call.dst_name)
+#define RADIO_P25_TG_OWN(v)	((v)->dmr.call.group)
+#endif
+
 typedef struct {
 	bool active;		// the call stack runs (a DMR channel, not hotspot mode)
 	bool killed;		// a Tier III kill was taken: the stack never starts until a factory reset (settings t3_kill)

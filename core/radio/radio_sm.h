@@ -448,6 +448,9 @@ typedef struct {
 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
 #if CONFIG_AIR
 	uint32_t air_retry_ms;		// the engine's start was refused: when air_retry tries again (0: none)
+#if CONFIG_P25 && CONFIG_DMR
+	uint32_t p25_tg;		// the talk group RADIO_P25_TG_NAME(view) is for, 0 none; P25_TG_STALE: read again
+#endif
 #endif
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN

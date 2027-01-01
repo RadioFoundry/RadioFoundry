@@ -341,6 +341,11 @@ const char *ui_caller_text(uint32_t id, const char *short_name, char *out, size_
 void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c);	// the contact name, else the ID
 void ui_sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);	// "TG 123 Main Ops", "Private to you"
 void ui_sb_dmr_target(sbuf_t *b, uint32_t id, bool private_call, const char *name);
+#if CONFIG_P25
+void ui_sb_p25_tg(sbuf_t *b, const radio_view_t *v);		// "Troop G", else "TG 2315"
+void ui_sb_p25_tg_num(sbuf_t *b, const radio_view_t *v);	// "TG 2315"
+bool ui_p25_tg_unsure(const radio_view_t *v);			// the name needs its number on the screen too
+#endif
 size_t ui_callsign_len(const char *t);	// the callsign a caller's text starts with, else 0
 #endif
 // A signal meter of dbm, segments for -120 .. -60 dBm
