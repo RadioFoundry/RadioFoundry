@@ -863,6 +863,12 @@ static void test_scan_wait(void)
 	for (uint32_t draw = 5; draw <= 120; draw += 5) {
 		CHECK(scan_missed(150, draw, gfx_idle_ms(true)) == 0);
 	}
+	// A scan redraws for a new stop only; other changes keep the pace without one
+	CHECK(gfx_redraw_now(true, true, 0));
+	CHECK(!gfx_redraw_now(true, false, 20));
+	CHECK(!gfx_redraw_now(true, false, GFX_IDLE_MS - 1u));
+	CHECK(gfx_redraw_now(true, false, GFX_IDLE_MS));
+	CHECK(gfx_redraw_now(false, false, 0));
 }
 
 #if CONFIG_LANG_ZH

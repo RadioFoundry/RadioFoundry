@@ -161,6 +161,13 @@ static inline uint32_t gfx_idle_ms(bool following)
 {
 	return following ? GFX_IDLE_SCAN_MS : GFX_IDLE_MS;
 }
+// Whether a change the screen has to show redraws now. While a scan is followed only a new stop redraws at once: the
+// other changes (meters, the timer) wait until GFX_IDLE_MS has passed since the last redraw, the pace without a scan,
+// so the fast look doesn't also redraw the screen many more times a second
+static inline bool gfx_redraw_now(bool following, bool new_stop, uint32_t since_draw_ms)
+{
+	return !following || new_stop || since_draw_ms >= GFX_IDLE_MS;
+}
 // Make the next flush send every row
 void gfx_invalidate(void);
 

@@ -181,6 +181,10 @@ static void ui_task(void *arg)
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
 	bool dirty = true;
+	bool changed = false;	// something to show that waits for its turn (gfx_redraw_now)
+	uint16_t stop_number = 0;
+	uint32_t stop_hz = 0;
+	uint8_t stop_phase = 0;
 	radio_active_ms = hal_millis();
 	for (;;) {
 		uint32_t now = hal_millis();
@@ -227,7 +231,17 @@ static void ui_task(void *arg)
 		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
 		// costs the codec 30 ms
 		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
+			changed = true;
+		// A scan stop: the channel or frequency it listens on, or whether it holds a signal
+		bool following = view.scan == SCAN_ZONE || view.scan == SCAN_VFO;
+		bool new_stop = view.channel_number != stop_number || view.ch.rx_hz != stop_hz || view.scan_phase != stop_phase;
+		stop_number = view.channel_number;
+		stop_hz = view.ch.rx_hz;
+		stop_phase = view.scan_phase;
+		if (changed && gfx_redraw_now(following && backlight_now != 0, new_stop, now - last_draw)) {
+			changed = false;
 			dirty = true;
+		}
 		if (ui_app_take_wake())
 			radio_active_ms = now;
 		set_backlight(backlight_target(now));
