@@ -1782,6 +1782,7 @@
  "editor.merge.note.area_full": "The systems and channel modes need {n} bytes more than a codeplug holds. After the merge, delete some of them so that you can save the codeplug.",
  "editor.merge.note.zone_empty": "{n} zones without channels were left out.",
  "editor.merge.note.zone_same": "{n} zones you already have were left out.",
+ "editor.merge.note.no_zone": "{n} added channels are in no zone of the file. Add them to a zone in Zones.",
  "editor.share.save": "Codeplug to Share (.yaml)",
  "editor.share.saved": "Saved without your callsign, DMR ID, radio settings, APRS setup and keys. Others add it to their codeplug with Merge.",
  "editor.merge.receiving": "Receiving: {kb} KB, {n} complete parts…",

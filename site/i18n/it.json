@@ -1782,6 +1782,7 @@
  "editor.merge.note.area_full": "I sistemi e i modi dei canali richiedono {n} byte in più di quelli che un codeplug contiene. Dopo l'unione, eliminane alcuni per poter salvare il codeplug.",
  "editor.merge.note.zone_empty": "{n} zone senza canali sono state tralasciate.",
  "editor.merge.note.zone_same": "{n} zone che hai già sono state tralasciate.",
+ "editor.merge.note.no_zone": "{n} canali aggiunti non sono in nessuna zona del file. Aggiungili a una zona in Zone.",
  "editor.share.save": "Codeplug da condividere (.yaml)",
  "editor.share.saved": "Salvato senza il tuo nominativo, ID DMR, impostazioni della radio, configurazione APRS e chiavi. Gli altri lo aggiungono al proprio codeplug con Unisci.",
  "editor.merge.receiving": "Ricezione: {kb} KB, {n} parti complete…",

@@ -474,6 +474,11 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 		else if (mine.zones.some((x) => namedAs(x.name, z.name) && channels.every((c) => x.channels.includes(c)))) note("zone_same");
 		else addZone(z.name, channels.slice(0, LIMITS.zoneChannels));
 	}
+	// a file with zones says where its channels go: one it has in none of them would be added without a word
+	if (theirs.zones.length) {
+		const zoned = new Set(theirs.zones.flatMap((z) => z.channels));
+		note("no_zone", wanted.filter((c) => chanMap.has(c) && !zoned.has(c)).length);
+	}
 	if (!theirs.zones.length && !updates.length && add.channels.length) {
 		const channels = [...new Set(theirs.channels.map((c) => chanMap.get(c)).filter(Boolean))];
 		for (let i = 0; i < channels.length; i += LIMITS.zoneChannels) addZone(zoneName, channels.slice(i, i + LIMITS.zoneChannels));

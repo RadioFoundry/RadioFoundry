@@ -165,6 +165,23 @@ test("a file without zones gets one named for it, split when it holds too many c
 	assert.deepEqual(stored(a).zones.map((z) => [z.name, z.channels.length]), [["Home", 1], ["snippet", 80], ["snippet 2", 20]]);
 });
 
+test("a channel the file has in none of its zones is added, and counted", () => {
+	const theirs = (zoned) => model((m) => {
+		const tg = newContact({ name: "Wide", id: 3100 }), chans = ["In", "Out"].map((name, i) => dmr(name, tg, { rxHz: 441000000 + i * 12500 }));
+		m.contacts.push(tg);
+		m.channels.push(...chans);
+		if (zoned) m.zones.push({ name: "Home", channels: chans.slice(0, zoned), slot: null });
+	});
+	const a = mine(), plan = merge(a, theirs(1));
+	assert.equal(noteOf(plan, "no_zone"), 1);
+	assert.deepEqual(stored(a).channels.map((c) => c.name), ["Hilltop", "In", "Out"]);
+	// the same for a zone brought up to date
+	assert.equal(noteOf(planMerge(mine(), theirs(1), { update: new Set([0]) }), "no_zone"), 1);
+	// not for one that isn't added, all in a zone, or a file without zones, which gets one
+	assert.equal(noteOf(planMerge(a, theirs(1)), "no_zone"), 0);
+	for (const n of [0, 2]) assert.equal(noteOf(planMerge(mine(), theirs(n)), "no_zone"), 0, n);
+});
+
 test("the owner's identity stays out: radio settings, IDs, authentication keys, APRS", () => {
 	const a = mine();
 	const b = model((m) => {

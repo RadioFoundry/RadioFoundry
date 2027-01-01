@@ -353,6 +353,7 @@ recommended channels or parts of a friend's codeplug. Opening the file with **Op
 | A channel, zone or other name you have | The new one gets a digit: Hilltop 2 |
 | A duplicate channel | Left out unless you check it. The new zones hold your channel in its place |
 | No zones | The channels go in a new zone named after the file |
+| A channel in none of its zones | Added, but in no zone. The summary counts these: add them to a zone in **Zones** |
 | A trunked system you have | Yours is used, and gets the sites and control channels it lacks |
 | More than the codeplug holds | What doesn't fit is left out and counted. If the systems and channel modes need more room than there is, the summary says so: delete some after the merge, or you can't save the codeplug |
 | A contact without an ID | Left out |

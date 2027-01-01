@@ -1782,6 +1782,7 @@
  "editor.merge.note.area_full": "Los sistemas y los modos de los canales necesitan {n} bytes más de los que admite un codeplug. Después de combinar, elimina algunos para poder guardar el codeplug.",
  "editor.merge.note.zone_empty": "Se omitieron {n} zonas sin canales.",
  "editor.merge.note.zone_same": "Se omitieron {n} zonas que ya tienes.",
+ "editor.merge.note.no_zone": "{n} canales añadidos no están en ninguna zona del archivo. Añádelos a una zona en Zonas.",
  "editor.share.save": "Codeplug para compartir (.yaml)",
  "editor.share.saved": "Guardado sin tu indicativo, ID DMR, ajustes de la radio, configuración APRS ni claves. Otros lo añaden a su codeplug con Combinar.",
  "editor.merge.receiving": "Recibiendo: {kb} KB, {n} partes completas…",
