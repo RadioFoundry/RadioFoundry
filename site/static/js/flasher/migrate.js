@@ -18,6 +18,7 @@ import { readAnytone, importAnytone } from "../codeplug/stock_anytone.js";
 import { empty, encode, decode } from "../codeplug/model.js";
 import { CodeplugImage } from "../codeplug/image.js";
 import { writeRanges, VFOS } from "../codeplug/transport.js";
+import { conversionArea } from "../codeplug/channelmodes.js";
 import { DM32_STOCK, detectStock as detectPaged, importStock as importPaged } from "../codeplug/stock_baofeng.js";
 
 // The stock family a memory chip read holds, or null (a RadioFoundry codeplug, a blank one, or one not read here)
@@ -83,13 +84,20 @@ export function imageCounts(bytes) {
 // The sectors to write: the radio's bytes with the converted image laid over the codeplug's regions, where they differ
 // from the radio's (restore.js codeplugSectors). Outside the regions the radio keeps its bytes, as a Codeplug Editor
 // write leaves them (codeplug/transport.js): the radio's own settings block in sector 0x6000, the ID database area,
-// and whatever stock data the regions don't reach. The VFO pair keeps the radio's too: a read shows the live VFOs
-// there, in the codeplug's format, and the converted image has none
+// and whatever the earlier codeplug left past the regions. Inside the regions the radio keeps what keepRadio names
 export function migrationSectors(image, radio, protect = []) {
 	const want = radio.slice(0, CODEPLUG_SPAN);
 	for (const [a, b] of writeRanges()) want.set(image.subarray(a, b), a);
-	want.set(radio.subarray(VFOS[0], VFOS[1]), VFOS[0]);
+	keepRadio(want, radio);
 	return codeplugSectors(want, radio, protect);
+}
+
+// The radio's bytes a converted codeplug keeps, set into want: the VFO pair (a read shows the live VFOs there, in the
+// codeplug's format, and the converted image has none), and the radio's own keys of the settings area
+// (conversionArea). Either one written as the image has it would read back different
+function keepRadio(want, radio) {
+	want.set(radio.subarray(VFOS[0], VFOS[1]), VFOS[0]);
+	conversionArea(want, radio);
 }
 
 // After the write: the addresses of written sectors whose bytes the radio does not hold, and whether the radio's
@@ -131,8 +139,8 @@ const countsOf = (img) => {
 // The converted codeplug written through the radio's codeplug interface (codeplug/transport.js CpsSerial, which adds
 // the radio's base on the wire): the settings area claimed when another firmware's data is there, the radio's codeplug
 // read, the bytes that differ written and read back, the radio's codeplug counted again. ask(counts): whether to
-// replace a codeplug with channels already on the radio; false writes nothing. The VFO pair keeps the radio's (a read
-// shows the live VFOs there). progress(what, done, total), what "reading" | "writing" | "checking".
+// replace a codeplug with channels already on the radio; false writes nothing. The radio keeps what keepRadio names.
+// progress(what, done, total), what "reading" | "writing" | "checking".
 // {written, ok, have}: have the counts the radio holds afterwards (before, when nothing was written)
 export async function writeConverted(tr, radios, conv, { ask = async () => true, progress = () => {} } = {}) {
 	await tr.identify(radios);
@@ -141,7 +149,7 @@ export async function writeConverted(tr, radios, conv, { ask = async () => true,
 	const now = countsOf(have);
 	if (now?.channels && !(await ask(now))) return { written: false, ok: false, have: now };
 	const want = CodeplugImage.from(conv.image.bytes.slice(0, CODEPLUG_SPAN));
-	want.bytes.set(have.bytes.subarray(VFOS[0], VFOS[1]), VFOS[0]);
+	keepRadio(want.bytes, have.bytes);
 	const res = await tr.write(want, have, { progress: (d, n) => progress("writing", d, n) });
 	await tr.verify(want, res.plan, { progress: (d, n) => progress("checking", d, n) });
 	await tr.finish();

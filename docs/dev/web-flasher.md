@@ -61,7 +61,7 @@ radio. So the page sends nothing while the user switches loaders: the second ste
 finds the other receiver's loader, or in the second step no answer for a few seconds, stops until the user checks the
 radio and selects Continue again.
 
-Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Codeplug after
 an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
 (`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
 the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
@@ -598,7 +598,7 @@ writes without asking; without one it asks first:
 | 2. Recognize | `classify` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md) 2). A RadioFoundry codeplug, a blank chip or an unknown layout ends the step: nothing is written |
 | 3. Convert | `importStock`, the Codeplug Editor's conversion, with its counts and notes. No channels ends the step |
 | 4. Prepare | The settings area is claimed (`prepareStorage`), as before a codeplug restore |
-| 5. Write | The radio's bytes with the converted image over the codeplug's regions (`writeRanges`, as a Codeplug Editor write), in the 4 KB sectors that differ (`codeplugSectors`). The radio's own settings block, the VFO pair, the ID database area, RadioFoundry's own areas and protected data keep the radio's bytes |
+| 5. Write | The radio's bytes with the converted image over the codeplug's regions (`writeRanges`, as a Codeplug Editor write), in the 4 KB sectors that differ (`codeplugSectors`). The radio's own settings block, the VFO pair, the ID database area, RadioFoundry's own areas and protected data keep the radio's bytes. The codeplug settings area sent keeps the radio's own keys and takes the conversion's codeplug records (systems, tags, targets and the other families of [channel-modes.md](../spec/channel-modes.md) 3) in place of the old codeplug's (`conversionArea`). It is a valid area, so the radio takes it ([codeplug-settings.md](../spec/codeplug-settings.md) 6); a radio area of a newer version stays the radio's |
 | 6. Check | The span read back: every written sector holds its bytes (the VFO pair aside: a read shows the live VFOs), and the decoded codeplug has the converted counts. A mismatch is reported as a problem and the step stops |
 
 The backup's copy comes first because the backup ends by claiming the settings area. On a family whose stock tables
@@ -623,16 +623,16 @@ writes there. So the step needs no backup and loses nothing:
 | 0. Skip | Not an install, a radio that ran RadioFoundry before, or a board without a paged stock area (`calibration.area`) or a codeplug base |
 | 1. Read | The stock area as this visit's check step read it (`c.calArea`). Without one (the factory update mode route reads no data memory), RadioFoundry reads it over the CPS, area 1 at its physical addresses |
 | 2. Convert | `convertPagedStock`. No stock codeplug, or one without channels, ends the step |
-| 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back. A codeplug with channels already on the radio is replaced only when the user says so |
+| 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back (the VFO pair and the settings area as above). A codeplug with channels already on the radio is replaced only when the user says so |
 | 4. Check | The radio's codeplug read again and counted. A mismatch is reported as a problem |
 The HR_C7000 backend has no conversion: its stock codeplug stays in the data flash and in the backup
 (`original-channels.bin`), and `tools/backup_codeplug.py` ports it.
 
 The AnyTone update mode backend (`anytoneui.js`) reads before the install instead: RadioFoundry keeps its codeplug in
 its own NAND blocks and can't read the stock tables once it runs. Its optional `at_channels` step, before Connect,
-asks for the radio on in normal mode, reads what the zones reach through the radio's PC mode
-(`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
-(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Channels**, which runs
+asks for the radio on in normal mode, reads the zones, channels, scan lists, contacts, and RX group lists it holds
+through the radio's PC mode (`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
+(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Codeplug**, which runs
 steps 1 and 4-6 above with that converted image (`bringChannels` with `converted`): the original stays in the radio's
 NAND, so it runs without asking.
 

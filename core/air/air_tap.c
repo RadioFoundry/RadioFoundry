@@ -581,13 +581,18 @@ __attribute__((hot)) bool air_tap_poll(void)
 
 static uint32_t tap_now_us(void)
 {
-	return cfg->bb->now_us();
+	lock();
+	uint32_t t = cfg->bb->now_us();
+	unlock();
+	return t;
 }
 
 static bool tap_rx_load(uint32_t *w, uint32_t *s)
 {
+	lock();
 	*w = work_us;
 	*s = span_us;
+	unlock();
 	return true;
 }
 
@@ -595,8 +600,12 @@ static bool tap_rx_counts(air_rx_counts_t *c)
 {
 	if (!is_open)
 		return false;
-	*c = counts;
-	return true;
+	lock();
+	bool ok = is_open;
+	if (ok)
+		*c = counts;
+	unlock();
+	return ok;
 }
 
 static uint16_t tap_tx_settle_ms(void)
