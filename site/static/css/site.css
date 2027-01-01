@@ -514,6 +514,8 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .detect { margin: var(--space-3) 0 0; }
 .detect .btn { min-height: 0; padding: 0.15rem 0.5rem; color: var(--link); text-decoration: underline; }
 .build-image { margin-top: var(--space-3); }
+/* a file dragged over a drop zone (dom.js dropZone): an outline, so nothing under it moves */
+.drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
 .panel .panel { box-shadow: none; }
 .panel .panel > h3:first-child { margin-top: 0; }
 /* help: the reassurance stays on screen while the user works through it */
