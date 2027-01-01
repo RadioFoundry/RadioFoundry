@@ -176,7 +176,8 @@ without a profile, the word at 0xC000 does. `f4stub.py` does the same for the Ar
 
 `--replace-stage` writes the image as given over the BL2. It is for putting the manufacturer's firmware back through the stub:
 the radio then starts what the image holds at the application base, and RadioFoundry goes back in through the radio's
-factory update mode.
+factory update mode. A RadioFoundry image is still taken only with its BL2 (the install image): its application alone
+is refused, with or without the option.
 
 ### Older stubs
 

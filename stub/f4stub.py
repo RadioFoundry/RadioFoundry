@@ -1820,9 +1820,9 @@ def run(a, port, reopen, log=print):
             raise F4Error("which radio? pass --board (%s)" % ", ".join(sorted(BOARDS)))
         replace = getattr(a, "replace_stage", False)     # the manufacturer's firmware over the BL2, as given
         try:
-            data = stubtool.with_bl2(open(a.write_app, "rb").read(), None if replace else BOARDS[board].get("bl2"),
+            data = stubtool.with_bl2(open(a.write_app, "rb").read(), BOARDS[board].get("bl2"),
                                      stubtool.sibling_install(a.write_app), name=BOARDS[board]["name"], board_id=board,
-                                     log=log)
+                                     log=log, replace=replace)
         except stubtool.Refusal:
             leave_stub(radio, a, board, log)   # nothing written: back into the firmware as it was
             raise
@@ -3472,6 +3472,18 @@ def self_test():
                     else:
                         check(rc is None and of.erased == [],
                               "%s: the manufacturer's firmware without --replace-stage refused before any erase" % gb)
+                # RadioFoundry's application alone stays refused with --replace-stage: linked for the application
+                # base, it would start at the BL2's and crash
+                rpath = os.path.join(tmp, "rfoundry_app.bin")
+                tag = b"RadioFoundry\0" + stubtool.rfoundryboards.BOARDS[gb].debuglink_names[0].encode() + b"\0"
+                open(rpath, "wb").write(orig[:0x200] + tag + orig[0x200 + len(tag):])
+                rf = FakeF4(gstock(), flash_kb=gkb, target=gt.key)
+                try:
+                    rc = run(argparse.Namespace(**{**vars(oa), "write_app": rpath, "replace_stage": True}), rf, None, log=quiet)
+                except stubtool.Refusal:
+                    rc = None
+                check(rc is None and rf.erased == [],
+                      "%s: RadioFoundry's application alone refused with --replace-stage too, before any erase" % gb)
             image = with_stage(gb, app(300000, 3))
             nw, nk = r.write_image(gb, [(base, image)], backup_dir=tmp)
             first = sector_of(gt.sectors(gkb), base)[0]
