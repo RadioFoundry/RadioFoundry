@@ -4233,13 +4233,19 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	radio_t3v.last_tx_ms = now_ms != 0 ? now_ms : 1;
 }
 
+// A retune waits this long for a wake list: the stack's wake-up tries and their listens, then its stall bound
+#define RADIO_T3_WAKE_HOLD_MS	(DMR_CALL_WAKEUP_ATTEMPTS * (DMR_CALL_WAKEUP_LISTEN_MS + 60u) + DMR_CALL_TX_STALL_MS)
+
 static void t3_wake_done(uint8_t err, void *ctx)
 {
 	radio_sm_t *sm = ctx;
 	sm->t3_sending = false;
-	// To the engine at the next step (t3_ms_woke): sent; no outbound after the stack's wake-up; the modem refused it
+	sm->t3_waking = false;
+	// To the engine at the next step (t3_ms_woke): sent; a passing failure (no slot timing yet on a carrier just back,
+	// the channel busy, the modem restarting) tried again; anything else, no outbound
 	sm->t3_sent_report = (uint8_t)(3u + (err == DMR_TX_OK ? T3_WAKE_UP :
-					     err == DMR_TX_ERR_NO_REPEATER ? T3_WAKE_NO_ANSWER : T3_WAKE_REFUSED));
+					     err == DMR_TX_ERR_STALLED || err == DMR_TX_ERR_BUSY ||
+					     err == DMR_TX_ERR_MODEM_FAULT ? T3_WAKE_BUSY : T3_WAKE_NO_ANSWER));
 }
 
 // T3_ACT_WAKE: the hibernating TSCC woken by the engine's BS_Dwn_Act, after listen before talk. With the outbound
@@ -4247,22 +4253,24 @@ static void t3_wake_done(uint8_t err, void *ctx)
 // radio may not transmit (tx_check: as PTT)
 static void t3_wake(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 {
-	t3_wake_t r = T3_WAKE_REFUSED;
-	if (!sm->t3_tune_held && !t3_ptt_talking(sm) && tx_check(sm) == TXDENY_NONE) {
-		if (sm->t3_sending || dmr_call_data_busy() || !dmr_call_channel_clear(now_ms)) {
+	t3_wake_t r = T3_WAKE_REFUSED;	// PTT talking, or the radio may not transmit (as PTT)
+	if (!t3_ptt_talking(sm) && tx_check(sm) == TXDENY_NONE) {
+		if (sm->t3_tune_held || sm->t3_sending || dmr_call_data_busy() || !dmr_call_channel_clear(now_ms)) {
 			r = T3_WAKE_BUSY;	// a list in flight keeps the shared bursts; the engine asks again shortly
-		} else {
+		} else if (dmr_key(sm)) {
 			dmr_data_source_t src = { .next = t3_send_next, .done = t3_wake_done, .ctx = sm, .count = 1,
 						  .tag = "t3wake" };
 			memcpy(sm->t3_send_burst[0], a->burst, T3_CSBK_BYTES);
 			sm->t3_send_udt = false;
 			sm->t3_send_n = 1;
 			sm->t3_send_left = 1;
-			if (dmr_key(sm) && dmr_call_data_tx(&src)) {
+			if (dmr_call_data_tx(&src)) {
 				sm->t3_sending = true;
+				sm->t3_waking = true;
 				return;
 			}
 			sm->t3_send_left = 0;
+			r = T3_WAKE_BUSY;	// the stack took no list now
 		}
 	}
 	t3_ms_woke(&t3m, now_ms, r);
@@ -4785,6 +4793,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_sent_report = 0;
 	sm->t3_on = true;
 	sm->t3_sending = false;
+	sm->t3_waking = false;
 	sm->t3_tune_held = false;
 	sm->t3_term = false;
 	sm->t3_ptt_wait = false;
@@ -5788,7 +5797,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		t3_ms_level(&t3m, now_ms, sm->view.rssi_dbm);	// once a frame: the TSCC's or the one hunted or sampled
 	}
 
-	if (sm->t3_tune_held && ((!sm->t3_sending && !sm->t3_term) || now_ms - sm->t3_tune_ms >= RADIO_T3_TUNE_HOLD_MS)) {
+	if (sm->t3_tune_held && ((!sm->t3_sending && !sm->t3_term) ||
+				 now_ms - sm->t3_tune_ms >= (sm->t3_waking ? RADIO_T3_WAKE_HOLD_MS : RADIO_T3_TUNE_HOLD_MS))) {
 		t3_retune(sm, &sm->t3_tune_chan, sm->t3_tune_slot, now_ms);
 	}
 	if (sm->t3_fb == 2 && !(t3m.state == T3_CAMPED && t3m.confirmed) && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {

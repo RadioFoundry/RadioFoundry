@@ -3260,8 +3260,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			ms->weak_hold_until = 0;	// over: left set, it would read as ahead again 2^31 ms on
 		}
 		bool held = ms->weak_hold_until != 0;
+		// A sleeping TSCC is silent, not weak: its quiet reads as a low level, and leaving it would drop the flag
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held) {
+		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held && !hib_asleep(ms, now)) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {

@@ -918,7 +918,8 @@ confirmed. The standard gives a radio no way to tell a sleeping TSCC from one ou
 - **Hunts as for any TSCC lost.** T_Nosig without a PDU starts the hunt (6.3.3.1 c), and nothing is sent while hunting
   (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
   a grant is heard when the site wakes itself, and every `T3_HIB_PARK_MS` (30 s) makes one pass over the other
-  control channels. No fallback channel (12.5) while it does.
+  control channels. No fallback channel (12.5) while it does. A sleeping TSCC is silent, not weak: the radio doesn't
+  leave it for a stronger one (the weak threshold, 6.3.3.1 a) while it sleeps.
 - **Wakes it for an access.** A call, data, a status (an emergency's cancel too) or a registration due, asked while the
   TSCC is quiet (hunting from it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms, and none of that in the
   `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep), first wakes it. No
@@ -928,7 +929,10 @@ confirmed. The standard gives a radio no way to tell a sleeping TSCC from one ou
   With the outbound quiet, the stack first wakes it as it wakes a conventional repeater (`dmr_call`'s wake-up,
   `DMR_CALL_WAKEUP_ATTEMPTS` tries with a 360 ms listen each). Then the radio waits up to `T3_HIB_ALOHA_MS` (1 s) for
   its Aloha (camped: any PDU from it), and the access goes as usual (6.2.1.3). An access that ends meanwhile (PTT
-  released) ends the wake; another TSCC (C_MOVE, a vote, P_CLEAR) drops the flag.
+  released) ends the wake; another TSCC (C_MOVE, a vote, P_CLEAR) drops the flag. A failure that passes (the stack
+  busy, no slot timing yet, the modem restarting) sends the wake again; any other failure of the stack counts as no
+  outbound. A retune asked while the wake's bursts are with the stack waits for them, wake-up tries included, so
+  none goes out on another channel.
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only): no BS_Dwn_Act; the

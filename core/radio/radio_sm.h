@@ -669,6 +669,7 @@ typedef struct {
 	bool t3_sending;		// a burst list is with the stack: a retune would drop it, so it waits
 	bool t3_tune_held;		// a retune waiting for it: t3_tune_chan, t3_tune_slot, since t3_tune_ms
 	bool t3_term;			// an over the call timer ended: its terminator still on air, so nothing else goes
+	bool t3_waking;			// the list with the stack is a wake (its wake-up tries included): a retune waits longer
 	uint8_t t3_tune_slot;
 	t3_chan_t t3_tune_chan;
 	uint32_t t3_tune_ms;

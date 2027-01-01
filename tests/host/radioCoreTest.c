@@ -17600,9 +17600,20 @@ static void t3_hib_gsp(void)
 	run(60);
 }
 
-static void t3_hib_asleep(void)
+#define T3_HIB_CC2_HZ	(T3_RX_HZ + 500000u)
+static void t3_hib_asleep_on(bool second)
 {
 	t3_cp_zone(T3_OPT_PRIVATE, 3, 6, "Other");
+	if (second) {	// a second control channel, the hunt's pass goes to
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, 2, 0 };
+		uint32_t rx = T3_HIB_CC2_HZ, tx = rx + (T3_TX_HZ - T3_RX_HZ);
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + 1), c, sizeof(c));
+	}
 	req(RREQ_ZONE, 2);
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED);
@@ -17613,6 +17624,11 @@ static void t3_hib_asleep(void)
 	sim.ticks_only = false;
 	run(T3_NOSIG_MS + 4000);
 	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.hib && radio_t3v.fallback == 0);
+}
+
+static void t3_hib_asleep(void)
+{
+	t3_hib_asleep_on(false);
 }
 
 static unsigned t3_bs_act(void)
@@ -17686,6 +17702,47 @@ static void test_t3_hibernate(void)
 	CHECK(radio_t3v.state == T3_CAMPED && t3_sent(T3_OP_C_RAND) > rand && radio_t3v.ptt_wait);
 	req(RREQ_PTT, 0);
 	t3_site_run(600);
+	t3_cp_done();
+
+	// The modem rejects the wake's list: no outbound, as a wake unanswered (the flag dropped, the hunt goes on as for a
+	// lost TSCC), not a request the radio may not make
+	t3_hib_asleep();
+	unsigned fails = radio_t3v.wake_fails;
+	sim.reject_next = true;
+	req(RREQ_PTT, 1);
+	run(1500);
+	sim.reject_next = false;
+	CHECK(radio_t3v.wake_fails == fails + 1 && radio_t3v.ax_result == T3_RES_NO_ANSWER && !radio_t3v.hib);
+	req(RREQ_PTT, 0);
+	t3_cp_done();
+
+	// PTT pressed early in a pass (its first stop is the sleeping TSCC itself), released once the wake's list is on
+	// the air: the pass's next channel waits for the list (the stack's wake-up tries run past the usual hold), so no
+	// burst of it goes out on another site's inbound
+	t3_hib_asleep_on(true);
+	for (int i = 0; i < T3_HIB_PARK_MS / 10 && hw.rx_hz != T3_HIB_CC2_HZ; i++) {
+		run(10);
+	}
+	CHECK(hw.rx_hz == T3_HIB_CC2_HZ);
+	for (int i = 0; i < 200 && hw.rx_hz == T3_HIB_CC2_HZ; i++) {
+		run(10);
+	}
+	CHECK(hw.rx_hz == T3_RX_HZ);	// parked again: the next pass starts on it, T3_HIB_PARK_MS on
+	run(T3_HIB_PARK_MS + 600);
+	act = t3_bs_act();
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 100 && t3_bs_act() == act; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() > act && hw.rx_hz == T3_RX_HZ);
+	req(RREQ_PTT, 0);
+	bool held = false, moved_sending = false;
+	for (int i = 0; i < 400; i++) {
+		run(10);
+		held |= sm.t3_sending && sm.t3_tune_held;
+		moved_sending |= sm.t3_sending && hw.rx_hz != T3_RX_HZ;
+	}
+	CHECK(held && !moved_sending);	// the pass's retune asked meanwhile waited for the list
 	t3_cp_done();
 
 	// An emergency alarm taken, then the site sleeps again: the cancel wakes it as any status does
