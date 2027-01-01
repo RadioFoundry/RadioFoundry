@@ -91,8 +91,11 @@ Sequence numbers go on after the highest seen.
 between the chip and the MCU. A copy left out for one wrong read would let an older copy count, and its block would be
 free for the next write to erase. The layer therefore reads up to 3 times before it accepts any of these:
 
-- A bad-block mark that says the block is bad, or can't be read.
-- A tag that is neither blank nor valid.
+- A bad-block mark. It counts once two reads in a row agree, good or bad (a failed read says bad), so every mark is
+  read at least twice.
+- A tag that is neither blank nor valid. A blank one counts once two reads say so: a programmed page can read as all
+  0xFF, and the scan stops at the first blank tag of a block.
+- The data of a page whose tag doesn't check, read to move it. Two reads that give the same data settle it.
 - A last page whose data doesn't match its CRC. Two reads that give the same data settle it.
 - A first or last page that looks foreign or unreadable.
 
@@ -100,9 +103,10 @@ The method is the sector layer's ([nand-sectors.md](nand-sectors.md) 3), and the
 repeated read, the layer reads one byte of a neighboring page, which makes the chip load the page from the flash again.
 A page torn by a power cut reads wrong every time and is treated as torn.
 
-A mount reads nothing twice when every page and mark is good. Each bad block, and each torn page until its block is
-erased, costs up to 2 repeated reads in each check that meets it. In a `claimed` range, so does each page of someone
-else's data where a tag would be. `nand_blocks_stats_t.rereads` counts them.
+When every page and mark is good, a mount repeats only the second read of each mark and one read of each block's first
+blank tag. Each bad block, and each torn page until its block is erased, costs up to 2 more repeated reads in each
+check that meets it. In a `claimed` range, so does each page of someone
+else's data where a tag would be. `nand_blocks_stats_t.rereads` counts them, except a mark's second read.
 
 The same repeats apply to the tags read while a copy is written. The commit depends on one of them: when the writes left
 the last page erased, the layer reads its tag to learn whether the page still has to be programmed.
@@ -154,7 +158,7 @@ storage claim ([settings-store.md](settings-store.md) 5), never on its own.
 | | |
 |---|---|
 | RAM | 2 bytes per logical block, 1 per physical block, about 28 bytes of state: 416 bytes for 128 logical blocks (16 MB with 2 KB pages) in 160 physical; one page more (2 KB or 4 KB) with the page buffer. With 4 KB pages a logical block holds twice as much, so the same device needs half the blocks |
-| Mount | 2 spare-area reads per block, and one page read per complete copy. Repeated reads only for what doesn't read as good (section 3) |
+| Mount | 2 spare-area reads per block, a second read of each bad-block mark and of each block's first blank tag, and one page read per complete copy. Repeated reads only for what doesn't read as good (section 3) |
 | Part of a page written | The range read once, then the page's 16-byte tag and its data. For a whole page, or a page the open copy has erased, only the range |
 | A write that is refused or changes nothing | The range read twice |
 | A 4 KB sector erased | The 16-byte tag of each of its pages read, then the copy if one of them isn't erased |
@@ -181,11 +185,11 @@ already there kept, a factory bad block and the blocks past the region untouched
 retired), `tail_reserved` and `claimed` ranges, and a power cut at every operation of a script for each kind of torn
 page: after each, every logical block holds what it held after some call, whole, and none older than the last sync
 that returned. Then a mount in which one read goes wrong, at every read in turn (the read fails, one byte is wrong with
-the read reported good, or the chip's buffer holds a wrong byte until another page is read), on rewritten blocks with a
-bad one, with a half-made copy, and after a torn last page: every block right in that start, and still right after
-writes that take the free blocks and another start. A start without a fault repeats only the reads of the bad block's
-mark and the torn page. Then one wrong read at every read of a write and its sync: what the sync said is kept is there
-after the next start. Last, the same for writes that cover part of a page (a block's first, middle, and last page, two
+the read reported good, the chip's buffer holds a wrong byte until another page is read, or every byte reads 0xFF), on
+rewritten blocks with a bad one, with a half-made copy, and after a torn last page: every block right in that start,
+and still right after writes that take the free blocks and another start. A start without a fault repeats only the
+reads of the marks, the first blank tags and the torn page. Then one wrong read at every read of a write and its sync:
+what the sync said is kept is there after the next start. Last, the same for writes that cover part of a page (a block's first, middle, and last page, two
 pages, pages never programmed, and pages whose tag is damaged or gives a wrong CRC): the write is kept as asked, every
 page on the chip matches the CRC in its tag, and the next start finds every block. With good tags and no wrong
 read, these writes read nothing twice. The same again for a write and an erase that change a single byte, and for a write

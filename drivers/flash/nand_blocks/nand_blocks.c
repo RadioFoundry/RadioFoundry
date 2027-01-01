@@ -169,14 +169,19 @@ static tag_state_t read_tag_once(nand_blocks_t *nb, uint32_t page, tag_t *t)
 	return TAG_VALID;
 }
 
+// A blank tag counts once two reads say so: a misread can return all 0xFF, and a page taken for blank is taken as
+// erased
 static tag_state_t read_tag(nand_blocks_t *nb, uint32_t page, tag_t *t)
 {
-	unsigned n = 0;
+	unsigned n = 0, blanks = 0;
 	tag_state_t st;
 	do {
 		st = read_tag_once(nb, page, t);
-	} while (st == TAG_INVALID && again(nb, page, &n));
-	return st;
+		if (st == TAG_BLANK && ++blanks == 2u) {
+			return TAG_BLANK;
+		}
+	} while (st != TAG_VALID && again(nb, page, &n));
+	return st == TAG_BLANK ? TAG_INVALID : st;
 }
 
 // A page's data as the chip reads it now (NAND_SECTORS_NO_PAGE: all 0xFF): its CRC-32 in was. Then with len bytes of data
@@ -216,20 +221,23 @@ static bool read_content_once(nand_blocks_t *nb, uint32_t page, uint16_t col, co
 	return true;
 }
 
-// The same, checked: the page's data has the CRC its tag gives (dcrc), or two reads, each from the flash, gave the same
-// data. So a page whose tag is wrong can still be written and moved, and gets a tag that matches
-static bool read_content(nand_blocks_t *nb, uint32_t page, uint32_t dcrc, uint16_t col, const uint8_t *data, uint32_t len,
-			 content_t *o)
+// The same, checked: the page's data has the CRC its tag gives (dcrc, if the tag checks: known), or two reads, each
+// from the flash, gave the same data. So a page whose tag is wrong can still be written and moved, and gets a tag that
+// matches. Without a known CRC, one read isn't enough: a misread can return all 0xFF, the CRC a tag that doesn't check
+// is read with
+static bool read_content(nand_blocks_t *nb, uint32_t page, uint32_t dcrc, bool known, uint16_t col, const uint8_t *data,
+			 uint32_t len, content_t *o)
 {
-	unsigned n = 0;
-	uint32_t seen[2] = { dcrc, dcrc };
+	unsigned n = 0, have = 0;
+	uint32_t seen[2] = { 0, 0 };
 	do {
 		if (read_content_once(nb, page, col, data, len, o)) {
-			if (o->was == dcrc || o->was == seen[0] || o->was == seen[1]) {
+			if ((known && o->was == dcrc) || (have > 0 && o->was == seen[0]) || (have > 1 && o->was == seen[1])) {
 				return true;
 			}
 			seen[1] = seen[0];
 			seen[0] = o->was;
+			have++;
 		}
 	} while (again(nb, page, &n));
 	return false;
@@ -487,7 +495,7 @@ static bool old_page(nand_blocks_t *nb, uint16_t q, uint32_t *src, uint32_t *dcr
 	*dcrc = t.dcrc;
 	if (st == TAG_INVALID) {
 		content_t o;
-		if (!read_content(nb, *src, t.dcrc, 0, NULL, 0, &o)) {
+		if (!read_content(nb, *src, t.dcrc, false, 0, NULL, 0, &o)) {
 			nb->stats.lost++;
 			return false;
 		}
@@ -537,6 +545,9 @@ static bool close_open(nand_blocks_t *nb)
 		// The writes passed the last page leaving it erased: it is programmed erased now, with the commit
 		tag_t t;
 		tag_state_t st = read_tag(nb, page_of(nb, nb->open_p, last), &t);
+		if (st == TAG_INVALID) {
+			return false;		// no commit page: the older copy would count at the next start
+		}
 		if (st == TAG_BLANK && !program(nb, last, NAND_SECTORS_NO_PAGE, 0, NULL, 0, ff_crc(nb), true)) {
 			return false;
 		}
@@ -594,8 +605,8 @@ static bool put_page(nand_blocks_t *nb, const place_t *at, const uint8_t *data, 
 	uint32_t src = len == page_size(nb) ? NAND_SECTORS_NO_PAGE : current(nb, l, p);
 	tag_t t;
 	content_t o;
-	read_tag(nb, src, &t);
-	if (!read_content(nb, src, t.dcrc, col, data, len, &o)) {
+	bool known = read_tag(nb, src, &t) != TAG_INVALID;
+	if (!read_content(nb, src, t.dcrc, known, col, data, len, &o)) {
 		nb->stats.errors++;
 		return false;		// the page's old bytes can't be read: this write fails, the open copy goes on
 	}
@@ -671,7 +682,7 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 				newest = b;
 			}
 			content_t o;
-			if (t.logical >= nb->blocks || !read_content(nb, page_of(nb, b, last), t.dcrc, 0, NULL, 0, &o) ||
+			if (t.logical >= nb->blocks || !read_content(nb, page_of(nb, b, last), t.dcrc, true, 0, NULL, 0, &o) ||
 			    o.was != t.dcrc) {
 				nb->stats.torn++;	// cut while its last page was programmed: the copy never took over
 				continue;
@@ -775,15 +786,21 @@ static write_t compare_once(nand_blocks_t *nb, uint32_t addr, const uint8_t *in,
 	return set != 0 ? WRITE_REFUSED : diff != 0 ? WRITE_CHANGES : WRITE_SAME;
 }
 
-// A write that is refused or changes nothing isn't made, so two reads in a row must say so
+// A write that is refused or changes nothing isn't made, so two reads in a row must say so. The confirming read isn't
+// counted in rereads, only one after two reads disagreed
 static write_t compare(nand_blocks_t *nb, uint32_t page, uint32_t addr, const uint8_t *in, uint32_t len)
 {
 	unsigned n = 0;
+	uint16_t reads = 0;
 	write_t before, w = WRITE_NONE;
 	do {
 		before = w;
 		w = compare_once(nb, addr, in, len);
-	} while (w != WRITE_CHANGES && w != before && page != NAND_SECTORS_NO_PAGE && again(nb, page, &n));
+	} while (w != WRITE_CHANGES && w != before && page != NAND_SECTORS_NO_PAGE &&
+		 nand_sectors_again(nb->dev, page, &n, &reads));
+	if (reads > 1u) {
+		nb->stats.rereads = (uint16_t)(nb->stats.rereads + reads - 1u);
+	}
 	return w;
 }
 

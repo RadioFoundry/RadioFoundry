@@ -32,8 +32,8 @@ static uint32_t rec(void)
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
 // How a read of a good page goes wrong: it fails; one byte is wrong and the read reported good; the same, but the chip's
-// buffer holds the wrong byte, so the page reads wrong until another one has been read
-typedef enum { MISREAD_FAIL, MISREAD_BYTE, MISREAD_BUFFER, MISREAD_MODES } misread_t;
+// buffer holds the wrong byte, so the page reads wrong until another one has been read; every byte reads 0xFF
+typedef enum { MISREAD_FAIL, MISREAD_BYTE, MISREAD_BUFFER, MISREAD_BLANK, MISREAD_MODES } misread_t;
 
 typedef struct {
 	uint16_t ppb, blocks;
@@ -105,6 +105,10 @@ static bool bus_read(uint32_t page, uint32_t column, uint8_t *out, uint32_t len)
 		uint32_t at = rnd() % len;
 		if (nand.misread == MISREAD_FAIL) {
 			return false;
+		}
+		if (nand.misread == MISREAD_BLANK) {
+			memset(out, 0xFF, len);
+			return true;
 		}
 		if (nand.misread == MISREAD_BUFFER) {
 			nand.stuck_page = page;
@@ -986,7 +990,7 @@ static void region_copy(bool keep)
 // One read of a mount goes wrong though the page is good, at every read in turn and in each way: every block is right in
 // that start, and still after writes that take the free blocks and a clean start. No block is taken for bad or foreign
 // and no good copy for a torn one, but a copy torn by a power cut still is. A start without a wrong read repeats only
-// the reads of what is wrong every time (rereads: how many)
+// the reads of what is wrong every time and of blank tags, once each (rereads: how many)
 static void misread_everywhere(const char *name, uint16_t bad, uint16_t torn, uint16_t rereads)
 {
 	uint32_t starts = 0, wrong = 0, stayed = 0, refused = 0, miscounted = 0;
@@ -1039,11 +1043,11 @@ static void test_misreads(void)
 	for (uint32_t i = 0; i < 6; i++) {
 		CHECK(replace(i % 4u * bsize() + i % 4u * NAND_BLOCKS_SECTOR, i + 40) && nand_blocks_sync(&nb));
 	}
-	misread_everywhere("rewritten blocks", 1, 0, 2);	// the bad block's mark
+	misread_everywhere("rewritten blocks", 1, 0, 8);	// the bad block's mark and blank tags
 	uint8_t s[NAND_BLOCKS_SECTOR];
 	fill(s, sizeof(s), 50);
 	CHECK(remount() && nand_blocks_replace(&nb, 0, s) && nand_blocks_replace(&nb, NAND_BLOCKS_SECTOR, s));
-	misread_everywhere("a half-made copy", 1, 0, 2);
+	misread_everywhere("a half-made copy", 1, 0, 7);
 
 	// The newest copy's last page torn by a power cut: its data cut short, then the whole page unreadable. The copy
 	// before it counts
@@ -1061,7 +1065,7 @@ static void test_misreads(void)
 		bool ok = nand_blocks_replace(&nb, 2u * bsize() - NAND_BLOCKS_SECTOR, s);
 		CHECK(!(nand_blocks_sync(&nb) && ok) && nand.off);
 		misread_everywhere(tear == TEAR_ECC ? "an unreadable last page" : "a torn last page", 0, tear == TEAR_DATA,
-				   tear == TEAR_DATA ? 1 : 2);	// torn data: the second read gives the same
+				   tear == TEAR_DATA ? 8 : 9);	// torn data: the second read gives the same
 	}
 }
 
@@ -1515,17 +1519,18 @@ static bool clear_bits(uint32_t addr, uint32_t len)
 static void test_misread_part_page(void)
 {
 	// spoil: a byte of page 5's tag wrong in the flash, the data good: 9 the page's sequence number (its tag no longer
-	// checks), 1 the data CRC in a tag that checks. rereads: what that costs without any wrong read
-	static const struct { const char *name; uint8_t page; uint16_t col, len; uint8_t spoil, rereads; } at[] = {
-		{ "a block's first page", 0, 300, 200, 0, 0 },
-		{ "a page inside", 3, 0, 512, 0, 0 },
-		{ "a block's last page", 7, 300, 200, 0, 0 },
-		{ "two pages", 4, 1900, 600, 0, 0 },
-		{ "a page never written", 8 + 5, 300, 200, 0, 0 },
-		{ "a last page never written", 8 + 7, 300, 200, 0, 0 },
-		{ "a page whose tag gives a wrong CRC", 5, 300, 200, 1, 1 },
-		{ "a page whose tag doesn't check", 5, 300, 200, 9, 3 },
-		{ "a page before one whose tag doesn't check", 3, 300, 200, 9, 3 },
+	// checks), 1 the data CRC in a tag that checks. rereads: what that costs without any wrong read, with 2 KB and 4 KB
+	// pages (a blank tag is read twice)
+	static const struct { const char *name; uint8_t page; uint16_t col, len; uint8_t spoil, rereads[2]; } at[] = {
+		{ "a block's first page", 0, 300, 200, 0, { 0, 0 } },
+		{ "a page inside", 3, 0, 512, 0, { 0, 0 } },
+		{ "a block's last page", 7, 300, 200, 0, { 0, 0 } },
+		{ "two pages", 4, 1900, 600, 0, { 0, 0 } },
+		{ "a page never written", 8 + 5, 300, 200, 0, { 5, 6 } },
+		{ "a last page never written", 8 + 7, 300, 200, 0, { 5, 6 } },
+		{ "a page whose tag gives a wrong CRC", 5, 300, 200, 1, { 1, 1 } },
+		{ "a page whose tag doesn't check", 5, 300, 200, 9, { 3, 3 } },
+		{ "a page before one whose tag doesn't check", 3, 300, 200, 9, { 3, 3 } },
 	};
 	start(8, 8, 3);
 	for (uint32_t a = 0; a < bsize(); a += NAND_BLOCKS_SECTOR) {
@@ -1557,7 +1562,7 @@ static void test_misread_part_page(void)
 				bool ok = clear_bits(addr, at[k].len);
 				if (n == 0) {
 					total = nand.reads - reads;
-					CHECK(ok && nb.stats.rereads == at[k].rereads);
+					CHECK(ok && nb.stats.rereads == at[k].rereads[sim_page != NAND_SECTORS_PAGE_MIN]);
 				}
 				nand.misread_at = 0;
 				nand.stuck_page = NAND_SECTORS_NO_PAGE;

@@ -1160,7 +1160,7 @@ static void test_misreads(void)
 		CHECK(rewrite_both(i % 7, i + 40));
 	}
 	CHECK(erase_both(2 * NAND_SECTORS_SECTOR));
-	misread_everywhere("rewritten sectors", 0, 9, 11);	// the bad block's mark and the blank pages
+	misread_everywhere("rewritten sectors", 0, 7, 9);	// the bad block's mark and the blank pages
 
 	// A block with one page in use: nothing else in it says whose it is
 	fresh(6, 8, 4);
