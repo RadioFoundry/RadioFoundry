@@ -3054,7 +3054,7 @@ static void line_in(void)
 #endif
 
 #if CONFIG_APRS || CONFIG_CROSSBAND
-bool d578uv_line_in(bool on)
+bool d578uv_line_in(bool on, bool boost)
 {
 	if (!on) {
 		if (aux == AUX_LINE && fm_keyed()) {
@@ -3066,10 +3066,12 @@ bool d578uv_line_in(bool on)
 		return false;
 	}
 	line_in();
-#if D578UV_RF_WX
+#if !D578UV_RF_WX
+	(void)boost;
+#else
 	// APRS's tones: one coarse drive step up on a WX4818N (AFSK_AMP_NOMINAL_WX is the level with it); mic_again()
-	// puts the drive back
-	if (IS_WX(0) && wx_drive != 0) {
+	// puts the drive back. The step raises the chip's deviation limit too, so a relay's voice goes without it
+	if (boost && IS_WX(0) && wx_drive != 0) {
 		uint16_t d = (uint16_t)(wx_drive + WX_LINE_BOOST);
 		wx4818n_tx_drive(&wx[0], d > WX_DRIVE_MAX ? WX_DRIVE_MAX : d, wx_level);
 	}
