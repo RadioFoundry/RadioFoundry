@@ -152,14 +152,21 @@ marked as software's (`power_key`), which holds the latch even if the key is let
 start that follows reports the cause `power`, since the words were cleared.
 
 `boards/db25d/tests/bootDb25dTest.c` tests the BL2's part on the host. Reported by an owner: a BL2 that drove PTB13
-high first thing started the radio the moment the supply was connected, so the SoC runs with the key up. Unverified on the
-radio:
+high first thing started the radio the moment the supply was connected, so the SoC runs with the key up. Checked on a
+radio (2027-01-01):
 
-- The rule above: it hasn't run on a radio yet.
+- Switched off, then the supply disconnected and connected again with the key up: the radio stays off until the key
+  is pressed. That start reports `power`.
+- An install's restart and the debug link's reboot come back without a press. The reboot reports `software`,
+  `debuglink` and `warm` 1, so the IAP loader left the restart cause's words alone.
+
+Unverified on the radio:
+
+- A watchdog restart, and a supply dip with the radio on or off.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
   next press is a start with the key down.
-- That every build of the IAP loader leaves the restart cause's words alone, as the `warm` cause after a watchdog
-  restart (3.2) says this one does. If a loader clears them, every restart with the key up waits for the power key: a
+- That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
+  loader clears them, every restart with the key up waits for the power key: a
   reboot, an install's restart, the watchdog.
 - How long the words outlast a lost supply. A radio that was on when the supply went starts again on its own if the
   supply comes back before the memory has lost them.
