@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { stockLayoutOf, stockSource, savedStock, channelsWanted, readSpan, convertStock, imageCounts, migrationSectors, checkMigration } from "../static/js/flasher/migrate.js";
 import { VFOS } from "../static/js/codeplug/transport.js";
 import { CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
+import { KV_ADDR, decodeArea, putArea, KEY } from "../static/js/codeplug/kv.js";
 import { STOCK } from "../static/js/codeplug/stock_tyt.js";
 import { Stock, uv380 } from "./stockfix.mjs";
 
@@ -129,6 +130,25 @@ test("the write keeps the radio's bytes outside the codeplug's regions", () => {
 	// the codeplug's regions end at 0xAEE60: the stock tables past them (this family's channels) stay as they were
 	for (const [a] of sectors) assert.ok(a < 0xAF000, `sector 0x${a.toString(16)} is past the codeplug's regions`);
 	assert.deepEqual(imageCounts(after), c.counts);
+});
+
+test("the radio's settings area stays when the converted image has none; a valid one is written", () => {
+	const s = uv380();
+	const radio = s.b.slice(0, readSpan(null));
+	putArea(radio, [{ key: KEY.callEndTone, value: new Uint8Array([1]) }]);	// RadioFoundry ran on this radio before
+	const c = convertStock(s.b, WIDE);
+	assert.equal(decodeArea(c.image).state, "empty");
+	const sectors = migrationSectors(c.image, radio);
+	// the radio would keep its own area at the commit (codeplug-settings.md 6): a write of it would fail the check
+	assert.ok(!sectors.some(([a]) => a === KV_ADDR));
+	const after = written(radio, sectors);
+	assert.deepEqual(decodeArea(after).entries, decodeArea(radio).entries);
+	assert.equal(checkMigration(sectors, after, c.counts).ok, true);
+	const image = c.image.slice();
+	putArea(image, [{ key: KEY.batteryTone, value: new Uint8Array([1]) }]);
+	const own = migrationSectors(image, radio);
+	assert.ok(own.some(([a]) => a === KV_ADDR));
+	assert.deepEqual(decodeArea(written(radio, own)).entries, decodeArea(image).entries);
 });
 
 test("the check doesn't count the live VFOs a read shows", () => {

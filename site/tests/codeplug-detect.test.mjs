@@ -17,6 +17,7 @@ import { CH_SIZE, GENERAL, channelAddr } from "../static/js/codeplug/records.js"
 import { STOCK, RDT_HEADER } from "../static/js/codeplug/stock_tyt.js";
 import { CpsSerial } from "../static/js/codeplug/transport.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
+import { decodeArea, putArea, KEY } from "../static/js/codeplug/kv.js";
 import { openFile, saveBytes, tftpBytes } from "../static/js/editor/files.js";
 import { makeBundle, openBundle } from "../static/js/flasher/backup.js";
 import { targets } from "../static/js/flasher/restore.js";
@@ -180,6 +181,18 @@ test("writeConverted: asks before it replaces a codeplug with Chinese names, and
 	assert.deepEqual([no.asked, no.r.written, no.writes], [[CHINESE.length], false, 0]);
 	const yes = await install(true);
 	assert.deepEqual([yes.asked, yes.r.written, yes.r.ok, yes.r.have], [[CHINESE.length], true, true, conv.counts]);
+});
+
+test("writeConverted: the radio's settings area stays when the converted image has none, and the check passes", async () => {
+	const mine = encode(build(CHINESE));
+	putArea(mine.bytes, [{ key: KEY.callEndTone, value: new Uint8Array([1]) }]);
+	const image = encode(build(["臺灣轉發"]));
+	assert.equal(decodeArea(image.bytes).state, "empty");
+	const conv = { image, counts: { channels: 1, contacts: 1, rxLists: 1, zones: 1 }, notes: [] };
+	const radio = new FakeCpsRadio({ board: "Radio 1", base: 0x700000, end: 0xF00000, image: mine.bytes, cable: true });
+	const r = await writeConverted(new CpsSerial(radio.stream(), { cable: true }), RADIOS, conv);
+	assert.deepEqual([r.written, r.ok, r.have], [true, true, conv.counts]);
+	assert.deepEqual(decodeArea(radio.spi.subarray(0x700000)).entries, decodeArea(mine.bytes).entries);
 });
 
 test("a codeplug with Chinese names wins over the stock bytes it hasn't overwritten", async () => {
