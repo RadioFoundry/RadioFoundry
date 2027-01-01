@@ -551,6 +551,7 @@ static void testSquelch(void)
 #define LPF_HALF	120
 #define SYMS_MAX	6000
 #define TRIALS		8
+#define DATA_RUNS	200
 #define WAVE_MAX	(SYMS_MAX * 100 + 2 * LEAD)
 static double wave[WAVE_MAX];
 static uint32_t wave_n;
@@ -677,8 +678,20 @@ static void sm_voice(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 }
 static const nxdn_call_sink_t sm_sink = { sm_start, sm_update, sm_voice, sm_end };
 
+static uint32_t sm_syncs;	// syncs the soft modem gave, true or not
+static uint32_t sm_syms;	// symbols it gave
+static uint32_t sm_place;	// where in a frame the first sync came
+static uint32_t sm_off;		// syncs anywhere else
 static void out_chunk(const air_chunk_t *c, void *ctx)
 {
+	if (c->sync_at >= 0) {
+		uint32_t at = (sm_syms + (uint32_t)c->sync_at) % NXDN_FRAME_SYMS;
+
+		if (sm_syncs++ == 0)
+			sm_place = at;
+		sm_off += at != sm_place;
+	}
+	sm_syms += c->nsyms;
 	air_framer_rx(ctx, c);
 }
 
@@ -787,9 +800,83 @@ static void testSoftModem(bool rate9600, uint32_t rate, uint16_t hp_hz, bool chi
 		if (found == TRIALS && last_found == si - 1)
 			last_found = si;
 	}
-	CHECK(last_whole >= 2 && last_found >= 6, "every call whole up to step %d, found up to step %d", last_whole, last_found);
+	CHECK(last_whole >= 3 && last_found >= 6, "every call whole up to step %d, found up to step %d", last_whole, last_found);
 	printf("    break points: every call whole up to %.0f counts, every call found up to %.0f counts\n",
 	       last_whole >= 0 ? sigmas[last_whole] : -1.0, last_found >= 0 ? sigmas[last_found] : -1.0);
+}
+
+// Three minutes of nothing but noise, of a tap of known and of unknown scale: the short patterns match it now and then,
+// but no call starts
+static void testSoftModemNoise(bool rate9600)
+{
+	static uint8_t fbuf[NXDN_FRAME_BYTES];
+	static int8_t fsoft[NXDN_FRAME_SYMS];
+	static nxdn_call_rx_t c;
+	static int16_t in[8000];
+	const air_mode_t *mode = rate9600 ? &nxdn_air_mode_9600 : &nxdn_air_mode;
+
+	for (uint8_t known = 0; known < 2; known++) {
+		air_softmodem_t m;
+		air_framer_t fr;
+
+		memset(&sm, 0, sizeof(sm));
+		sm_syncs = 0;
+		nxdn_call_rx_init(&c, NXDN_RAN_ANY, &sm_sink, NULL);
+		air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
+		CHECK(air_softmodem_rx_open(&m, &mode->profile, 8000, known ? 3000 : 0, 0, out_chunk, &fr), "open");
+		for (uint32_t s = 0; s < 180; s++) {
+			for (uint32_t i = 0; i < 8000; i++)
+				in[i] = (int16_t)lround(4000 * gauss());
+			air_softmodem_rx(&m, in, 8000, 0x10000000u + s * 1000000u);
+		}
+		printf("  noise only, %u bit/s, scale %s: %u syncs in 3 min\n", rate9600 ? 9600 : 4800, known ? "known" : "unknown",
+		       (unsigned)sm_syncs);
+		CHECK(sm_syncs <= 9 && sm.starts == 0, "noise: %u syncs, %u calls", (unsigned)sm_syncs, sm.starts);
+	}
+}
+
+// Clean frames of random data: the soft modem syncs on each frame's sync word, and next to never on the data between two,
+// which would move the timing of the rest of the frame. lost: one sync word in that many is broken, as in a fade (0: none).
+// spaced: the profile gives its sync spacing
+static void testSoftModemData(uint32_t lost, bool spaced, uint32_t max_off)
+{
+	static uint8_t fbuf[NXDN_FRAME_BYTES];
+	static int8_t fsoft[NXDN_FRAME_SYMS];
+	static nxdn_call_rx_t c;
+	static air_profile_t prof;
+	const air_profile_t *p = &prof;
+	const air_sync_t *s = &p->sync[0];
+	uint32_t frames = 0, sent = 0, syncs = 0, off = 0;
+
+	prof = nxdn_air_mode.profile;
+	if (!spaced)
+		prof.sync_any_syms = 0;
+	for (uint32_t run = 0; run < DATA_RUNS; run++) {
+		air_softmodem_t m;
+		air_framer_t fr;
+
+		air_n = 0;
+		while (air_n + NXDN_FRAME_SYMS <= SYMS_MAX) {
+			bool sync = !lost || air_n / NXDN_FRAME_SYMS % lost != lost - 1;
+
+			for (uint16_t i = 0; i < NXDN_FRAME_SYMS; i++)
+				air[air_n++] = sync && i < s->nsyms ? air_sym_get(s->syms, i) : (uint8_t)(rng() & 3);
+			frames++;
+			sent += sync;
+		}
+		modulate(p, false);
+		sample_tap(8000, run * 7u % (FS / 8000), TAP_HI, 2000, 300, 0);
+		sm_syncs = sm_syms = sm_off = 0;
+		nxdn_call_rx_init(&c, NXDN_RAN_ANY, &sm_sink, NULL);
+		air_framer_init(&fr, &nxdn_air_mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
+		CHECK(air_softmodem_rx_open(&m, p, 8000, 0, 0, out_chunk, &fr), "open");
+		air_softmodem_rx(&m, tap, (uint16_t)tap_n, 0x10000000u);
+		syncs += sm_syncs - sm_off;
+		off += sm_off;
+	}
+	printf("  random data, 4800 bit/s, %u syncs in %u frames: %u found, %u false\n", (unsigned)sent, (unsigned)frames,
+	       (unsigned)syncs, (unsigned)off);
+	CHECK(syncs + max_off >= sent && off <= max_off, "%u of %u syncs, %u false", (unsigned)syncs, (unsigned)sent, (unsigned)off);
 }
 
 // 9600 bit/s behind a board's table (rx_eq) keeps the integrate and dump
@@ -1024,9 +1111,14 @@ int main(void)
 	testSoftModem(false, 8000, 0, false, 0, true);
 	testSoftModem(true, 16000, 0, false, 0, true);
 	testSoftModem(true, 8000, 0, true, 0, false);	// the HR_C tap's rate
+	testSoftModemNoise(false);
+	testSoftModemNoise(true);
 	testSoftModemTable();
 	testSoftModem(false, 8000, 0, false, 370, false);
 	testSoftModem(false, 8000, 0, true, 370, false);
+	testSoftModemData(0, true, 5);
+	testSoftModemData(3, true, 10);
+	testSoftModemData(3, false, 15);
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

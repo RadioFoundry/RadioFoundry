@@ -113,8 +113,26 @@ On Home, type the number. Find lists "Talk to TG 3100" and "Private call 3100" (
 Focus one and press **PTT** for one call, or **OK** for now.
 
 On a trunked channel, Find also lists "Phone call 5551234" last: **PTT** on it calls that number through the system's
-telephone gateway (the system refuses it when it has none). A call from the telephone network shows the caller's
-number, or "Phone line" when the system didn't send one.
+telephone gateway (the system refuses it when it has none; not in every radio's default image, see the
+[feature matrix](../feature-matrix.md)). In Find, \* types a star, and # types a hash once the number has a \* or #. To start a number with \* (\*43), hold # and pick **Type a number...** first. During the call the screens show
+"Phone 5551234". A call from the telephone network shows the caller's number, or "Phone line" when the system didn't
+send one.
+
+A press of **PTT** on that row dials: you don't need to hold it while the number goes through. Home shows TX Request,
+then Calling while it rings, and **Back** on Home cancels until the call is answered. A telephone call stays up between
+overs, and **PTT** talks over the far end as on a telephone (you don't hear them while you talk). Press **Back** on
+Home to hang up, as the hint line says, also while the far end talks. "Call ended" shows when a telephone call ends,
+whoever ended it. A private call between radios needs no hanging up: it ends on its own after its last over.
+
+A call that doesn't go through says why, for a radio or a telephone number:
+
+| Shown | Meaning |
+|---|---|
+| Busy | the called radio or number is busy |
+| Not reachable | the called radio isn't on the system |
+| System busy | no channel or telephone line is free, or the telephone call couldn't be placed |
+| Call refused | the called party or the system refused the call |
+| No answer | it rang and nobody answered |
 
 ## Replying
 
@@ -218,8 +236,8 @@ On a DMR channel, **\*** opens these tiles:
 | Key | Tile | What it does |
 |---|---|---|
 | **1** | Power | Steps through the radio's lowest level, its default and its highest ([power levels](16-battery-and-power.md#transmit-power)) |
-| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set |
-| **3** | Color | Opens the color code editor |
+| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set. On a trunked channel it shows Auto and is off: the system sets the slot |
+| **3** | Color | Opens the color code editor. On a trunked channel it shows Auto and is off, as Slot |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
 | **5** | DMon | Digital monitor on or off |
 | **6** | Privacy | Privacy on or off. In the VFO this tile is TX freq ([Split](07-channels-zones-vfo.md#split-repeater-offset)) |
@@ -281,7 +299,7 @@ The beep at the end of a call you hear is the call end tone. The channel's **Tal
 ## Digital monitor
 
 Digital monitor plays every call on this frequency: any talkgroup, either timeslot, any color code. It plays one
-call at a time, the first it hears, until that call ends. The call screen shows the call's timeslot, and its color code
+call at a time, the first it hears, until that call ends. Home shows the call's timeslot, and its color code
 when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel to that timeslot and color code
 (**\***, **2** and **\***, **3**).
 
@@ -301,7 +319,11 @@ repeater for voice or data if it has not heard it.
 
 On a [Tier III trunked channel](#setting-one-up) digital monitor follows calls on every talkgroup of the system, not
 only the channel's RX group list. It still plays only the system's calls, on their own timeslot. While it plays one,
-**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made).
+**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made). If
+you pick another contact or ID first, **PTT** leaves the call and calls the one you picked. Turning digital monitor
+off, or picking another talkgroup, leaves at once a call the radio no longer listens to (after your over, if you are
+talking). Turn monitor back on or pick that talkgroup while the call goes on, and the radio joins it again. Between
+calls a trunked channel plays and shows nothing: the radio only hears calls the system sends it to.
 
 ## Privacy
 
@@ -396,7 +418,8 @@ and one of these asks for it:
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
 without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+talker alias. Some radios send it only after the first seconds of a call, or not at all: [Radios](23-radios.md) says
+which.
 
 ## Talker alias
 
@@ -454,6 +477,11 @@ A DMR Tier III trunked system gives out a channel for each call. The radio stays
 registers there, and goes to the channel the system grants. The system sets the frequency, slot and color code of each
 call, so a trunked channel has none of its own.
 
+A conventional DMR channel can't transmit on a frequency that carries a trunked system's control channel, because the
+system drops conventional calls there. When the radio hears the control channel, **PTT** gives the deny tone and the
+screen says **Trunked system heard**. Use a trunked channel for that system instead. In an emergency the radio
+transmits anyway.
+
 What has been checked on each radio is in the
 [feature matrix](../feature-matrix.md#checked-on-each-radio).
 
@@ -501,6 +529,10 @@ the reasons for each are in [Recommended ham trunked systems](../spec/ham-trunki
 - On the **Systems** tab pick DMR Tier III Trunking and press **Add Recommended Ham System**. Enter a name, the
   control channel's frequencies and the site's number from the site's operator. The system form opens with the rest
   filled in: network model Huge, NET 1, category A, color code 1, registration on.
+- Nothing is filled in for the site: the frequencies and the site's number come from its operator. A site's number
+  differs from its neighbors', so radios can tell the sites apart.
+- One system covers every ham site. To roam, add each nearby site's control channel to the same system (up to 4);
+  don't add a system per site.
 - Or open the template
   [ham-tier3.yaml](https://github.com/radiofoundry/radiofoundry/blob/main/docs/examples/ham-tier3.yaml) with **Open
   File** in the Codeplug Editor, change the radio ID, name and frequencies, and write the codeplug. The template holds
@@ -514,16 +546,25 @@ Select the channel. Home shows the system's name and what the radio is doing the
 |---|---|
 | Searching | Looking for the system's control channel |
 | Other system | Looking for the system, and hearing only another one. The line below names what was heard ("Heard: Huge, net 0, site 83"): compare that with the system's network model and network number in the editor. "Incompatible system" means the channel carries another kind of trunking system, which this radio cannot join. No setting changes that |
-| Registering | Found; registering with the system |
+| Registering | Found; registering with the system. **PTT** here registers at once (and is refused, "Not registered yet": the radio can't call until it is registered); release and press again once Home says Ready |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
-| In call | On a channel the system granted, in a call |
+| TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
+| In call | On a channel the system granted, in a call. In a private or telephone call, **Back** ends it |
 | Refused | The system refused the registration. PTT is refused |
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
 
 If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
-resumes searching for a control channel.
+resumes searching for a control channel and registers again as soon as it finds one. After a second such attempt in a
+row it waits 30 s before the next, or less if you press **PTT**.
+
+When you switch the radio off, or select a channel outside the system (a conventional channel, the VFO or a channel of
+another trunked system), a registered radio first de-registers, so the system removes it from its records. The new
+channel follows when the system answers, within 2 seconds, or at once when you press **PTT**. Nothing is sent when the
+system hasn't accepted a registration from the radio, or when the radio may not transmit: on a receive-only channel or
+system, with TX inhibit on, with a critical battery, or when stunned. Another channel of the same system, or a talkgroup
+picked for now, keeps the registration.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
@@ -535,6 +576,20 @@ doesn't answer, PTT is refused, and the screen says why: no control channel, ano
 denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
 random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
 DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
+
+During a call, **PTT** talks in that call. Once the system ends the call, the [reply window](#replying) works as on a
+conventional channel: **PTT** asks the system for a call back to the caller, or to the talkgroup you heard, until the
+window ends. A telephone call stays up until either end hangs up. Each call has a time limit the system sets: when it
+runs out the radio ends the call (a talkgroup call someone else started: the radio only leaves it, and joins again if
+the call is still going). If you are talking then, the radio stops transmitting and shows "System stopped
+TX" until you release **PTT**. On a system that sets none, the radio's own limit is 5 minutes, or 10 for a telephone
+call.
+
+A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
+takes talkgroups with the registration, the radio registers again with that talkgroup first (Home says Registering for
+a moment), and it hears that talkgroup's calls, not only talks to it. The pick lasts through calls, a return to the
+control channel and a search for the same system. **Back** on Home or another channel ends it, and the radio registers
+again with the channel's own talkgroups. A private call target picked for now leaves the registration as it was.
 
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.

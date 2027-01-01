@@ -223,7 +223,9 @@ slot and on the grid) the slot comes from the CACH TC alone (5.3): the TC lock, 
 toggles at every timeslot interrupt and gives the TC of the slot starting at that interrupt. The receiver runs in
 LAYER2_CONTROL 0xC4 (TX slots follow the receiver) from every receive restart on a repeater channel, and that restart
 releases **both** slot syncs (TXRX b23 and b22) and is also the end of every transmission. A start waits in receive for
-the lock, then writes only TXRX (no LAYER2_CONTROL or SLOTON write at the key-up); the first TX tick sends in the next
+the lock, then writes only TXRX (no LAYER2_CONTROL or SLOTON write at the key-up): 0x40 (0x8040 with voice) when the
+transmission listens, so the slot before the first TX tick is still received. With 0x00 there and our first burst in the
+slot after, the receiver heard nothing for the whole transmission (6 of 6). The first TX tick sends in the next
 slot when the estimate is the other TS's TC. A first TX-vector interrupt less than half a slot after the last receive
 one is the same slot and does not toggle the estimate. Without the lock in 1 s the start is refused (TX_REJECTED,
 nothing sent). This path needs a CACH on air (5.3): after BS bursts with no CACH, an aligned start keys as without
@@ -721,6 +723,14 @@ a direct transmission ends without the restart:
 | 1 | LAYER2_CONTROL | 0xC0 | passive timing from our active one; the slot syncs stay where our transmission left them |
 | 2 | LAYER2_TXRX_CTRL | 0x40 | receive the next slot |
 
+The slot syncs kept must be ours. From the key-up to our first burst's RF switch the receiver still hears the channel, and
+a sync it takes there starts receive slot timing that runs on, unseen, through the transmission. The hold then kept that
+timing, and an answer at another phase was lost. So on our own timing, without `tx_listen`, the write that ends the
+transmission's last list (the tick at which its last burst goes on air) is LAYER2_TXRX_CTRL = 0x800000, which releases the
+receive slot sync; nothing is heard after it until that burst ends. Released at the key-up instead, it was too early.
+Measured on one radio, the answering SDR keying up just as the radio did, answers 30, 60 and 90 ms after the start of
+our terminator: every answer taken in 36 of 36 sends, against 11 of 36 without the release.
+
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
@@ -804,7 +814,8 @@ With b2 dll_rx_slot_on set while sending, the chip heard the BS in every listen 
 decoded none of our voice bursts: set once, it took the header only; set for each listen slot and cleared before ours,
 nothing at all. 0x05, set once or per slot, changed nothing. While we send, the second area's
 soft values are 7-bit signed, a dibit's first bit in the sign (b6); a BS sync read that way matched in all 24 first
-bits.
+bits. In nine overs under a TSCC's cease, every new burst came in the first area. Its bits had errors that changed
+slowly over the over, up to 4 in the EMB and 6 in the RC of the ones used: the reason for `DMR_RC_WEAK`.
 
 **A receiver that settles.** With an RF chip that needs part of a burst to settle after one of ours,
 the soft values of the burst heard next start small and reach full size about
@@ -827,6 +838,21 @@ call's PI header before it keys (gotchas 14.17).
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
 all on chip slot 1.
+
+The symbol timing of what the chip hears between our bursts slides (measured on about 30 overs under a Tier III site,
+from the soft values of its bursts: each symbol a mix of itself and its neighbor). In about half of the overs the timing
+holds for the first 1.3 s, then moves 0.15 to 0.2 symbols a second, 0.7 symbols after 4.5 s. In others the timing moves
+the other way from the start, up to 0.45 symbols, and comes back. The move slows down: the bursts are 1 to 2.3 symbols
+late after 20 s and 2.5 to 3.3 after 60 s, and stay whole in the first area. The site's slots and ours kept the same
+rate within 3 ppm meanwhile, so the receiver's own timing moves. Releasing the receive slot sync (TXRX b23) in a listen
+slot doesn't bring the timing back: nothing more is received in that transmission. The hard bits have 6 or more errors
+in a field from about 0.2 symbols on. A cease is then found from the first area's soft values: the first of each dibit's
+two is the symbol's level (bits 5-0, two's complement, about 20 for +-3 and 7 for +-1, + for a 0). The first 6 symbols
+come from the hard bits, which lie over their soft values. The symbols just before the field in the burst are at 72 to
+77 in the area (field, then the burst's first half), so a field up to 6 symbols late is read whole. When the receiver
+came up with its chip slots the other way round (RX_TYPE_INFO b19 set in the last burst before the key-up, seen in the
+first transmission after a restart), the bursts are in the second area instead: its soft values are whole, and the hard
+bits lie over the first area's from symbol 15 on. Both areas are searched. What moves the timing isn't known.
 
 ---
 

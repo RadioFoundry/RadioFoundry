@@ -266,6 +266,7 @@ typedef struct {
 	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
 	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
 	uint32_t t_chan;	// now_us when the channel was set (mode_reset)
+	uint32_t chan_tick;	// the tick the frequency changed at
 	bool hunt_join_open;	// the first carrier since the channel was set is still to come
 	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
@@ -375,6 +376,7 @@ typedef struct {
 	bool tx_listen;		// receive in the slots between our bursts (hrc6000_dmr_tx_listen)
 	bool tx_master;		// this transmission's bursts keep the timing it started with (0x40 MasterMode)
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
+	uint32_t rc_sum[2];	// the same for the RC reads while we send (rc_tap_read), apart: the LC reads go on then
 	uint32_t tap_reports;	// st.rc_reports at that read: one since means the chip reported this burst's RC already
 	uint8_t tx_phase;	// phase (tick & 1) of our slots
 	bool tx_end_req;
@@ -384,6 +386,7 @@ typedef struct {
 	uint32_t tx_last_setup;	// tick of the last burst set up
 	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	bool tx_any_setup;
+	bool rc_live;		// rc_tap_read decodes: the slot it sees came after a burst of ours
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
 	hrc6000_dmr_held_t held[2];	// receive, per slot phase: a lone burst A waiting for its B (here: held through last_hdr

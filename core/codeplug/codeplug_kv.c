@@ -229,6 +229,13 @@ uint8_t codeplug_kv_serial(void)
 	return (uint8_t)(kv_serial + codeplug_serial());	// both only go up: the sum moves when either does
 }
 
+#if CONFIG_DMR_TRUNK
+uint8_t codeplug_kv_area_serial(void)
+{
+	return (uint8_t)(kv_serial + codeplug_load_serial());
+}
+#endif
+
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	codeplug_kv_cursor_t c;
@@ -253,6 +260,24 @@ codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries)
 	*length = s == CODEPLUG_KV_VALID ? len : 0;
 	*entries = s == CODEPLUG_KV_VALID ? count : 0;
 	return s;
+}
+
+bool codeplug_kv_free(void)
+{
+	uint8_t b[CODEPLUG_KV_HDR];
+	uint32_t data, crc, a;
+	uint16_t len, count;
+	storage_lock();
+	codeplug_kv_state_t s = check_flash(&data, &len, &count, &crc);
+	bool ok = area_addr(&a) && (s == CODEPLUG_KV_VALID || s == CODEPLUG_KV_EMPTY);
+	for (uint32_t at = 0; ok && s == CODEPLUG_KV_EMPTY && at < STORAGE_SECTOR; at += sizeof(b)) {
+		ok = board.flash->read(a + at, b, sizeof(b));
+		for (unsigned i = 0; ok && i < sizeof(b); i++) {
+			ok = b[i] == 0xFF;
+		}
+	}
+	storage_unlock();
+	return ok;
 }
 
 bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)

@@ -71,7 +71,7 @@ release = "stable"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 168448
+ram_static = 166912
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the other HR_C7000 boards' (boards/db25d/memory.ld). The web flasher (IAP
@@ -99,13 +99,13 @@ what = "factory calibration, the program flash copy (hardware-db25d.md 6, 6.1)"
 mem = "nand"
 start = 0x0
 end = 0x20000
-what = "the stock firmware's bad-block table in physical block 0 (hardware-db25d.md 6.5; its place inferred from the shared stock NAND driver)"
+what = "the factory block map in physical block 0, where present (hardware-db25d.md 6.5)"
 
 [[flash.protect]]
 mem = "nand"
 start = 0x280000
 end = 0x2E0000
-what = "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, block 21 with no bad block below it, one up for each (hardware-db25d.md 6, 6.5; remapped by the stock bad-block table, inferred from the shared driver)"
+what = "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, block 20 without the factory block map, block 21 with it and no bad block below, one up for each (hardware-db25d.md 6, 6.5)"
 
 [[flash.protect]]
 mem = "nand"

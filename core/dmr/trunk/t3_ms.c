@@ -309,11 +309,11 @@ static void on_mass_reg(t3_ms_t *ms, uint32_t now, const t3_bcast_t *b)
 
 static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 {
+	ms->state = T3_HUNT;	// first: a payload interrupt's call isn't resumed by the access lost here (finish)
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_LOST);
 	}
 	ms->ring_src = 0;
-	ms->state = T3_HUNT;
 	ms->confirmed = false;
 	ms->slc_here = false;
 	ms->asleep = false;
@@ -376,7 +376,7 @@ void t3_ms_stop(t3_ms_t *ms)
 
 // ---- Which calls to follow ----
 
-static bool is_allcall(uint32_t id)
+bool t3_ms_is_allcall(uint32_t id)
 {
 	return id == T3_ID_ALLMSID || id == T3_ID_ALLMSIDL || id == T3_ID_ALLMSIDZ;
 }
@@ -384,7 +384,7 @@ static bool is_allcall(uint32_t id)
 // A call the radio makes to this talkgroup is a broadcast: an all-call (6.6.1.7), or a talkgroup set so
 static bool is_broadcast(const t3_ms_t *ms, uint32_t tg)
 {
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return true;
 	}
 	for (uint8_t i = 0; i < ms->cfg->ntg; i++) {
@@ -409,7 +409,7 @@ static bool listed(const t3_ms_t *ms, uint32_t tg)
 bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 {
 	const t3_cfg_t *c = ms->cfg;
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return (c->opts & T3_OPT_ALLCALL) != 0;
 	}
 	if (tg == T3_ID_NULL || t3_is_gateway(tg)) {
@@ -445,12 +445,14 @@ static bool wants_grant(const t3_ms_t *ms, const t3_csbk_t *p, bool *group)
 	case T3_OP_BTV_GRANT:
 		// 6.6.2.2.7: a talkgroup we follow, or the call the radio itself asked for
 		*group = true;
+		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst &&
+		    !(ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+			// The user left this call, the radio's own too: its late-entry grants don't pull the radio back
+			// (6.6.2.4.1) unless the radio asks for it again
+			return false;
+		}
 		if (is_me(ms, g->src)) {
 			return true;
-		}
-		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst) {
-			// The user left this call: its late-entry grants don't pull the radio back (6.6.2.4.1)
-			return false;
 		}
 		return t3_ms_wants_group(ms, g->dst, g->emergency);
 	case T3_OP_PV_GRANT:
@@ -480,17 +482,22 @@ static bool is_grant(uint8_t op)
 }
 
 // A gateway's ID with payload offset timing as its aligned one: the TSCC may grant either (6.6.1.6.1)
-static uint32_t gw_aligned(uint32_t id)
+uint32_t t3_ms_gw_aligned(uint32_t id)
 {
 	return id >= T3_ID_PSTNDI && id < T3_ID_DISPATDI ? id - T3_ID_PSTNDI + T3_ID_PSTNI :
 	       id == T3_ID_DISPATDI ? T3_ID_DISPATI : id == T3_ID_IPDI ? T3_ID_IPI : id;
+}
+
+bool t3_ms_same_party(uint32_t a, uint32_t b)
+{
+	return t3_ms_gw_aligned(a) == t3_ms_gw_aligned(b);
 }
 
 static bool grant_matches_access(const t3_ms_t *ms, const t3_csbk_t *p, bool group)
 {
 	bool data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 		    p->op == T3_OP_TD_GRANT_MI;
-	if (gw_aligned(p->u.grant.dst) != gw_aligned(ms->ax.dst)) {
+	if (!t3_ms_same_party(p->u.grant.dst, ms->ax.dst)) {
 		return false;
 	}
 	if (ms->ax.svc == T3_SVC_CANCEL) {
@@ -525,9 +532,36 @@ static void supl_sender(t3_ms_t *ms, uint32_t now, uint32_t src, uint32_t dst, b
 #endif
 }
 
-static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
+#if CONFIG_DMR_TRUNK_GW
+static bool tel_is(const t3_ms_t *ms, t3_tel_phase_t phase, uint32_t gw)
+{
+	return ms->tel.phase == phase && t3_ms_gw_aligned(gw) == ms->tel.gw;
+}
+
+// A telephone call followed: asked for through its gateway (dialed, or the ring answered), or moved, the record's
+// number is the call's; without one (a call from the line with no ring, or a ring whose number came later) the
+// caller's number that came with the call, if any
+static void tel_follow(t3_ms_t *ms, bool moved)
+{
+	const t3_call_t *c = &ms->call;
+	uint32_t gw = t3_is_phone_gw(c->src) ? c->src : c->dst;
+	if (!moved && !tel_is(ms, T3_TEL_DIALING, gw) && !tel_is(ms, T3_TEL_RINGING, gw)) {
+		ms->tel.gw = t3_ms_gw_aligned(gw);
+		ms->tel.n = 0;
+	}
+	if (ms->tel.n == 0 && c->cli && ms->cli.n <= T3_DIAL_MAX) {
+		ms->tel.n = ms->cli.n;	// the caller's number came after the ring's first page, or with the call
+		memcpy(ms->tel.bcd, ms->cli.bcd, sizeof ms->tel.bcd);
+	}
+	ms->tel.phase = T3_TEL_NONE;
+}
+#endif
+
+// Returns whether the grant moved the call followed (6.6.2.3.2.4), which keeps what was learned of it
+static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
 {
 	const t3_grant_t *g = &p->u.grant;
+	const bool moved = ms->state == T3_FOLLOW && ms->call.dst == g->dst && ms->call.src == g->src;
 	t3_chan_t ch = *c;
 	if (ch.cc == T3_CC_ANY) {
 		ch.cc = ms->tscc.cc;
@@ -540,15 +574,24 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.emergency = g->emergency;
 	ms->call.chan = ch;
 	ms->call.slot = g->slot;
-	ms->call.start_ms = now;
 	ms->call.ours = is_me(ms, g->src);
+	ms->call.phone = p->op == T3_OP_PV_GRANT && (t3_is_phone_gw(g->src) || t3_is_phone_gw(g->dst));
 #if CONFIG_DMR_TRUNK_GW
 	// The CLI download comes in the call set-up, just before the grant (6.6.4.2, figure 6.45)
-	ms->call.cli = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
-		       ms->cli.dst == g->dst && ms->cli.group == group;
+	ms->call.cli = (moved && ms->call.cli) ||
+		       (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) &&
+			t3_ms_same_party(ms->cli.gw, g->src) &&
+			ms->cli.dst == g->dst && ms->cli.group == group) ||
+		       (tel_is(ms, T3_TEL_RINGING, g->src) && ms->tel.n != 0);	// a ring answered: its page's number
 #endif
 	ms->call.data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 			p->op == T3_OP_TD_GRANT_MI;
+	if (!moved) {
+		// The call timer: the one broadcast when the call was granted (a late entry's may be the time left, 6.6.2.4.2),
+		// kept across a retune within the call (6.6.2.3.2.4)
+		ms->call.start_ms = now;
+		ms->call.limit_ms = t3_ms_call_limit(ms);
+	}
 	ms->data_end_ms = 0;
 	// The private grant after an accepted ALS radio check, same caller, in time: an ALS call (6.6.2.6.2)
 	ms->call.als = !group && !ms->call.data && ms->als_until != 0 && before(now, ms->als_until) &&
@@ -563,14 +606,15 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->als_until = 0;
 	ms->protect_dis = false;
 	ms->protect_other_ms = 0;
-	if (g->dst != ms->left_dst || !g->late_entry) {
-		ms->left_dst = 0;
+	if (g->dst != ms->left_dst || !g->late_entry || (ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+		ms->left_dst = 0;	// another call, a new one, or the one left asked for again
 	}
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
+	return moved;
 }
 
 // A grant heard on the TSCC (camped) or on the payload channel (a move or a second call). chan is set when an
@@ -584,8 +628,14 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	if (!wants_grant(ms, p, &group)) {
 		return;
 	}
-	const bool answered = ms->ax.state != T3_AX_IDLE && ms->ax.answering && p->op == T3_OP_PV_GRANT &&
-	                      p->u.grant.src == ms->ax.dst && is_me(ms, p->u.grant.dst);
+	// Answering the caller; or, once asked, a call to a gateway already in one with us, which the site grants back as
+	// it stands (the radio left a call the site kept, as a telephone line's when the radio lost the payload channel).
+	// Not another radio's: two radios calling each other at once each wait for their own grant
+	const bool answered = ms->ax.state != T3_AX_IDLE && p->op == T3_OP_PV_GRANT && is_me(ms, p->u.grant.dst) &&
+	                      (ms->ax.answering ? t3_ms_same_party(p->u.grant.src, ms->ax.dst) :
+	                       ms->ax.svc == T3_SVC_IND_VOICE && !ms->ax.als && !ms->ax.rejecting &&
+	                       !(ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0) && t3_dial_gw(ms->ax.dst) &&
+	                       t3_ms_same_party(p->u.grant.src, ms->ax.dst));
 	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
 	    !grant_matches_access(ms, p, group)) {
 		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
@@ -615,7 +665,7 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		if (same_call(&ms->call, &p->u.grant, &c)) {
 			return;
 		}
-		// A grant for another call while in one: only the call being followed may move us (6.6.2.4)
+		// A grant for another call while in one: only the call being followed may move us (6.6.2.3.2.4)
 		if (ms->call.dst != p->u.grant.dst) {
 			return;
 		}
@@ -624,7 +674,14 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		return;
 	}
 	ms->ring_src = 0;
-	follow(ms, now, p, &c, group);
+#if CONFIG_DMR_TRUNK_GW
+	const bool moved = follow(ms, now, p, &c, group);
+	if (ms->call.phone) {
+		tel_follow(ms, moved);
+	}
+#else
+	(void)follow(ms, now, p, &c, group);
+#endif
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
 		finish(ms, now, T3_RES_GRANTED);
@@ -717,14 +774,19 @@ static bool area_denied(const t3_ms_t *ms, uint16_t area)
 static void set_reg(t3_ms_t *ms, bool reg)
 {
 	uint16_t area = reg_area(ms, ms->syscode);
+	// A registration in force outlives an unverified PDU (its Reg bit or site bits may be the damage): may_send keeps
+	// the radio quiet meanwhile, and the next good PDU must not register it again or lose its record
+	bool keep = ms->unverified && ms->reg == T3_REG_OK && ms->reg_area == area;
+	if ((!reg || ms->reg_area != area) && !ms->unverified) {
+		ms->reg_held = false;	// a site that registers nobody, or another area's: no record of the radio there
+	}
+	if (keep) {
+		return;
+	}
 	if (!reg) {
 		ms->reg = T3_REG_NOT_NEEDED;
 	} else if (!may_send(ms)) {	// listen-only, a build without access, or an unverified PDU
-		// A registration in force outlives an unverified Aloha: may_send keeps the radio quiet meanwhile, and the next
-		// good PDU must not register it again
-		if (!ms->unverified || ms->reg != T3_REG_OK || ms->reg_area != area) {
-			ms->reg = T3_REG_LISTEN;
-		}
+		ms->reg = T3_REG_LISTEN;
 	} else if (area_denied(ms, area)) {
 		ms->reg = T3_REG_DENIED;
 	} else if (ms->reg != T3_REG_OK || ms->reg_area != area) {
@@ -812,26 +874,55 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
 }
 
+#if CONFIG_DMR_TRUNK_GW
+// The Service_Kind a dialing gateway names when it asks for a request's digits (tables 6.41, 6.54); none: 0xFF, not
+// a Service_Kind (0 is IND_VOICE's)
+static uint8_t ask_kind(t3_svc_t svc)
+{
+	return svc == T3_SVC_IND_VOICE ? T3_SK_IND_VOICE : svc == T3_SVC_SDATA ? T3_SK_IND_UDT :
+	       svc == T3_SVC_PDATA ? T3_SK_IND_DATA : 0xFFu;
+}
+#endif
+
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
+#if CONFIG_DMR_TRUNK_GW
+	if (ms->tel.phase == T3_TEL_DIALING) {
+		// Granted: the call (tel_follow) or the data went. Ended otherwise (cancelled, refused, timed out, the short
+		// data sent): the gateway's ask for its digits may still come, T3_REPEAT_MS on
+		ms->tel.phase = r == T3_RES_GRANTED ? T3_TEL_NONE : T3_TEL_ENDED;
+		ms->tel.until = now + T3_REPEAT_MS;
+	}
+#endif
 	ms->ax.state = T3_AX_IDLE;
 	ms->ax.result = r;
 	ms->ax.alerting = false;
+	bool hang_up = ms->ax.hang_up;
+	ms->ax.hang_up = false;
 	if (ms->ax.resume) {
 		// 6.4.14.3.3.2: back to the payload channel whatever the answer; not when the TSCC was lost or an
 		// emergency grant took the radio elsewhere
 		ms->ax.resume = false;
 		if (ms->state == T3_CAMPED) {
 			resume_call(ms, now);
+			if (hang_up) {
+				t3_ms_end_call(ms, now);
+			}
 		}
 	}
-	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: delay the next registration attempt
+	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
+	if (svc == T3_SVC_REGISTER) {
+		ms->ax.reg_misses = unanswered && ms->ax.reg_misses < 255u ? (uint8_t)(ms->ax.reg_misses + 1u) : 0u;
+	}
+	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED &&
+	    (!unanswered || ms->ax.reg_misses > 1u)) {
+		// No record was made: delay the next registration attempt. The first one nobody answered goes again once the
+		// TSCC is confirmed again (6.4.3 c); a site that keeps not answering is asked less often
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+	if (svc == T3_SVC_REGISTER && unanswered) {
 		enter_hunt(ms, now, false);
 	}
 }
@@ -883,10 +974,24 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.ack_deadline = 0;
 	ms->ax.result = T3_RES_PENDING;
 	ms->ax.reason = 0;
+	ms->ax.rang = false;
 	ms->ax.progress = 0;
 	if (svc == T3_SVC_REGISTER) {
 		ms->ax.retry_ms = 0;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// A call through a dialing gateway is asked with the digits staged now: staged later, they are the next call's. A
+	// cancel leaves the record as it is: the request it cancels
+	if (t3_dial_gw(dst) && ask_kind(svc) != 0xFFu) {
+		ms->tel.phase = T3_TEL_DIALING;
+		ms->tel.kind = ask_kind(svc);
+		ms->tel.gw = t3_ms_gw_aligned(dst);
+		ms->tel.n = ms->cfg->dial != NULL && ms->cfg->dial_n <= T3_DIAL_MAX ? ms->cfg->dial_n : 0u;
+		if (ms->tel.n != 0) {
+			memcpy(ms->tel.bcd, ms->cfg->dial, sizeof ms->tel.bcd);
+		}
+	}
+#endif
 }
 
 // 6.2.1.1: the inbound slot must not be withdrawn, and the Aloha's Mask and Service Function must allow the request.
@@ -937,7 +1042,8 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 	switch (ms->ax.svc) {
 	case T3_SVC_REGISTER:
 	case T3_SVC_DEREGISTER: {
-		// Table 6.9: register to the system code, or subscribe to the talk group
+		// Table 6.9: register to the system code, or subscribe to the talk group. A de-registration is the radio's
+		// (6.4.6): always to the system code, as one to a talkgroup could read as dropping only that subscription
 		const t3_tg_t *tg = talk_group(ms);
 		uint32_t list[T3_REG_TG_MAX];
 		uint8_t n = reg_list(ms, list);
@@ -951,7 +1057,7 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 			q->extra = (uint8_t)((T3_TRG_TATTSI << 2) | (reg_list_blocks(n) - 1u));
 			q->dst = T3_ID_TATTSI;
 			ms->reg_tgs = n;
-		} else if ((ms->cfg->opts & T3_OPT_REG_TG) && (tg != NULL || n == 1u)) {
+		} else if ((ms->cfg->opts & T3_OPT_REG_TG) && ms->ax.svc == T3_SVC_REGISTER && (tg != NULL || n == 1u)) {
 			// One talkgroup (6.4.4.1.13.1): the one talked on, else the only one listened to
 			q->extra = T3_TRG_TALKGROUP << 2;
 			q->dst = tg != NULL ? tg->id : list[0];
@@ -1028,8 +1134,10 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 		break;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	if (t3_dial_gw(ms->ax.dst)) {
-		q->proxy = ms->cfg->dial_n > 20u;	// one appended block holds 20 digits, two 44 (6.6.2.1.2)
+	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting) {
+		// Our call through it, not an answer to a call from the line
+		// One appended block holds 20 digits, two 44 (6.6.2.1.2); a cancel carries none
+		q->proxy = ms->ax.svc != T3_SVC_CANCEL && ms->tel.phase == T3_TEL_DIALING && ms->tel.n > 20u;
 	}
 #endif
 	if (ms->ax.supl) {
@@ -1047,6 +1155,13 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 static uint16_t ra_window(const t3_ms_t *ms)
 {
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
+}
+
+// When the last burst's answer window ends by the clock: from the radio's report when it came, else the hand-over
+static uint32_t ra_answer_by(const t3_ms_t *ms)
+{
+	const uint8_t k = (uint8_t)((ms->st.ra_tries - 1u) % T3_RA_LOG);
+	return ms->st.ra_log[k].tx_ms + ms->st.ra_log[k].air_ms + (uint32_t)ra_window(ms) * T3_FRAME_MS;
 }
 
 static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
@@ -1098,6 +1213,7 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		if (ms->ax.svc == T3_SVC_REGISTER || ms->ax.svc == T3_SVC_DEREGISTER) {
 			// 6.4.4.1 and 6.4.6: the old record goes as soon as the request is sent
 			ms->reg = T3_REG_NEEDED;
+			ms->reg_held = false;
 			ms->reg_area = 0;
 			ms->reg_tg_ok = 0;
 			ms->ip_advised = false;
@@ -1130,6 +1246,7 @@ static void registered(t3_ms_t *ms, uint32_t now)
 	ms->reg = ms->reg_stale ? T3_REG_NEEDED : T3_REG_OK;	// stale: the list sent is no longer ours
 	ms->reg_stale = false;
 	ms->reg_area = reg_area(ms, ms->syscode);
+	ms->reg_held = true;
 	ms->refused_area = 0;
 	ms->awake_until = now + or_default(ms->cfg->awake_ms, T3_AWAKE_MS);
 }
@@ -1184,6 +1301,7 @@ static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 			// called radio calls back). Any other goes on toward the grant: MS_Alerting (the called radio rings), or
 			// Message_Accepted, which some systems send to a request for a call already set up. TP_Timer
 			ms->ax.alerting = svc == T3_SVC_IND_VOICE && a->reason == T3_RC_MS_ALERTING;
+			ms->ax.rang = ms->ax.rang || ms->ax.alerting;
 			ms->ax.state = T3_AX_ACKED;
 			ms->ax.ack_deadline = now + T3_TP_MS;
 			break;
@@ -1220,6 +1338,7 @@ static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 			    (ms->reg == T3_REG_OK || ms->reg == T3_REG_NOT_NEEDED)) {
 				// The TSCC has no record of the radio (6.4.4.1.12): register again before asking more
 				ms->reg = T3_REG_NEEDED;
+				ms->reg_held = false;
 			}
 			finish(ms, now, T3_RES_REFUSED);
 		}
@@ -1372,11 +1491,27 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst)) {
 		return false;
 	}
-#if CONFIG_DMR_TRUNK_GW
-	const t3_cfg_t *c = ms->cfg;
-	if (!may_send(ms) || ms->ax.dst != h->src || c->dial == NULL || c->dial_n == 0 ||
-	    (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
-	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED)) {
+#if !CONFIG_DMR_TRUNK_GW
+	(void)now, (void)slot;
+	return true;	// without telephone calls nothing from a dialing gateway is the radio's: a call from the line too
+#else
+	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
+	// the line), a cancel or another service from the gateway is the line's
+	if (h->kind_flag || h->kind != ms->tel.kind || t3_ms_gw_aligned(h->src) != ms->tel.gw) {
+		return false;
+	}
+	if (ms->tel.phase == T3_TEL_ENDED) {
+		return true;	// late, for a request that ended unanswered: nothing more to answer, no call from the line
+	}
+	if (ms->tel.phase != T3_TEL_DIALING) {
+		return false;	// no request of ours: the line's availability check, answered as a call
+	}
+	// The digits, once the request went out (a try the TSCC may have, waiting for the next). Before, or while it is
+	// cancelled, the ask can't be this request's: unanswered
+	bool out = ms->ax.svc != T3_SVC_CANCEL &&
+		   (ms->ax.state == T3_AX_WAIT_RESP || ms->ax.state == T3_AX_ACKED ||
+		    (ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries > 0));
+	if (!out || !may_send(ms) || ms->tel.n == 0) {
 		return true;
 	}
 	t3_udt_t u;
@@ -1385,12 +1520,10 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	u.sf = true;
 	u.dst = h->src;
 	// Pad Nibble: the 1111b nibbles after the digits (table B.3), an odd count's last one among them
-	queue_udt(ms, now, slot, &u, c->dial, (uint8_t)((c->dial_n + 1u) / 2u), 0xFFu, true,
-		  (uint8_t)(c->dial_n & 1u ? 4u : 0u), true);
-#else
-	(void)now, (void)slot;
-#endif
+	queue_udt(ms, now, slot, &u, ms->tel.bcd, (uint8_t)((ms->tel.n + 1u) / 2u), 0xFFu, true,
+		  (uint8_t)(ms->tel.n & 1u ? 4u : 0u), true);
 	return true;
+#endif
 }
 
 // The caller's number from a gateway (CLI, table 6.33): a UDT download with SF 1, BCD, from PSTNI or PABXI (or another
@@ -1410,11 +1543,23 @@ static bool cli_heard(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_udt_t *h
 		ms->st.crc_bad++;
 		return true;
 	}
-	if (h->format == T3_UDTF_BCD) {
-		uint8_t room = (uint8_t)((h->blocks * T3_UDT_BLOCK - 2u) * 2u);
-		uint8_t n = h->pad < room ? (uint8_t)(room - h->pad) : 0u;
-		n = n < T3_DIAL_MAX ? n : (uint8_t)T3_DIAL_MAX;
-		bool repeat = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_REPEAT_MS) && ms->cli.gw == h->src &&
+	uint8_t room = (uint8_t)((h->blocks * T3_UDT_BLOCK - 2u) * 2u);
+	uint8_t n = h->pad < room ? (uint8_t)(room - h->pad) : 0u;
+	n = n < T3_DIAL_MAX ? n : (uint8_t)T3_DIAL_MAX;
+	// Another number to the radio from the gateway ringing it with one: a new call (the last one's cancel missed),
+	// which rings anew with its own
+	bool ringing = ms->tel.phase == T3_TEL_RINGING && ms->tel.n != 0;
+	if (h->format == T3_UDTF_BCD && to_me && ringing && ms->ring_src != 0 && tel_is(ms, T3_TEL_RINGING, h->src) &&
+	    (ms->tel.n != n || memcmp(ms->tel.bcd, &ms->udt_rx.blk[0][0], (n + 1u) / 2u) != 0)) {
+		ms->ring_src = 0;
+		ms->tel.phase = T3_TEL_NONE;
+		ringing = false;
+	}
+	// The number of a call followed or ringing (answered too) stays its own: a later one isn't kept meanwhile
+	bool held = (ms->state == T3_FOLLOW && ms->call.cli) || ringing;
+	if (h->format == T3_UDTF_BCD && !held) {
+		bool repeat = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_REPEAT_MS) &&
+			      t3_ms_same_party(ms->cli.gw, h->src) &&
 			      ms->cli.dst == h->dst && ms->cli.n == n && memcmp(ms->cli.bcd, &ms->udt_rx.blk[0][0], (n + 1u) / 2u) == 0;
 		if (!repeat) {
 			ms->cli.count++;
@@ -1768,10 +1913,10 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 	} else if (ms->stunned) {
 		return;		// stunned: no user services to answer for
 	} else if (to_me && !payload && h->kind == T3_SK_CANCEL) {
-		if (ms->ring_src == h->src) {
+		if (ms->ring_src != 0 && t3_ms_same_party(ms->ring_src, h->src)) {
 			ms->ring_src = 0;
 		}
-		if (ms->ax.state != T3_AX_IDLE && ms->ax.answering && ms->ax.dst == h->src) {
+		if (ms->ax.state != T3_AX_IDLE && ms->ax.answering && t3_ms_same_party(ms->ax.dst, h->src)) {
 			finish(ms, now, T3_RES_LOST);
 		}
 		answer(ms, slot, false, T3_RC_MS_ACCEPTED, h->src, false);	// the caller gave up (6.6.1.2.2)
@@ -1786,16 +1931,30 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->als_until = (now + T3_ALS_REQUEST_MS) | 1u;
 		answer(ms, slot, false, T3_RC_MESSAGE_ACCEPTED, h->src, false);
 	} else if (to_me && !payload && h->kind == T3_SK_IND_VOICE && h->kind_flag) {
-		if (h->src == 0 || h->src > T3_ID_USER_MAX) {
-			return;
+		if (h->src == 0 || (h->src > T3_ID_USER_MAX && !t3_dial_gw(h->src))) {
+			return;		// a call from the telephone line rings too
 		}
 		uint8_t reason;
 		if (!(ms->cfg->opts & T3_OPT_PRIVATE)) {
 			reason = T3_RC_MS_NOT_SUPPORTED;
+		} else if (ms->ax.state != T3_AX_IDLE && ms->ax.answering && t3_ms_same_party(ms->ax.dst, h->src)) {
+			reason = T3_RC_MS_ALERTING;	// the page repeated while our answer goes out: still that call
 		} else if (ms->state != T3_CAMPED || ms->ax.state != T3_AX_IDLE ||
-			   (ms->ring_src != 0 && ms->ring_src != h->src)) {
+			   (ms->ring_src != 0 && !t3_ms_same_party(ms->ring_src, h->src))) {
 			reason = T3_RC_EQUIP_BUSY;
 		} else {
+#if CONFIG_DMR_TRUNK_GW
+			if (ms->ring_src == 0 && t3_dial_gw(h->src)) {
+				// The line rings: a caller's number just before the first page (figure 6.45) is this call's,
+				// however long it rings
+				bool cli = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) &&
+					   t3_ms_same_party(ms->cli.gw, h->src) && !ms->cli.group && is_me(ms, ms->cli.dst);
+				ms->tel.phase = T3_TEL_RINGING;
+				ms->tel.gw = t3_ms_gw_aligned(h->src);
+				ms->tel.n = cli && ms->cli.n <= T3_DIAL_MAX ? ms->cli.n : 0u;
+				memcpy(ms->tel.bcd, ms->cli.bcd, sizeof ms->tel.bcd);
+			}
+#endif
 			ms->ring_src = h->src;
 			ms->ring_until = now + T3_ANSWER_CALL_MS;
 			reason = T3_RC_MS_ALERTING;
@@ -1886,6 +2045,13 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
 		ms->other_fid_ms = 0;
+	}
+	if (ms->syscode != a->syscode) {
+		// Another site's call timers aren't this one's: its own CallTimer_Parms, else the radio's (7.2.19.2)
+		ms->tok_emerg = 0;
+		ms->tok_msms = 0;
+		ms->tok_line = 0;
+		ms->tok_packet = 0;
 	}
 	if (ms->syscode != 0 && ms->syscode != a->syscode) {
 		// Another network: what was learned belongs to the old one. A site change of one network keeps it
@@ -2161,6 +2327,14 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		set_reg(ms, p->u.bcast.reg);
 		if (p->u.bcast.type == T3_ANN_MASS_REG) {
 			on_mass_reg(ms, now, &p->u.bcast);
+		}
+		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
+			// CallTimer_Parms (7.2.19.2): T_EMERG_TIMER (9 bits) and T_PACKET_TIMER (5) in Parms 1, T_MS-MS_TIMER
+			// and T_MS-LINE_TIMER (12 each) in Parms 2
+			ms->tok_emerg = (uint16_t)(p->u.bcast.parms1 >> 5 & 0x1FFu);
+			ms->tok_packet = (uint8_t)(p->u.bcast.parms1 & 0x1Fu);
+			ms->tok_msms = (uint16_t)(p->u.bcast.parms2 >> 12 & 0xFFFu);
+			ms->tok_line = (uint16_t)(p->u.bcast.parms2 & 0xFFFu);
 		}
 		if (p->u.bcast.type == T3_ANN_ADJACENT || p->u.bcast.type == T3_ANN_VOTE_NOW) {
 			int i = adj_note(ms, &p->u.bcast, cdef);
@@ -2742,7 +2916,20 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 		return;		// the TSCC is lent to a call: it can't take an access (5.3.2 b)
 	}
 	if (ms->tx.count != 0 && slot == ms->tx.slot) {
-		// An answer, an upload or P_MAINT: no random access, the slot is the radio's
+		// An answer, an upload or P_MAINT: no random access, the slot is the radio's. The radio's own disconnect
+		// waits while another party's over holds the inbound (a telephone call's far end is the line: none to wait for)
+		if (ms->tx.payload && at_busy && ms->state == T3_FOLLOW && !ms->call.phone &&
+		    (ms->tx.burst[0] & 0x3Fu) == T3_OP_P_MAINT) {
+			// A stuck transmitter or an endless over doesn't hold the radio in the call: the site's hang time
+			// clears it once the over ends
+			uint16_t t = (uint16_t)((now >> 6) | 1u);
+			if (ms->tx.held == 0) {
+				ms->tx.held = t;
+			} else if ((uint16_t)(t - ms->tx.held) >= T3_DISCON_WAIT_MS >> 6) {
+				return_to_tscc(ms, now);
+			}
+			return;
+		}
 		if (ms->tx.udt) {
 			send_udt(ms, slot);
 			ms->tx.udt = false;
@@ -2795,6 +2982,62 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 	}
 }
 
+// Annex A's call timer tokens (tables A.2-A.5): runs of whole seconds with a fixed step, the last value infinity
+typedef struct {
+	uint16_t first;		// the run's first token
+	uint16_t secs;		// its seconds
+	uint16_t step;		// seconds per token after it
+} t3_tok_run_t;
+
+static const t3_tok_run_t tok_msms[] = { { 1, 1, 1 }, { 60, 60, 5 }, { 108, 300, 30 }, { 139, 1260, 60 } };
+static const t3_tok_run_t tok_emerg[] = { { 1, 1, 1 }, { 11, 15, 5 }, { 21, 75, 15 }, { 29, 210, 30 },
+					  { 41, 600, 60 }, { 52, 1500, 300 } };
+static const t3_tok_run_t tok_packet[] = { { 1, 1, 1 }, { 6, 10, 5 }, { 11, 45, 15 }, { 13, 90, 30 },
+					   { 21, 360, 60 }, { 26, 900, 300 } };
+
+// A token in ms: 0 the radio's own (dflt), inf infinity (0 returned)
+static uint32_t tok_ms(uint16_t tok, uint16_t inf, const t3_tok_run_t *r, uint8_t n, uint32_t dflt)
+{
+	if (tok == 0) {
+		return dflt;
+	}
+	if (tok >= inf) {
+		return 0;
+	}
+	while (n > 1 && tok < r[n - 1].first) {
+		n--;
+	}
+	const t3_tok_run_t *k = &r[n - 1];
+	return ((uint32_t)k->secs + (uint32_t)(tok - k->first) * k->step) * 1000u;
+}
+
+uint32_t t3_ms_call_limit(const t3_ms_t *ms)
+{
+	const t3_call_t *c = &ms->call;
+	if (c->emergency) {
+		return tok_ms(ms->tok_emerg, 511, tok_emerg, 6, T3_EMERG_MAX_MS);
+	}
+	if (c->data) {
+		return tok_ms(ms->tok_packet, 31, tok_packet, 6, T3_PACKET_MAX_MS);
+	}
+	// A gateway's call, individual or talkgroup (6.6.2.3.1.0 b): the line-connected timer
+	if (t3_dial_gw(c->src) || t3_dial_gw(c->dst)) {
+		return tok_ms(ms->tok_line, 4095, tok_msms, 4, T3_LINE_MAX_MS);
+	}
+	return tok_ms(ms->tok_msms, 4095, tok_msms, 4, T3_CALL_MAX_MS);
+}
+
+// The call followed is due to be left, late by more: its overall payload call timer ran out (6.6.2.3.2.9 c)
+static bool leave_due(const t3_ms_t *ms, uint32_t now, uint32_t more)
+{
+	return ms->call.limit_ms != 0 && since(now, ms->call.start_ms, ms->call.limit_ms + more);
+}
+
+bool t3_ms_call_over(const t3_ms_t *ms, uint32_t now)
+{
+	return ms->state == T3_FOLLOW && leave_due(ms, now, 0);
+}
+
 // A modem that doesn't report the CACH's short LC never hears a lent composite TSCC's P_SYS_Parms (5.3.2). A TSCC's
 // slot carries a call's bursts only while lent, so on a TSCC with no short LC heard since the radio came, a voice
 // burst, header or terminator in our color code on its slot marks it lent the same way. Where short LCs are heard,
@@ -2812,11 +3055,22 @@ void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc)
 
 // ---- Timers, actions out ----
 
+static void leave_call(t3_ms_t *ms, uint32_t now);
+static void send_discon(t3_ms_t *ms);
+
 bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 {
 	if (ms->ring_src != 0 && !before(now, ms->ring_until)) {
 		ms->ring_src = 0;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// The telephone call's phase ends: an ended request's late asks are over; a ring stopped (cancelled, rung out, its
+	// answer failed)
+	if ((ms->tel.phase == T3_TEL_ENDED && !before(now, ms->tel.until)) ||
+	    (ms->tel.phase == T3_TEL_RINGING && ms->ring_src == 0 && !(ms->ax.state != T3_AX_IDLE && ms->ax.answering))) {
+		ms->tel.phase = T3_TEL_NONE;
+	}
+#endif
 	switch (ms->state) {
 	case T3_OFF:
 		break;
@@ -2892,6 +3146,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
 		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
+		} else if (ms->ax.state == T3_AX_WAIT_RESP && !before(now, ms->ax.tc_deadline) &&
+			   !before(now, ra_answer_by(ms))) {
+			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
+			// gone after the burst, or the TSCC lent) the access would never end
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -2910,12 +3169,24 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->protect_other_ms != 0 && since(now, ms->protect_other_ms, T3_PROTECT_ONE_MS)) {
 			ms->protect_other_ms = 0;
 		}
-		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
-		    since(now, ms->call.start_ms, T3_CALL_MAX_MS)) {
-			return_to_tscc(ms, now);
+		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
+			finish(ms, now, T3_RES_TIMEOUT);	// still not back on the TSCC when T_Dereg ran out
+		}
+		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
+			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
+		} else if (leave_due(ms, now, 0)) {
+			// The overall call timer ran out. Leaving already, its disconnect waits for a slot; one that gets none
+			// in T3_INACTIVE_MS more goes unsent
+			if (!(ms->tx.count != 0 && ms->tx.then_return)) {
+				leave_call(ms, now);
+			} else if (leave_due(ms, now, T3_INACTIVE_MS)) {
+				return_to_tscc(ms, now);
+			}
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
 			t3_ms_end_call(ms, now);
+		} else if (ms->tx.count == 0 && ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.svc == T3_SVC_DEREGISTER) {
+			t3_ms_end_call(ms, now);	// the burst owed on the call went: now the de-registration's leave
 		}
 		break;
 	}
@@ -2940,6 +3211,12 @@ static bool may_ask(t3_ms_t *ms)
 	return true;
 }
 
+bool t3_ms_may_request(const t3_ms_t *ms)
+{
+	return may_send(ms) && !ms->stunned && !ms->killed && ms->confirmed && !ms->deregistered &&
+	       ms->reg != T3_REG_UNKNOWN && ms->reg != T3_REG_LISTEN && ms->reg != T3_REG_DENIED && !t3_ms_reg_refused(ms);
+}
+
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned)
 {
 	ms->stunned = stunned;
@@ -2950,10 +3227,16 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 	ms->killed = killed;
 }
 
+bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group)
+{
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	return dst != T3_ID_NULL && !dial_bad(ms, dst, group);
+}
+
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
-	group = group || is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
-	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	bool bad = !t3_ms_may_dial(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
 			ms->ax.result = T3_RES_NOT_ALLOWED;
@@ -2970,7 +3253,13 @@ static bool respond_call(t3_ms_t *ms, uint32_t now, bool reject)
 	if (ms->ring_src == 0 || !before(now, ms->ring_until) || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		return false;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	t3_tel_t ring = ms->tel;
+#endif
 	start_access(ms, now, T3_SVC_IND_VOICE, ms->ring_src, false);
+#if CONFIG_DMR_TRUNK_GW
+	ms->tel = ring;		// an answer to the line isn't a call the radio dials: the ring's record, its number
+#endif
 	ms->ring_src = 0;
 	ms->ax.answering = !reject;
 	ms->ax.rejecting = reject;
@@ -3045,7 +3334,7 @@ bool t3_ms_sdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, uint8_t fo
 
 bool t3_ms_pdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group)
 {
-	group = group || is_allcall(dst);	// as t3_ms_request
+	group = group || t3_ms_is_allcall(dst);	// as t3_ms_request
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
@@ -3205,26 +3494,33 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 	}
 }
 
+// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, then back. A talkgroup call's recipient ends it
+// sending nothing (6.6.2.3.2.5): the TS would clear the call for everyone on a P_MAINT, and the rest stay in it
+// (6.6.2.4.1); its late-entry grants may take the radio back, which left by its own timer. A talkgroup call the radio
+// made is cleared by its P_MAINT: late-entry grants for it after that are stale, not followed. A disconnect that gets
+// no slot is given up T3_INACTIVE_MS after it fell due
+static void leave_call(t3_ms_t *ms, uint32_t now)
+{
+	if ((ms->call.ours || !ms->call.group) && ms->tx.count == 0 && may_send(ms)) {
+		if (ms->call.group) {
+			ms->left_dst = ms->call.dst;
+		}
+		send_discon(ms);
+		return;
+	}
+	return_to_tscc(ms, now);
+}
+
 void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
 {
 	if (ms->state != T3_FOLLOW) {
+		if (ms->ax.resume && ms->ax.state != T3_AX_IDLE) {
+			ms->ax.hang_up = true;	// away for a payload interrupt: ended once back (P_MAINT goes on its slot)
+		}
 		return;
 	}
 	if (may_send(ms) && (ms->call.ours || !ms->call.group)) {
-		// 6.6.2.3.2.5: N_Maint P_MAINT (DISCON) in a row, then back to the TSCC
-		t3_csbk_t p;
-		memset(&p, 0, sizeof(p));
-		p.lb = true;
-		p.op = T3_OP_P_MAINT;
-		p.u.maint.kind = T3_MAINT_DISCON;
-		p.u.maint.dst = T3_ID_TSI;
-		p.u.maint.src = my_id(ms);
-		t3_csbk_build(&p, T3_CRC_MASK_CSBK, ms->tx.burst);
-		ms->tx.count = T3_N_MAINT;
-		ms->tx.slot = ms->call.slot;
-		ms->tx.payload = true;
-		ms->tx.then_return = true;
-		ms->tx.udt = false;
+		send_discon(ms);
 		return;
 	}
 	// A talkgroup call heard: leave quietly, and don't come back on its late-entry grants
@@ -3232,6 +3528,25 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
 		ms->left_dst = ms->call.dst;
 	}
 	return_to_tscc(ms, now);
+}
+
+// 6.6.2.3.2.5: N_Maint P_MAINT (DISCON) in a row on the call's slot, then back to the TSCC
+static void send_discon(t3_ms_t *ms)
+{
+	t3_csbk_t p;
+	memset(&p, 0, sizeof(p));
+	p.lb = true;
+	p.op = T3_OP_P_MAINT;
+	p.u.maint.kind = T3_MAINT_DISCON;
+	p.u.maint.dst = T3_ID_TSI;
+	p.u.maint.src = my_id(ms);
+	t3_csbk_build(&p, T3_CRC_MASK_CSBK, ms->tx.burst);
+	ms->tx.count = T3_N_MAINT;
+	ms->tx.slot = ms->call.slot;
+	ms->tx.payload = true;
+	ms->tx.then_return = true;
+	ms->tx.udt = false;
+	ms->tx.held = 0;
 }
 
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
@@ -3248,16 +3563,42 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 	ms->ax.retry_ms = (now + T3_REG_TG_DELAY_MS) | 1u;
 }
 
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
+{
+	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+		return false;
+	}
+	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	return true;
+}
+
+// A record held, also while a new registration waits (other talkgroups, a mass registration). A PDU taken with a bad
+// CRC doesn't stop it: t3_ms_slot holds the request until a good one, or T_Dereg runs out
+bool t3_ms_may_deregister(const t3_ms_t *ms)
+{
+	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY) && ms->confirmed && !ms->deregistered &&
+	       ms->reg_held && (ms->state == T3_CAMPED || ms->state == T3_FOLLOW);
+}
+
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 {
-	if (!may_send(ms) || ms->state != T3_CAMPED || ms->reg != T3_REG_OK) {
+	if (!t3_ms_may_deregister(ms)) {
 		return false;
 	}
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_CANCELED);
 	}
+	if (ms->state == T3_FOLLOW && ms->tx.count == 0) {
+		t3_ms_end_call(ms, now);	// its disconnect first when one is owed; the request waits for the TSCC
+	}		// a burst still owed on the call goes first: then the call ends (t3_ms_poll), or the radio returns
 	start_access(ms, now, T3_SVC_DEREGISTER, 0, false);
 	return true;
+}
+
+bool t3_ms_deregistering(const t3_ms_t *ms)
+{
+	return ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_DEREGISTER;
 }
 
 bool t3_ms_other_fid(const t3_ms_t *ms, uint32_t now, uint8_t *fid)
@@ -3293,5 +3634,5 @@ bool t3_ms_can_talk(const t3_ms_t *ms)
 	// disables it
 	return may_send(ms) && ms->state == T3_FOLLOW && !ms->protect_dis && ms->protect_other_ms == 0 &&
 	       ms->tx.count == 0 && !ms->call.data &&
-	       (ms->call.ours || (!is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
+	       (ms->call.ours || (!t3_ms_is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
 }

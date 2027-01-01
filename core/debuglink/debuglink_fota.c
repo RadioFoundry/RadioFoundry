@@ -17,7 +17,8 @@
 #include "bt/bt.h"
 #include "hostlink/hostlink.h"
 
-// The Bluetooth host link is off at every start: an install it carried brings it back for the start after
+// Firmware from before the stored Computer link setting has the link off at every start: an install the link carried
+// turns it on for the start after
 static bool bt_link_used(void) { return hostlink_remote() && bt_host_link(); }
 static void bt_link_on(void) { bt_set_host_link(true); }
 #endif
