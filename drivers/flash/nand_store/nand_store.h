@@ -69,6 +69,9 @@ typedef struct {
 // from board_init. False: no chip answered; every call below then fails
 bool nand_store_init(const nand_store_cfg_t *cfg);
 bool nand_store_ready(void);
+// The chip answered, the last mount could read its bad-block table (bbt) and no lookup in it has failed since: the
+// ranges may be programmed and erased
+bool nand_store_writable(void);
 uint16_t nand_store_id(void);			// manufacturer << 8 | device, 0 if nothing answered
 uint32_t nand_store_blocks(void);		// the chip's blocks as in use (from the ID, else the board's)
 // The main areas as one linear space, through the mutex (spi_nand_read) and the bad-block table (bbt)

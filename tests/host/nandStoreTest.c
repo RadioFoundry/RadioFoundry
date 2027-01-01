@@ -87,6 +87,7 @@ void watchdog_kick(uint32_t now_ms)
 enum { B0_OK, B0_DEAD, B0_ECC, B0_NO_ENTRIES, B0_FIRST_COPY };
 
 static bool tolerant;			// inside spi_nand_read_any
+static int b0_reads = -1;		// >= 0: reads of block 0 that still succeed, then each fails
 
 static struct {
 	bool present;
@@ -142,6 +143,10 @@ bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf
 	(void)n;
 	held();
 	if (page >= BLOCKS * PPB || column + len > RAW || page == fail_page) {
+		return false;
+	}
+	if (page < PPB && b0_reads >= 0 && b0_reads-- == 0) {
+		b0_reads = 0;
 		return false;
 	}
 	if (page < PPB && (chip.block0 == B0_DEAD || (chip.block0 == B0_ECC && !tolerant) ||
@@ -543,6 +548,52 @@ static void test_bbt_unreadable(void)
 	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
 }
 
+// The table reads at the mount's first look, then a lookup for one block fails, at each read of the mount in turn: the
+// mount fails with nothing programmed or erased, and the update's range is refused too (nand_store_writable). The next
+// mount that reads the table finds what was stored
+static void test_bbt_lookup_fails(void)
+{
+	static uint8_t before[BLOCKS * PPB][RAW];
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0] = 11;
+	t[1] = 0;
+	t[0x0FA] = 12;
+	t[0x0FB] = 0;
+	cfg.bbt = true;
+	CHECK(mount());
+	fill(a, NAND_SECTORS_SECTOR, 9);
+	CHECK(nand_store_flash.replace(0, a) && nand_store_flash.replace(EXT, a) && nand_store_flash.sync());
+	unsigned refused = 0, changed = 0, writable = 0;
+	for (int n = 0;; n++) {
+		CHECK(nand_store_init(&cfg));	// forgets the table found
+		memcpy(before, chip.data, sizeof(before));
+		b0_reads = n;
+		bool up = nand_store_mount();
+		b0_reads = -1;
+		if (up) {
+			break;
+		}
+		refused++;
+		changed += memcmp(before, chip.data, sizeof(before)) != 0;
+		writable += nand_store_writable();
+		CHECK(n < 1000);
+		if (n >= 1000) {
+			break;
+		}
+	}
+	printf("  a table lookup that fails during a mount: %u mounts refused, %u changed the chip, %u left writable\n",
+	       refused, changed, writable);
+	CHECK(refused > 2 && changed == 0 && writable == 0);
+	CHECK(nand_store_writable());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	CHECK(nand_store_flash.read(EXT, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	cfg.bbt = false;
+	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
+}
+
 // Factory data through the factory block map (spi-nand-lut.md): block 0 never usable, so logical block L is chip
 // block L + 1 plus the bad blocks below it. Without a map the address is its own only when the caller says so
 static void test_lut(void)
@@ -603,6 +654,7 @@ int main(void)
 	test_span();
 	test_bbt();
 	test_bbt_unreadable();
+	test_bbt_lookup_fails();
 	test_lut();
 	test_no_chip();
 	test_sector_blocks_too_many();
