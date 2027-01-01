@@ -1766,7 +1766,9 @@ static void test_tail_and_claimed(void)
 	memset(model, 0xFF, sizeof(model));
 	uint32_t reads = nand.reads;
 	CHECK(mount(8, 16, 12));
-	CHECK(nand.reads - reads == 8u);	// the scan's one read a block: nothing is read to tell foreign data
+	// The scan's 6 reads a block: the mark twice with a reload between, and the first spare area with its repeats.
+	// Nothing more is read to tell foreign data
+	CHECK(nand.reads - reads == 8u * 6u);
 	nand_sectors_get_stats(&ns, &st);
 	CHECK(st.status == NAND_SECTORS_MOUNTED && st.erases == 0);
 	for (uint32_t i = 0; i < 24; i++) {
