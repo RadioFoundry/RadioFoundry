@@ -148,7 +148,7 @@ const bcdBe = (r, off, v) => { for (let i = 3; i >= 0; i--) { r[off + i] = (v % 
 const set = (r, i, on) => { if (on) r[i >> 3] |= 1 << (i & 7); else r[i >> 3] &= ~(1 << (i & 7)); };
 const le = (r, off, v, n) => { for (let i = 0; i < n; i++) r[off + i] = (v >>> (8 * i)) & 0xFF; };
 
-export function stockAnytone({ zones = [], channels = {}, lists = [], contacts = [], radioId = null, first = false } = {}) {
+export function stockAnytone({ zones = [], channels = {}, lists = [], contacts = [], scanLists = [], ids = [], radioId = null, first = false } = {}) {
 	const mem = [];
 	const marks = new Set();
 	const at = (base, off, bytes) => {
@@ -161,9 +161,11 @@ export function stockAnytone({ zones = [], channels = {}, lists = [], contacts =
 		mem.push([base + (first ? 0 : BLOCK) + off, bytes]);
 	};
 	const zoneSet = new Uint8Array(32), chSet = new Uint8Array(AT.nChannels / 8), listSet = new Uint8Array(32);
+	const scanSet = new Uint8Array(32), hidden = new Uint8Array(32);
 	const free = new Uint8Array(AT.nContacts / 8).fill(0xFF);
 	zones.forEach((z, i) => {
 		set(zoneSet, i, true);
+		set(hidden, i, !!z.hidden);
 		const n = new Uint8Array(32);
 		ascii(n, 0, z.name);
 		at(AT.zoneNames, i * AT.zoneName, n);
@@ -181,8 +183,8 @@ export function stockAnytone({ zones = [], channels = {}, lists = [], contacts =
 		r[0xA] = ct(c.txTone);
 		r[0xB] = ct(c.rxTone);
 		le(r, 0x14, c.contact ?? 0, 4);
-		r[0x18] = 0;
-		r[0x1B] = 0xFF;
+		r[0x18] = c.radioId ?? 0;
+		r[0x1B] = c.scanList ?? 0xFF;
 		r[0x1C] = c.rxList ?? 0xFF;
 		r[0x20] = c.cc ?? 1;
 		r[0x21] = c.ts === 2 ? 1 : 0;
@@ -199,6 +201,14 @@ export function stockAnytone({ zones = [], channels = {}, lists = [], contacts =
 		ascii(r, AT.listName, l.name);
 		at(AT.lists, l.index * AT.listRec, r);
 	});
+	scanLists.forEach((l) => {
+		set(scanSet, l.index, true);
+		const r = new Uint8Array(AT.scanUsed).fill(0xFF);
+		r.fill(0, AT.scanName, AT.scanName + 17);
+		ascii(r, AT.scanName, l.name);
+		l.channels.forEach((c, k) => le(r, AT.scanMembers + 2 * k, c, 2));
+		at(AT.scan + Math.floor(l.index / AT.scanPerPair) * 2 * BLOCK, (l.index % AT.scanPerPair) * AT.scanRec, r);
+	});
 	contacts.forEach((c) => {
 		set(free, c.index, false);
 		const r = new Uint8Array(AT.contactRec);
@@ -208,14 +218,15 @@ export function stockAnytone({ zones = [], channels = {}, lists = [], contacts =
 		at(AT.contacts + Math.floor(c.index / AT.perSlot) * 2 * BLOCK, (c.index % AT.perSlot) * AT.contactRec, r);
 	});
 	const pairOf = (a) => a - (a % (2 * BLOCK));
-	for (const [a, b] of [[MAP.zones, zoneSet], [MAP.channels, chSet], [MAP.lists, listSet], [MAP.contacts, free]]) {
+	for (const [a, b] of [[MAP.zones, zoneSet], [MAP.channels, chSet], [MAP.lists, listSet], [MAP.contacts, free], [MAP.scan, scanSet],
+		[MAP.hidden, hidden]]) {
 		at(pairOf(a), a - pairOf(a), b);
 	}
-	if (radioId) {
+	for (const x of [...(radioId ? [{ index: 0, ...radioId }] : []), ...ids]) {
 		const r = new Uint8Array(AT.idRec);
-		bcdBe(r, 0, radioId.id);
-		ascii(r, 5, radioId.name);
-		at(AT.ids, 0, r);
+		bcdBe(r, 0, x.id);
+		ascii(r, 5, x.name);
+		at(AT.ids, x.index * AT.idRec, r);
 	}
 	return mem;
 }
