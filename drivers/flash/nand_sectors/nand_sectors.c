@@ -206,7 +206,7 @@ static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 	meta_state_t st;
 	do {
 		st = read_meta_once(ns, page, m);
-	} while (st == META_INVALID && again(ns, page, &n));
+	} while (st != META_VALID && again(ns, page, &n));	// a misread can also read blank
 	return st;
 }
 
@@ -275,14 +275,21 @@ static uint16_t free_blocks(const nand_sectors_t *ns)
 	return n;
 }
 
-// The bad-block mark of block b. One that can't be read counts as bad: the block is left alone
+// The bad-block mark of block b. One that can't be read counts as bad: the block is left alone. After a read that says
+// bad, it takes two good reads in a row to count as good, so one misread can't put a bad block in use
 static bool block_bad(nand_sectors_t *ns, uint16_t b)
 {
-	unsigned n = 0;
+	unsigned n = 0, good = 0;
+	bool doubt = false;
 	do {
 		bool bad;
 		if (ns->dev->block_bad(ns->dev->ctx, b, &bad) && !bad) {
-			return false;
+			if (!doubt || ++good >= 2) {
+				return false;
+			}
+		} else {
+			doubt = true;
+			good = 0;
 		}
 	} while (again(ns, (uint32_t)b * ppb(ns), &n));
 	return true;

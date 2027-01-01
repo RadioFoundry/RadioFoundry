@@ -45,8 +45,8 @@ static uint32_t rec(void)
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
 // How a read of a good page goes wrong: it fails; one byte is wrong and the read reported good; the same, but the chip's
-// buffer holds the wrong byte, so the page reads wrong until another one has been read
-typedef enum { MISREAD_FAIL, MISREAD_BYTE, MISREAD_BUFFER, MISREAD_MODES } misread_t;
+// buffer holds the wrong byte, so the page reads wrong until another one has been read; every byte reads 0xFF
+typedef enum { MISREAD_FAIL, MISREAD_BYTE, MISREAD_BUFFER, MISREAD_BLANK, MISREAD_MODES } misread_t;
 
 static struct {
 	uint16_t ppb, blocks;
@@ -137,6 +137,10 @@ static bool sim_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint3
 		uint32_t at = rnd() % len;
 		if (nand.misread == MISREAD_FAIL) {
 			return false;
+		}
+		if (nand.misread == MISREAD_BLANK) {
+			memset(buf, 0xFF, len);
+			return true;
 		}
 		if (nand.misread == MISREAD_BUFFER) {
 			nand.stuck_page = page;
@@ -275,7 +279,7 @@ static bool sim_block_bad(void *ctx, uint16_t b, bool *bad)
 		if (nand.misread == MISREAD_FAIL) {
 			return false;
 		}
-		*bad = !*bad;
+		*bad = nand.misread == MISREAD_BLANK ? false : !*bad;
 	}
 	return true;
 }
@@ -1108,9 +1112,11 @@ static void test_cuts_in_a_row(void)
 
 // One read of a mount goes wrong though the page is good, at every read in turn and in each way: every sector is right in
 // that start and after the next clean one, and no good page is set aside, but a page torn by a power cut still is. A
-// start without a wrong read repeats only the reads of what is wrong every time (rereads: how many)
-static void misread_everywhere(const char *name, uint16_t torn, uint16_t rereads)
+// start without a wrong read repeats only the reads of what is wrong or blank every time (rereads: how many, with the
+// smallest and the largest pages: a blank page is read three times, and how many are read depends on the page size)
+static void misread_everywhere(const char *name, uint16_t torn, uint16_t rereads_min, uint16_t rereads_max)
 {
+	uint16_t rereads = sim_page == NAND_SECTORS_PAGE_MIN ? rereads_min : rereads_max;
 	static uint8_t snap[sizeof(nand)];
 	uint32_t starts = 0, wrong = 0, stayed = 0, refused = 0;
 	nand_sectors_stats_t st;
@@ -1154,12 +1160,12 @@ static void test_misreads(void)
 		CHECK(rewrite_both(i % 7, i + 40));
 	}
 	CHECK(erase_both(2 * NAND_SECTORS_SECTOR));
-	misread_everywhere("rewritten sectors", 0, 2);	// the bad block's mark
+	misread_everywhere("rewritten sectors", 0, 16, 20);	// the bad block's mark and the blank pages
 
 	// A block with one page in use: nothing else in it says whose it is
 	fresh(6, 8, 4);
 	CHECK(rewrite_both(1, 1) && remount() && erase_both(NAND_SECTORS_SECTOR));
-	misread_everywhere("a block with one page", 0, 0);
+	misread_everywhere("a block with one page", 0, 20, 20);
 
 	// The newest record torn by a power cut, its spare area good: the one before it counts
 	fresh(6, 8, 4);
@@ -1171,7 +1177,7 @@ static void test_misreads(void)
 	nand.tear = TEAR_DATA;
 	nand.cut_at = nand.ops + rec();
 	CHECK(!nand_sectors_replace(&ns, 2 * NAND_SECTORS_SECTOR, b));
-	misread_everywhere("a torn page", 1, 2);
+	misread_everywhere("a torn page", 1, 34, 38);
 }
 
 // --- core/storage and core/settings on the layer, through a hal_flash_t ---
