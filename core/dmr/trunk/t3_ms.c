@@ -3179,6 +3179,8 @@ static bool cold_next(t3_ms_t *ms, uint32_t now)
 		return true;
 	}
 	ms->cold = T3_COLD_FAILED;
+	ms->hib_known = false;	// none left to hunt from as asleep: the hunt, and the fallback channel, as for any lost
+	ms->hib_away = false;
 	ms->cold_retry_ms = ms->cfg->hib_retry_min != 0 && !(ms->cfg->opts & T3_OPT_HIB_PTT) ?
 			    (now + ms->cfg->hib_retry_min * 60000u) | 1u : 0u;	// never unasked with T3_OPT_HIB_PTT
 	return false;
@@ -3191,8 +3193,10 @@ static bool cold_start(t3_ms_t *ms, uint32_t now, bool ask)
 	if (ms->cfg->nctrl_hib == 0) {
 		return false;	// none marked: nothing to wake
 	}
-	ms->cold = may_send(ms) && !ms->deregistered && (ask || !(ms->cfg->opts & T3_OPT_HIB_PTT)) ?
-			   T3_COLD_WAKE : T3_COLD_PARKED;
+	bool unasked = !ask && (ms->cfg->opts & T3_OPT_HIB_PTT) != 0;
+	ms->cold = may_send(ms) && !ms->deregistered && !unasked ? T3_COLD_WAKE : T3_COLD_PARKED;
+	// Parked for want of sending (an unverified PDU, a refusal): tried again later, the fallback channel if none answers
+	ms->cold_retry_ms = ms->cold == T3_COLD_PARKED && !unasked && !may_send(ms) ? (now + T3_REG_RETRY_MS) | 1u : 0u;
 	ms->cold_idx = 0;
 	// From the first list: ctrl[] may hold a later one
 	for (uint8_t n = 0; ms->cfg->next_ctrl != NULL && ms->ctrl_later && n < 255u; n++) {
@@ -3232,6 +3236,17 @@ bool t3_ms_waking(const t3_ms_t *ms)
 	return ms->cold == T3_COLD_WAKE;
 }
 
+uint32_t t3_ms_wake_retry(const t3_ms_t *ms, uint32_t now)
+{
+	if (ms->cold == T3_COLD_FAILED) {
+		return ms->cold_retry_ms;
+	}
+	if (ms->cold == T3_COLD_WAKE && ms->cfg->hib_retry_min != 0 && !(ms->cfg->opts & T3_OPT_HIB_PTT)) {
+		return (now + ms->cfg->hib_retry_min * 60000u) | 1u;	// cut short (PTT, the probe ended): the next
+	}
+	return 0;
+}
+
 bool t3_ms_listening(const t3_ms_t *ms)
 {
 	return ms->cold == T3_COLD_LISTEN;
@@ -3265,10 +3280,10 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		ms->wake = T3_HIB_NONE;	// a PDU from it since (C_BCAST, a grant): awake, the access goes without its Aloha
 		return false;
 	}
-	// (not unasked where the system allows only the user's requests to wake it)
+	// (not unasked where the system allows only the user's requests to wake it, nor parked: its retry or PTT wakes it)
 	if (hib_hunt(ms) && ms->ax.state == T3_AX_IDLE && ms->reg == T3_REG_NEEDED && !ms->deregistered &&
 	    (ms->ax.retry_ms == 0 || !before(now, ms->ax.retry_ms)) &&
-	    (ms->cold == T3_COLD_WAKE || !(ms->cfg->opts & T3_OPT_HIB_PTT))) {
+	    (ms->cold == T3_COLD_WAKE || (ms->cold != T3_COLD_PARKED && !(ms->cfg->opts & T3_OPT_HIB_PTT)))) {
 		start_access(ms, now, T3_SVC_REGISTER, 0, false);
 	}
 	if (ms->wake == T3_HIB_NONE) {
@@ -3322,7 +3337,8 @@ void t3_ms_woke(t3_ms_t *ms, uint32_t now, t3_wake_t r)
 	case T3_WAKE_REFUSED:
 		ms->wake = T3_HIB_NONE;
 		if (ms->cold == T3_COLD_WAKE) {
-			ms->cold = T3_COLD_PARKED;	// the radio may not transmit: parked on it, as a radio that never may
+			ms->cold = T3_COLD_PARKED;	// the radio may not transmit: parked on it, tried again later
+			ms->cold_retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 		}
 		finish(ms, now, T3_RES_NOT_ALLOWED);
 		break;
@@ -3358,11 +3374,21 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			break;	// waking the TSCC hunted from: it holds the hunt
 		}
 		if (ms->cold == T3_COLD_WAKE && ms->ax.state == T3_AX_IDLE && ms->wake == T3_HIB_NONE) {
-			(void)cold_next(ms, now);	// no access to carry the wake (the registration refused): the next
+			if (!may_send(ms)) {
+				ms->cold = T3_COLD_PARKED;	// may not transmit now: parked on it, tried again later
+				ms->cold_retry_ms = (now + T3_REG_RETRY_MS) | 1u;
+			} else if (ms->reg == T3_REG_DENIED) {
+				(void)cold_next(ms, now);	// no registration may carry the wake (refused here): the next
+			}
 		}
-		if (ms->cold == T3_COLD_FAILED && ms->cold_retry_ms != 0 && !before(now, ms->cold_retry_ms) &&
-		    !hib_hunt(ms) && !(ms->cfg->opts & T3_OPT_HIB_PTT)) {
-			(void)cold_start(ms, now, false);	// hib_retry_min: all woken again
+		if ((ms->cold == T3_COLD_FAILED || ms->cold == T3_COLD_PARKED) && ms->cold_retry_ms != 0 &&
+		    !before(now, ms->cold_retry_ms) && ms->wake == T3_HIB_NONE && ms->ax.state == T3_AX_IDLE) {
+			if (ms->cold == T3_COLD_PARKED && !may_send(ms)) {
+				ms->cold_retry_ms = (now + T3_REG_RETRY_MS) | 1u;	// still may not: stays parked
+			} else {
+				ms->hib_known = false;
+				(void)cold_start(ms, now, false);	// hib_retry_min, or the park's: woken again
+			}
 		}
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
 			if (ms->cold == T3_COLD_LISTEN && ms->cold_left == 0) {

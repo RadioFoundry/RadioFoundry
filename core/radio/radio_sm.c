@@ -5056,8 +5056,9 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 // To the fallback channel (12.5): the engine stops, the radio works the channel as any conventional one
 static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (t3_ms_unanswered(&t3m)) {
-		sm->t3_wake_retry_ms = t3m.cold_retry_ms;	// the engine stops: its retry goes on from here
+	uint32_t retry = t3_ms_wake_retry(&t3m, now_ms);
+	if (retry != 0) {
+		sm->t3_wake_retry_ms = retry;	// the engine stops: its retry goes on from here
 	}
 	t3_leave(sm);
 	if (sm->t3_fb == 0) {

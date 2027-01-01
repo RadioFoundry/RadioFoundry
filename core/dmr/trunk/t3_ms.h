@@ -363,7 +363,7 @@ typedef struct {
 	uint8_t cold;
 	uint8_t cold_idx;	// the next ctrl[] to wake
 	uint8_t cold_left;	// candidates the first pass still listens to before the wakes
-	uint32_t cold_retry_ms;	// none answered: woken again then (hib_retry_min), 0 never
+	uint32_t cold_retry_ms;	// none answered (hib_retry_min), or parked for want of sending: woken again then, 0 never
 
 	// where the radio is
 	t3_chan_t tuned;
@@ -728,6 +728,9 @@ bool t3_ms_wake_all(t3_ms_t *ms, uint32_t now);
 bool t3_ms_waking(const t3_ms_t *ms);
 // The first pass on entering, before they are woken: no fallback channel yet
 bool t3_ms_listening(const t3_ms_t *ms);
+// When the marked control channels are to be woken again from the fallback channel (hib_retry_min): after none
+// answered, or after wakes cut short; 0 none
+uint32_t t3_ms_wake_retry(const t3_ms_t *ms, uint32_t now);
 // None of them answered: the radio goes to the fallback channel at once (cold_retry_ms: when they are woken again)
 bool t3_ms_unanswered(const t3_ms_t *ms);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once

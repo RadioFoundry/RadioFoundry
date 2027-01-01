@@ -17943,6 +17943,82 @@ static void test_t3_hibernate_cold(void)
 	      radio_t3v.state == T3_HUNT);
 	t3_cp_done();
 
+	// Two marked; the first one's carrier comes up but no Aloha follows: the second is woken too, not skipped
+	t3_cold_enter(1, 1, 0, 30, 0);
+	sim.wake_repeater_on_csbk = true;	// the outbound up, idle bursts only
+	uint32_t woke_at[4] = { 0 };
+	unsigned nwoke = 0;
+	for (int i = 0; i < 3000 && radio_t3v.fallback == 0; i++) {
+		unsigned w = radio_t3v.wakes;
+		run(10);
+		if (radio_t3v.wakes > w && nwoke < 4) {
+			woke_at[nwoke++] = hw.rx_hz;
+		}
+	}
+	CHECK(nwoke == 2 && woke_at[0] == T3_RX_HZ && woke_at[1] == T3_HIB_CC2_HZ);
+	CHECK(radio_t3v.fallback == 1);
+	sim.wake_repeater_on_csbk = false;
+	t3_cp_done();
+
+	// Registration refused earlier; PTT while hunting finds no registration to carry the wakes: none answered, the
+	// fallback channel at once, not stuck shown asleep
+	t3_cold_enter(0, 1, 0, 30, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(900);
+	t3_csbk_t deny = ack;
+	deny.u.ack.reason = T3_RC_REG_DENIED;
+	t3_csbk_rx(&deny, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.reg == T3_REG_DENIED);
+	sim.repeater = false;
+	sim.ticks_only = false;
+	for (int i = 0; i < 1000 && radio_t3v.state != T3_HUNT; i++) {
+		run(10);
+	}
+	req(RREQ_PTT, 1);
+	run(50);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && radio_t3v.cold == 3 && !radio_t3v.hib);
+	t3_cp_done();
+
+	// TX inhibited on entering, then allowed: the park is tried again, the marked one woken, then the fallback channel
+	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	run(6000);
+	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 4 && radio_t3v.fallback == 0);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	for (int i = 0; i < 6000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback == 1);
+	t3_cp_done();
+
+	// Retry: PTT on the fallback channel while a probe's wakes run cuts them short, and a later probe wakes them again
+	t3_cold_enter(1, 0xFF, 0, 30, 1);
+	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	run(50000);
+	for (int i = 0; i < 4000 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() > DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.cold == 2);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	CHECK(radio_t3v.fallback == 1);
+	acts = t3_bs_act();
+	run(60000 + RADIO_T3_PROBE_MS + 20000);
+	CHECK(t3_bs_act() > acts);
+	t3_cp_done();
+
 	t3_site_reg = false;
 }
 
