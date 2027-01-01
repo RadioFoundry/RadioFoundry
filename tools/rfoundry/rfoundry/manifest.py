@@ -143,6 +143,14 @@ def check_bl2(board, image):
                             "install image, rfoundry_%s_install.bin. Nothing was written" % (board.name, board.id))
 
 
+def check_names(board, image):
+    """Refuse an image that names another radio (boards.named_in). One that names none is not judged."""
+    named = boards.named_in(image)
+    if named and board not in named:
+        raise ManifestError("this image is for the %s, not for the %s. Nothing was written"
+                            % (" or ".join(b.name for b in named), board.name))
+
+
 def verify(manifest, image, board_id=None):
     """Check a manifest against its image and (optionally) the board the radio is. Returns the Board. Raises
     ManifestError with a plain explanation."""
@@ -186,6 +194,7 @@ def verify(manifest, image, board_id=None):
         raise ManifestError("the image expects codec profile %s; this rfoundry knows %s for the %s (an older release "
                             "needs the rfoundry of its release, a newer one a newer rfoundry)"
                             % (codec["profile"], board.codec.id, board.name))
+    check_names(board, image)
     check_bl2(board, image)
     return board
 

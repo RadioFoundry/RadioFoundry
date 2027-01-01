@@ -3,6 +3,8 @@
 // One SPI NAND shared by the radio's tasks, and the core's storage in a window of its blocks (nand_store.h)
 #include "nand_store.h"
 #include "flash/spi_nand/spi_nand_bbt.h"
+#include "flash/spi_nand/spi_nand_lut.h"
+#include <string.h>
 #include "hal_time.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -117,6 +119,31 @@ bool nand_store_read(uint32_t addr, void *buf, uint32_t len)
 {
 	nand_store_lock();
 	bool ok = ready && read_mapped(addr, buf, len, false, NULL);
+	nand_store_unlock();
+	return ok;
+}
+
+bool nand_store_read_lut(uint32_t addr, void *buf, uint32_t len, bool plain)
+{
+	// Static: the start-up task, where calibration loads, has a small stack
+	static uint8_t table[SPI_NAND_LUT_LEN(SPI_NAND_LUT_BLOCKS_MAX)];
+	nand_store_lock();
+	bool ok = false;
+	if (ready) {
+		const uint32_t block = (uint32_t)cfg->nand->page_size * cfg->nand->pages_per_block;
+		const uint32_t n = SPI_NAND_LUT_LEN(cfg->nand->blocks);
+		uint32_t phys;
+		if (addr % block + len <= block && n <= sizeof table) {
+			bool have = read_mapped(0, table, n, false, NULL);
+			if (have && spi_nand_lut_map(table, n, cfg->nand->blocks, addr / block, &phys)) {
+				ok = read_mapped(phys * block + addr % block, buf, len, false, NULL);
+			} else if (plain && (!have || memcmp(table, SPI_NAND_LUT_MAGIC, 4) != 0)) {
+				// No map, or a block 0 that can't be read: the plain address, as before the map was known (the
+				// caller checks what it finds)
+				ok = read_mapped(addr, buf, len, false, NULL);
+			}
+		}
+	}
 	nand_store_unlock();
 	return ok;
 }

@@ -186,7 +186,10 @@ bare carrier on air.
 The radio core keys the transmitter in FM, then the board switches the tone at each symbol boundary (a timer at the
 baud rate), with phase continuity where the hardware allows, and keeps the RTOS out of its symbol interrupt. While
 AFSK runs, the radio core leaves the transmitter alone (`status()` returns its cached reading). The level (0-100, 50
-default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
+default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). A board whose transmit audio
+rises with frequency sends the 2200 Hz tone louder than the 1200 Hz one; it gives the mark tone's gain over the space
+tone's (`afsk_mod_mark_gain`, Q12, HR_C7000 boards `hrc_afsk_board_t.mark_q12`), so both tones deviate the same on the
+air. The level then sets the space tone's deviation. `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
 gives, the mark / space flatness and the TX delay (section 13). Each board's tone path is on its hardware page (the table in
 section 1).
 
@@ -346,10 +349,15 @@ selected channel (or a second receiver holds the other one). A beacon due elsewh
 channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
 receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
-(`<MCC>999`) is recommended. The old 5057 was
-retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
-<https://wiki.brandmeister.network/index.php/APRS>). A radio that already saved its APRS settings keeps the stored
-value: run `aprs set dmr_dst <MCC>999` (US: `aprs set dmr_dst 310999`).
+(`<MCC>999`) is recommended. The old 5057 is retired (<https://news.brandmeister.network/gps-5057-destination/>,
+<https://wiki.brandmeister.network/index.php/APRS>). The default is stored as 0 (`aprs_dmr_dst`), so a radio that kept
+it follows a later default; any other ID is stored as it is.
+
+5057 was the default of earlier builds, and they stored it. Other networks have listed it as their own position
+destination, and the radio can't tell a leftover from a choice, so it never changes a stored 5057. The destination is a
+key of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md) 3), so a CPS can show and set it. At
+start-up the radio writes the key of a stored destination other than the default (`aprs_dst_publish`), and the
+Codeplug Editor warns about 5057. Set it there, or over the debug link: `aprs set dmr_dst <MCC>999`.
 
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola
@@ -499,7 +507,7 @@ to APRS-IS, mute; the DMR and YSF position bits are the position service's), `ap
 `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
 ([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
 64 bytes each) gives the SSID, path, symbol, comment, frequency and ambiguity when present; its fixed position
-encoding is unknown and not used. Of these the radio takes the comment, the path, the SSID and the frequency.
+is not used. Of these the radio takes the comment, the path, the SSID and the frequency.
 
 The path, the SSID and the frequency live in both places, and the one changed last wins, each on its own:
 
@@ -508,16 +516,21 @@ The path, the SSID and the frequency live in both places, and the one changed la
   differs from it, it replaces `aprs_path` or `aprs_ssid` and is stored there. Checked at start-up and whenever the
   codeplug serial changes (a CPS write). A path that isn't one of the five (another callsign, a second entry without a
   first) is left alone. The frequency's marker is `aprs_cp_freq`, an 8-bit hash of the frequency
-  (`settings_aprs_freq_mark`, 2-255; 0 = none yet, 1 = a record without a frequency seen). A frequency in the record (0x37, BCD of 10 Hz units, LE; 0 =
-  none) whose mark differs becomes the region with that frequency, else Custom with the frequency in `aprs_freq_hz`. One outside
+  (`settings_aprs_freq_mark`, 2-255; 0 = none yet, 1 = a record without a frequency seen). A frequency
+  in the record (0x37, in either form of [open-firmware-cps.md](open-firmware-cps.md) 7.3.8; 0 = none) whose mark
+  differs becomes the region with that frequency, else Custom with the frequency in `aprs_freq_hz`. One outside
   the ham bands is taken too: the APRS page then says why nothing is sent. Two frequencies with the same mark only
-  cost a CPS change to the second being missed; the radio keeps its own. On the first look (`aprs_cp_freq` 0, a
-  record from before the marker) the radio keeps its region and frequency, N America included, and only marks the
-  record's frequency as taken: the frequency may be a revert channel no one meant for APRS, and firmware before the
-  marker ignored the field. A record without a frequency is marked 1 on the first look, so a frequency a CPS writes
-  there later is taken.
+  cost a CPS change to the second being missed; the radio keeps its own. On the first look the radio keeps
+  its region and frequency, N America included, and only marks the record's frequency as taken: the frequency may be a
+  revert channel no one meant for APRS, and firmware before the marker ignored the field. A record without a frequency
+  is marked 1 on the first look, so a frequency a CPS writes there later is taken. The mark is the frequency's, not the
+  bytes', so the same frequency in the other form is no change.
+  `cp_flags` bit 2 (`SETTINGS_CP_APRS_FREQ`) says the first look is done, by firmware that reads both forms. Firmware
+  that knew only the BCD form read the CPS's binary one as none, or as another frequency when its bytes are BCD digits
+  by chance, and marked that; it leaves the bit 0. So the first start-up after such firmware is a first look too, and
+  an update doesn't move the radio's frequency. A codeplug written before that start-up is only marked as well.
 - Radio to codeplug: a change of the path, SSID or frequency on the APRS page posts a storage job
-  (`aprs_to_codeplug`) that rewrites what differs in the record (the two path entries, callsign space padded with an
+  (`aprs_to_codeplug`) that rewrites what differs in the record (the two path entries, callsign 0x00 padded with an
   SSID byte; the SSID byte at 0x08; the frequency in use, a region's too, at 0x37) and sets `aprs_cp_path` and
   `aprs_cp_freq` to match. No record is made when there is none: the radio then keeps them in the settings only. A
   change over the debug link stays in the settings. While the job runs, the record and its markers can differ for a
@@ -582,7 +595,6 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 - Default triggers: SmartBeaconing on with a 10 min interval fallback, after-PTT and boot off.
 - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
   position when there is no GPS; whether Settings > Location > Send position should drive APRS.
-- The codeplug APRS record's fixed position encoding.
 - Receive from the HR_C6000's ungated RX RAM (5.3).
 - Settings and debug link section / command numbers may need renumbering when merged with other branches.
 

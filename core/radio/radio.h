@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "config.h"
+#include "hal_traits.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -73,8 +74,10 @@ typedef enum {
 	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
 	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
-	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off frequency
+	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off
+				// frequency; or the receive frequency is outside the bands (rx_off_band)
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
+	TXDENY_TRUNKED_SITE,	// DMR: a conventional channel on a trunked site's carrier (DMR_TX_ERR_TRUNKED)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -299,11 +302,14 @@ typedef struct {
 	uint8_t reg;		// t3_reg_t
 	uint16_t polls, poll_fails;	// short data polls from the menus, and those refused or unanswered
 	bool ringing;		// an incoming private call awaits PTT to answer
+	bool in_phone;		// following a telephone call (a gateway at either end): Back on Home ends it
 	uint16_t other;		// searching: C_SYScode of another system heard (t3_ms_other), 0 none
 	uint8_t other_fid;	// searching: the FID of a non-ETSI trunking system heard (t3_ms_other_fid), 0 none
 	uint8_t why;		// RADIO_TRUNK_WHY_* of the last PTT refused (TXDENY_TRUNK)
 	bool alerting;		// the called radio is ringing
+	bool requesting;	// PTT asked for a channel and no answer has come yet
 	bool refused;		// the system refused the registration (t3_ms_reg_refused)
+	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
 } radio_t3_brief_t;
@@ -513,6 +519,8 @@ typedef struct {
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+	bool rx_off_band;	// the channel's receive frequency is outside the board's bands: silent, and no TX either
+				// (here: a padding hole)
 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
 	uint16_t tot_s;		// TX time-out, 0 = none
 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet
@@ -535,7 +543,8 @@ typedef struct {
 				// looked at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
-	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
+	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle) or a trunked system's
+				// start: the UI keeps it off
 	// FM extras
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
 	bool tone_burst;	// TX: the 1750 Hz burst is on
@@ -623,6 +632,17 @@ void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_DMR
+// The caller id's DMR ID database text, whole, if id is the last caller the radio looked up (the view's src_name is
+// that text cut to a contact name's length). False otherwise
+#define RADIO_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
+bool radio_caller_text(uint32_t id, char *out, size_t len);
+// The last caller's text kept whole (the radio task's, its published copy)
+typedef struct {
+	uint32_t id;
+	char text[RADIO_CALLER_TEXT_MAX + 1];
+} radio_caller_t;
+#endif
 // The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
 bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
@@ -722,7 +742,8 @@ void radio_req_ptt_host(bool down);
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);
-// The FM monitor latch on (a press on DMR) or off; tune() ends it on another channel or a mode that isn't FM
+// The FM monitor latch on (a press on DMR, nothing on P25, NXDN and YSF) or off; tune() ends it on another channel or
+// a mode that isn't FM
 void radio_req_monitor_latch(bool on);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
@@ -781,6 +802,11 @@ void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 void radio_req_vfo_sfr(uint8_t a);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes
 void radio_req_dmr_hear_all(bool on);
+#if RFOUNDRY_PACKET_MODEM
+// Count the voice frames a modem with its own vocoder plays, for a test (HAL_VF_RELAY, ambeVoiceRxCount): RAM only
+void radio_req_voice_copy(bool on);
+bool radio_voice_copy(void);
+#endif
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once
@@ -907,8 +933,10 @@ void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 bool radio_power_off_wanted(void);
 // A transmission runs (radio_get_view's state, without the copy)
 bool radio_transmitting(void);
-// Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
-// true until that is done; the caller gives up after a few seconds (gotcha 7.4)
+// Switching off: the radio core sends what has to go out first (the ARS, then the Tier III deregistration).
+// radio_power_off_busy() is true until that is done; the caller gives up after RADIO_POWER_OFF_MS (gotcha 7.4)
+#define RADIO_POWER_OFF_ARS_MS	3000u	// the ARS deregistration's time; the Tier III one starts after it, even if late
+#define RADIO_POWER_OFF_MS	(RADIO_POWER_OFF_ARS_MS + (CONFIG_DMR_TRUNK_TX ? 2000u : 0u))	// ... and has T_Dereg
 void radio_req_power_off(void);
 bool radio_power_off_busy(void);
 // The radio is still running after a power off (the knob holds the supply): back to normal operation

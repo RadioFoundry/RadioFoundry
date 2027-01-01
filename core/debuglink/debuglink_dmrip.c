@@ -417,11 +417,11 @@ size_t debuglink_cmd_dmrip(const uint8_t *req, uint16_t len, uint8_t *o, size_t 
 
 void debuglink_view_dmrip(dl_text_t *t)
 {
-	dl_text(t, "dmrip.built=1\ndmrip.id=%u\ndmrip.port=%u\ndmrip.key=%s\ndmrip.session=%u\ndmrip.counter=%u\n",
+	dl_text(t, "dmrip.\1built=1\nid=%u\nport=%u\nkey=%s\nsession=%u\ncounter=%u\n",
 		(unsigned)ipGatewayRadioId(), (unsigned)DL_DMRIP_PORT, key_src == 2 ? "set" : key_src == 1 ? "uid" : "none",
 		replay.nonce != 0, (unsigned)replay.last);
-	dl_text(t, "dmrip.rx=%u\ndmrip.busy=%u\ndmrip.bad_auth=%u\ndmrip.not_ours=%u\ndmrip.old=%u\ndmrip.repeats=%u\n"
-		"dmrip.gone=%u\ndmrip.refused=%u\ndmrip.answered=%u\ndmrip.chunks=%u\ndmrip.dropped=%u\ndmrip.hello=%u\n",
+	dl_text(t, "dmrip.\1rx=%u\nbusy=%u\nbad_auth=%u\nnot_ours=%u\nold=%u\nrepeats=%u\n"
+		"gone=%u\nrefused=%u\nanswered=%u\nchunks=%u\ndropped=%u\nhello=%u\n",
 		(unsigned)cnt.rx, (unsigned)cnt.busy, (unsigned)cnt.bad_auth, (unsigned)cnt.not_ours, (unsigned)cnt.old,
 		(unsigned)cnt.repeats, (unsigned)cnt.gone, (unsigned)cnt.refused, (unsigned)cnt.answered,
 		(unsigned)cnt.chunks, (unsigned)cnt.dropped, (unsigned)cnt.hello);
@@ -429,8 +429,8 @@ void debuglink_view_dmrip(dl_text_t *t)
 	uint8_t st[16];
 	static const uint8_t q = DL_DETOUR_STATUS;
 	(void)dl_detour_request(&detour, &ops, &q, 1, false, st, sizeof(st), now);
-	dl_text(t, "detour.phase=%u\ndetour.left_ms=%u\ndetour.items=%u\ndetour.failed=%u\ndetour.result=%u\n"
-		"detour.runs=%u\n", st[1], (unsigned)dl_get32(st + 2), st[6], st[7], st[8], (unsigned)dl_get32(st + 9));
+	dl_text(t, "detour.\1phase=%u\nleft_ms=%u\nitems=%u\nfailed=%u\nresult=%u\n"
+		"runs=%u\n", st[1], (unsigned)dl_get32(st + 2), st[6], st[7], st[8], (unsigned)dl_get32(st + 9));
 }
 
 #endif

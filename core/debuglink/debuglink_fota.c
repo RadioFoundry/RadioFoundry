@@ -17,7 +17,8 @@
 #include "bt/bt.h"
 #include "hostlink/hostlink.h"
 
-// The Bluetooth host link is off at every start: an install it carried brings it back for the start after
+// Firmware from before the stored Computer link setting has the link off at every start: an install the link carried
+// turns it on for the start after
 static bool bt_link_used(void) { return hostlink_remote() && bt_host_link(); }
 static void bt_link_on(void) { bt_set_host_link(true); }
 #endif
@@ -67,10 +68,10 @@ void debuglink_view_fota(dl_text_t *t)
 	fota_xfer_status_t st;
 	ready();
 	fota_xfer_status(&st);
-	dl_text(t, "fota.built=1\nfota.area=%u\nfota.unsigned=%u\nfota.rec=%u\nfota.rec_value=%u\nfota.xfer=%u\nfota.kind=%u\n",
+	dl_text(t, "fota.\1built=1\narea=%u\nunsigned=%u\nrec=%u\nrec_value=%u\nxfer=%u\nkind=%u\n",
 		board.fota != NULL ? 1u : 0u, (unsigned)CONFIG_FOTA_UNSIGNED, st.rec_state, (unsigned)st.rec_value,
 		st.xfer_state, st.kind);
-	dl_text(t, "fota.len=%u\nfota.have=%u\nfota.chunks=%u\nfota.phase=%u\nfota.done=%u\nfota.total=%u\nfota.fail=%u\n",
+	dl_text(t, "fota.\1len=%u\nhave=%u\nchunks=%u\nphase=%u\ndone=%u\ntotal=%u\nfail=%u\n",
 		(unsigned)st.len, (unsigned)st.have, (unsigned)st.chunks, st.phase, (unsigned)st.done, (unsigned)st.total,
 		st.fail);
 }

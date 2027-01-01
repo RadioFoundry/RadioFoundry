@@ -330,7 +330,6 @@ boot settings as the editor, with these differences (qdmr 0.15.1):
 | TX contact of a channel with an RX group list | 0 | The contact |
 | Squelch (channel byte 0x37) | 0 | The level (3.4) |
 | Group and private hang | 0 (the bytes are left zero) | The settings (3.1) |
-| APRS symbol (bytes 0x1D, 0x1E) | Table index (0 primary) and symbol index (character - 0x21) | The characters, as `core/codeplug/codeplug.c` reads them |
 | APRS TX frequency | 0 | The `revert` channel's TX frequency |
 | APRS record magic | 0x4152 (older layout) | 0x4153 |
 | A channel without an `openGD77` block | Beep and power save off | Beep and power save on |
@@ -340,9 +339,6 @@ boot settings as the editor, with these differences (qdmr 0.15.1):
 | `extended.talkaround`, `roaming` | Not written | DMO and roaming flags |
 
 `dmrconf encode` also reads a file with the `radioFoundry` block (3.7) and writes the same channels as without one.
-
-The APRS symbol difference means the firmware reads no symbol from a codeplug qdmr wrote (it takes a byte below `!`
-as none). A codeplug written by the editor carries the symbol characters.
 
 ## 6. Tests
 

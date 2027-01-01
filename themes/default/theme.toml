@@ -1,0 +1,434 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The default theme (docs/spec/theme.md 3). Items are placed in order along their container's axis; side = "end" takes
+# from the far end. Roles are the type roles of core/ui/theme/registry.toml, fitted to each display by tools/theme.py
+
+# Home, the same frame idle, receiving and transmitting in every mode: each line stays where it is and only its text
+# follows the state. The name line is the channel (the VFO: its frequency), the caller, or where the call goes; the
+# line under it what PTT talks to, where the call goes, or the transmit state; then the details; then the rest of the
+# call or what is happening; at the foot the gauge: the signal while there is one, the time and time-out while
+# transmitting
+[screen.main]
+inset = 0
+items = [
+	# the gauge, a set distance up from the hint: the divider over it, the row centered between the divider's line
+	# and the hint
+	{ stack = [
+		{ use = "divider" },
+		{ one_of = [{ use = "tx_time", when = "tx" }, { use = "signal" }] },
+		{ rule = ["s", 1], line = false },	# the divider's line has a blank pixel under it: the same here
+	], side = "end", when = "gauge" },
+	{ row = [
+		{ text = "zone_right", role = "small", color = "dim", side = "end" },
+		{ text = "ch_label_fit", role = "small", color = "chnum", side = "end", gap = "cell", panel = "zone_num", panel2 = "!portrait" },
+		# a channel changed for now (not saved): its dot beside the number, the name keeps its line
+		{ text = "temp_dot", role = "small", color = "warn", side = "end", gap = "half", panel = "!portrait" },
+		{ text = "zone_left", role = "small", side = "end", fill = true, gap = "cell" },
+	], panel = "zone" },
+	# a portrait display: the channel number on a line of its own under the zone's place
+	{ row = [
+		{ text = "ch_label", role = "small", color = "chnum", side = "end" },
+		{ text = "temp_dot", role = "small", color = "warn", side = "end", gap = "half" },
+	], panel = "zone", panel2 = "portrait" },
+	{ one_of = [
+		{ text = "caller", part = "head", slot = 0, role = "large", shrink = 2, when = "rx_call" },
+		{ text = "tx_target", role = "large", shrink = 2, when = "tx_call" },
+		{ row = [
+			{ text = "vfo_tag", role = "small", color = "dim", side = "end", panel = "!zone" },
+			{ text = "freq", role = "large" },
+			{ text = "mhz", role = "small", color = "dim", gap = "half", overflow = "drop" },
+		], baseline = "large", when = "vfo_place" },
+		# the channel's name: on a line of its own, as tall as the size it fits at, where the zone row has the number;
+		# else the number before it
+		{ text = "ch_name", role = "large", shrink = 3, panel = "zone" },
+		{ row = [
+			{ text = "temp_dot", role = "medium", color = "warn", side = "end" },
+			{ text = "ch_num", role = "small", color = "chnum" },
+			{ text = "ch_name", role = "large", shrink = 3, gap = "half" },
+		], baseline = "large", panel = "!zone" },
+	] },
+	{ one_of = [
+		{ stack = [
+			{ text = "call_dst", part = "head", slot = 1, role = "detail", color = "rx" },
+			{ text = "call_dst", part = "tail", slot = 1, role = "detail", color = "rx", gap = "lead" },
+		], when = "rx_call" },
+		# transmitting: TALKING as large as the display lets it be, the power beside it where it fits there, then the
+		# frequency sent on and right-aligned in gray the slot and color code or the tone and width (a named private
+		# call's number in their place) on one line, else the gray line over the frequency: the first form that fits.
+		# TALKING medium only as a fallback: the type sizes keep room for it large
+		{ one_of = [
+			{ stack = [
+				{ row = [
+					{ text = "tx_power", role = "detail", color = "dim", side = "end", min = " 500mW", align = "end" },
+					{ text = "tx_state", role = "large", color = "tx", shrink = 2, fill = true },
+				], baseline = "large" },
+				{ rule = "tx", line = false },
+				{ row = [
+					{ text = "tx_info", role = "detail", color = "dim", shrink = 0, side = "end" },
+					{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, side = "end", fill = true, gap = "cell" },
+				], gap = "s" },
+			] },
+			{ stack = [
+				{ row = [
+					{ text = "tx_power", role = "detail", color = "dim", side = "end", min = " 500mW", align = "end" },
+					{ text = "tx_state", role = "large", color = "tx", shrink = 2, fill = true },
+				], baseline = "large" },
+				{ rule = "tx", line = false },
+				{ text = "tx_info", role = "detail", color = "dim", shrink = 0, gap = "s" },
+				{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, gap = "s" },
+			] },
+			{ stack = [
+				{ text = "tx_state", role = "large", color = "tx", shrink = 2 },
+				{ rule = "tx", line = false },
+				{ row = [
+					{ text = "tx_info", role = "detail", color = "dim", shrink = 0 },
+					{ text = "tx_power", role = "detail", color = "dim", shrink = 0, gap = "cell" },
+				], gap = "s" },
+				{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, gap = "s" },
+			] },
+			{ fallback = true, stack = [
+				{ row = [
+					{ text = "tx_power", role = "detail", color = "dim", side = "end", min = " 500mW", align = "end" },
+					{ text = "tx_state", role = "medium", color = "tx", shrink = 2, fill = true },
+				], baseline = "medium" },
+				{ rule = "tx", line = false },
+				{ row = [
+					{ text = "tx_info", role = "detail", color = "dim", shrink = 0, side = "end" },
+					{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, side = "end", fill = true, gap = "cell" },
+				], gap = "s" },
+			] },
+			{ fallback = true, stack = [
+				{ text = "tx_state", role = "medium", color = "tx", shrink = 2 },
+				{ rule = "tx", line = false },
+				{ row = [
+					{ text = "tx_info", role = "detail", color = "dim", shrink = 0 },
+					{ text = "tx_power", role = "detail", color = "dim", shrink = 0, gap = "cell" },
+				], gap = "s" },
+				{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, gap = "s" },
+			] },
+		], fit = true, when = "tx_call" },
+		# sending data or a position report: no talk target, the state in its place (the chips keep the power)
+		{ text = "tx_word", role = "large", color = "tx", shrink = 2, when = "tx" },
+		# PTT refused, or the radio can't tune: why, in place of what PTT talks to (the pill says NO TX)
+		{ text = "deny_reason", role = "medium", color = "warn", shrink = 2, when = "denied" },
+		{ text = "cant_tune", role = "medium", color = "warn", shrink = 2, when = "cant_tune" },
+		{ stack = [
+			{ row = [
+				{ text = "talk_reply", role = "medium", color = "warn", plate = true },
+				{ text = "talk_arrow", role = "medium", color = "dim" },
+				{ text = "talk", part = "head", slot = 1, role = "medium", fill = true },
+			] },
+			{ text = "talk", part = "tail", slot = 1, role = "detail", gap = "lead" },
+		] },
+	], gap = "s" },
+	{ one_of = [
+		# a display without room under the details: the most telling of the call's other lines in their place
+		{ text = "call_why", role = "detail", color = "warn", when = "rx_call", panel = "!act" },
+		{ text = "caller", part = "tail", slot = 0, role = "detail", when = "rx_call", panel = "!act" },
+		{ row = [
+			{ text = "call_pos", role = "detail", side = "end" },
+			{ text = "call_info", role = "detail", color = "dim", side = "end", fill = true, gap = "cell" },
+		], when = "rx_call" },
+		# a trunked system's state on a line of its own where Home has the room, else among the chips
+		{ one_of = [
+			{ stack = [
+				{ text = "trunk_state", role = "medium", shrink = 1 },
+				{ list = "chips_sys", role = "detail", color = "dim", gap = "s" },
+			] },
+			{ list = "chips", role = "detail", color = "dim", panel = "zone" },
+			{ list = "chips_split", role = "detail", color = "dim", panel = "!zone" },
+		], fit = true, when = "trunk" },
+		{ list = "chips", role = "detail", color = "dim", panel = "zone" },
+		{ list = "chips_split", role = "detail", color = "dim", panel = "!zone" },
+	], gap = "s", when = "!tx_call" },
+	# the rows a two-knob radio's volume bars take above the hint, clear while no gauge is under them
+	{ rule = "vol", line = false, side = "end", when = "!gauge" },
+	# the activity's divider; a display without room for a call line above the gauge leaves it out while the gauge
+	# shows: one divider, no empty band
+	{ use = "divider", when = "!tx_call", panel = "act" },
+	{ use = "divider", when = "!gauge", panel = "!act" },
+	# the activity area: what's under the divider (its room decides the last-heard forms)
+	{ one_of = [
+		# a display without room for a call line above the gauge: the call's lines are in the details
+		{ rule = 1, line = false, when = "gauge", panel = "!act", optional = true },
+		# a call heard: the caller's name, the talker alias, why it isn't played
+		{ stack = [
+			{ text = "caller", part = "tail", slot = 0, role = "detail", shrink = 1, overflow = "wrap", lines = 2, worst = true },
+			{ text = "call_alias", role = "detail", shrink = 1, overflow = "wrap", lines = 2, optional = true },
+			{ text = "call_why", role = "detail", color = "warn", optional = true },
+		], when = "rx_call" },
+		# a call sent: DTMF sent
+		{ stack = [{ text = "tx_dtmf", role = "detail" }], when = "tx_call", optional = true },
+		# each of these: the first of its forms, most lines first, the activity area has the room for
+		{ one_of = [
+			{ stack = [
+				{ text = "hwopt", role = "small", color = "warn" },
+				{ text = "hwopt_note", role = "small" },
+			], center = true },
+			{ stack = [{ text = "hwopt", role = "small", color = "warn" }], center = true },
+		], fit = true, when = "hwopt" },
+		{ one_of = [
+			{ stack = [
+				{ text = "t3_heard", role = "small", color = "warn" },
+				{ text = "t3_heard_more", role = "small" },
+			] },
+			{ stack = [{ text = "t3_heard", role = "small", color = "warn" }], center = true },
+		], fit = true, when = "t3_other" },
+		# DMR idle: the last call heard, the caller's whole text on up to two lines with where and when under it
+		{ stack = [{ text = "lh_empty", role = "detail", color = "dim", shrink = 1 }], when = "lh_none", center = true },
+		{ one_of = [
+			{ stack = [
+				{ text = "lh_caller", role = "detail", shrink = 1, overflow = "wrap", lines = 2 },
+				{ text = "lh_where", role = "detail", shrink = 1, color = "dim", gap = "lead" },
+			] },
+			{ stack = [
+				{ text = "lh_caller", role = "small", overflow = "wrap", lines = 2 },
+				{ text = "lh_where", role = "small", color = "dim", gap = "lead" },
+			] },
+			{ stack = [
+				{ text = "lh_caller", role = "small", overflow = "wrap", lines = 1 },
+				{ text = "lh_where", role = "small", color = "dim" },
+			] },
+			{ stack = [{ row = [
+				{ text = "lh_who", role = "small" },
+				{ text = "lh_where", role = "small", color = "dim", fill = true, gap = "half", align = "end" },
+			] }], center = true },
+		], fit = true, when = "heard" },
+		# YSF idle: the last YSF call heard
+		{ stack = [{ text = "lh_empty", role = "small", color = "dim" }], when = "ysf_none", center = true },
+		{ one_of = [
+			{ stack = [
+				{ row = [
+					{ text = "ysf_range", role = "small", side = "end", overflow = "drop" },
+					{ text = "ysf_who", role = "small", side = "end", fill = true, gap = "cell" },
+				] },
+				{ text = "ysf_age", role = "small", color = "dim" },
+			] },
+			{ stack = [{ row = [
+				{ text = "ysf_age", role = "small", color = "dim", side = "end" },
+				{ text = "ysf_who", role = "small", side = "end", fill = true, gap = "cell" },
+			] }], center = true },
+		], fit = true, when = "ysf" },
+		# anything else: the last activity, and the monitor open
+		{ one_of = [
+			{ stack = [
+				{ text = "act_text", role = "small", color = "dim" },
+				{ text = "mon", role = "small", color = "warn" },
+			], center = true },
+			{ stack = [{ text = "act_text", role = "detail", color = "dim", shrink = 1 }], center = true },
+		], fit = true, when = "mon" },
+		{ stack = [{ text = "act_text", role = "detail", color = "dim", shrink = 1 }], center = true },
+	], activity = true },
+]
+
+# Home with large text, for reading at a distance: the status strip, the channel (the caller while one is heard) and
+# one line under it: the talk line, the transmit state, or why the radio can't transmit. Each as large as the display
+# has room for: the name on one line (a caller's callsign alone where the whole doesn't fit), the line under it on
+# two lines before more than a size smaller (size_first); spaced evenly down the screen
+[screen.large]
+items = [
+	{ one_of = [
+		{ stack = [
+			{ rule = "spread", line = false },
+			{ use = "large_name", role = "xl" },
+			{ rule = "spread", line = false },
+			{ use = "large_talk", role = "xl" },
+			{ rule = "spread", line = false },
+		] },
+		{ stack = [
+			{ rule = "spread", line = false },
+			{ use = "large_name", role = "large" },
+			{ rule = "spread", line = false },
+			{ use = "large_talk", role = "large" },
+			{ rule = "spread", line = false },
+		] },
+		{ stack = [
+			{ rule = "spread", line = false },
+			{ use = "large_name", role = "medium" },
+			{ rule = "spread", line = false },
+			{ use = "large_talk", role = "medium" },
+			{ rule = "spread", line = false },
+		] },
+	], fit = "typical" },
+]
+
+# The large-text page's two lines (their role is the page's choice)
+[component.large_name]
+items = [{ one_of = [
+	{ text = "caller", part = "head", slot = 0, shrink = 2, when = "rx_call" },
+	{ text = "freq", shrink = 2, when = "vfo_place" },
+	{ text = "ch_name", shrink = 2 },
+] }]
+
+[component.large_talk]
+items = [{ one_of = [
+	{ text = "tx_state", color = "tx", shrink = 2, when = "tx_call" },
+	{ text = "tx_word", color = "tx", shrink = 2, when = "tx" },
+	{ text = "deny_reason", color = "warn", shrink = 2, overflow = "wrap", lines = 2, size_first = true, when = "denied" },
+	{ text = "cant_tune", color = "warn", shrink = 2, overflow = "wrap", lines = 2, size_first = true, when = "cant_tune" },
+	{ text = "talk_mode", shrink = 2, overflow = "wrap", lines = 2, size_first = true },
+] }]
+
+# The divider between parts of a screen, the one on every screen and display: a line with the same space each side
+[component.divider]
+items = [{ rule = ["s", 2, "s"], line = "color" }]
+
+# The signal: its reading and the meter. The gauge rows' role, gauge, is the detail role where the time line leaves
+# the meter or bar half the width, else the small one (tools/theme.py)
+[component.signal]
+items = [
+	{ row = [
+		{ text = "rssi_dbm", role = "gauge", side = "end", min = "-120 dBm", align = "end" },
+		{ meter = "rssi", role = "gauge", fill = true, gap = "cell", side = "end" },
+	] },
+]
+
+# The time in this transmission and the time-out used, beside it
+[component.tx_time]
+items = [
+	{ row = [
+		{ text = "tx_time", role = "gauge" },
+		{ bar = "tx_used", role = "gauge", fill = true, gap = "cell", color = "tx", when = "tot" },
+	] },
+]
+
+# Lists, titles, dialogs, the status strip, hints and toasts (theme.md 3.8): fonts by display class, the first class
+# whose least width and height the display has. small: list rows, labels, the strip and the hint row (Home's small
+# role too); tiny: the smallest text, on pages of figures; title and big: titles, dialogs and big figures (Home's
+# medium and large roles start from them); row_gap: pixels between list rows, a number or [least height, gap] pairs.
+# Easy to read comes before one more row. larger: a build with the larger text (CONFIG_FONT_BIG). A wide language
+# moves small up to 8x16 where it is smaller (a CJK character is 16 px tall), and tiny with it
+[[ui]]
+min = [220, 200]	# the 240 px class; a wide but short display (220x176) has the 160 px class's rows
+tiny = "6x12"
+small = "8x16"
+title = "12x24"
+big = "largest"
+row_gap = 6
+larger = { tiny = "8x16", small = "9x18" }
+
+[[ui]]
+min = [150, 0]		# about 160 px wide
+tiny = "5x8"
+small = "6x12"
+title = "8x16"
+big = "12x24"
+row_gap = [[200, 3], [100, 1]]
+
+[[ui]]
+min = [0, 150]		# narrow and tall (128x160): the narrow small font, so lists keep their 24 characters a line
+tiny = "5x8"
+small = "5x8"
+title = "8x16"
+big = "12x24"
+row_gap = [[200, 3], [100, 1]]
+
+[[ui]]
+min = [0, 0]		# about 128 px wide
+tiny = "5x8"
+small = "5x8"
+title = "6x12"
+big = "8x16"
+row_gap = [[200, 3], [100, 1]]
+
+# The colors of each theme (Settings > Display > Theme), every token of the registry's [color], as #RRGGBB (RGB565 on
+# the radio). focus_fg, chnum, strip_bg and strip_warn are the default highlight's; another highlight color replaces
+# them, except at night
+[palette.dark]
+bg = "#000000"
+fg = "#FFFFFF"
+dim = "#A8A8A8"
+line = "#484848"
+tx = "#E02020"
+rx = "#28B848"
+warn = "#F0A800"
+idle = "#606060"
+pill_fg = "#FFFFFF"
+pill_dark_fg = "#000000"
+focus = "#2060C8"
+hint_bg = "#202020"
+priv = "#408CFF"
+idle_fg = "#FFFFFF"
+focus_fg = "#FFFFFF"
+chnum = "#A8A8A8"
+strip_bg = "#D8D8D8"
+strip_warn = "#884400"
+
+# Dark text on white; the meaning colors darker so they read on white
+[palette.light]
+bg = "#FFFFFF"
+fg = "#000000"
+dim = "#585858"
+line = "#B0B0B0"
+tx = "#C80000"
+rx = "#008828"
+warn = "#B06000"
+idle = "#808080"
+pill_fg = "#FFFFFF"
+pill_dark_fg = "#000000"
+focus = "#4080E8"
+hint_bg = "#E0E0E0"
+priv = "#0048C8"
+idle_fg = "#FFFFFF"
+focus_fg = "#000000"
+chnum = "#585858"
+strip_bg = "#D8D8D8"
+strip_warn = "#884400"
+
+# Pure black and white, saturated meaning colors, nothing gray: the default strip is white
+[palette.high_contrast]
+bg = "#000000"
+fg = "#FFFFFF"
+dim = "#FFFFFF"
+line = "#FFFFFF"
+tx = "#FF0000"
+rx = "#00FF00"
+warn = "#FFFF00"
+idle = "#FFFFFF"
+pill_fg = "#FFFFFF"
+pill_dark_fg = "#000000"
+focus = "#0000FF"
+hint_bg = "#000000"
+priv = "#00FFFF"
+idle_fg = "#FFFFFF"
+focus_fg = "#FFFFFF"
+chnum = "#FFFFFF"
+strip_bg = "#FFFFFF"
+strip_warn = "#884400"
+
+# Four reds on black, brightest first FF, B0, 70, 38: the meanings that were hues become brightness and the word. TX
+# and warnings brightest, RX and privacy one step down, the idle pill darkest with a bright word. Text is only ever
+# the two brightest, and the darkest only a background under the brightest. The highlight is the brightest whatever
+# the highlight color, so nothing but red reaches the eye
+[palette.night]
+bg = "#000000"
+fg = "#FF0000"
+dim = "#B00000"
+line = "#700000"
+tx = "#FF0000"
+rx = "#B00000"
+warn = "#FF0000"
+idle = "#380000"
+pill_fg = "#000000"
+pill_dark_fg = "#000000"
+focus = "#FF0000"
+hint_bg = "#380000"
+priv = "#B00000"
+idle_fg = "#FF0000"
+focus_fg = "#000000"
+chnum = "#FF0000"
+strip_bg = "#FF0000"
+strip_warn = "#000000"
+
+# The highlight colors (Settings > Display): the shade the filled status strip, the focus highlight and Home's channel
+# number take (black text on it, at least 7.5:1 after RGB565 rounding), then the warnings on that strip (dark amber
+# where it reads, dark blue on the warm shades, at least 5:1). The red is lighter and pinker than TX's; there is no
+# green, which would hide the RX pill. On light, the channel number stays the text color
+[accent]
+red = ["#F07070", "#002078"]
+orange = ["#FFA040", "#0030A8"]
+yellow = ["#FFD000", "#804000"]
+teal = ["#48D2D2", "#703800"]
+blue = ["#68B0FF", "#582C00"]
+purple = ["#B896FF", "#502800"]
+pink = ["#FF88C8", "#002898"]

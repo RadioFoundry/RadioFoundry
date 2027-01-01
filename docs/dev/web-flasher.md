@@ -61,7 +61,7 @@ radio. So the page sends nothing while the user switches loaders: the second ste
 finds the other receiver's loader, or in the second step no answer for a few seconds, stops until the user checks the
 radio and selects Continue again.
 
-Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Codeplug after
 an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
 (`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
 the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
@@ -309,8 +309,8 @@ area at the start of each run.
 
 ## The Update task
 
-**Update** reaches a radio that runs RadioFoundry with one port chooser (its USB port and the programming cables),
-probes it, and lets the radio's backend take the connection: the STM32 radios keep the debug link (`S.link`), the
+**Update** reaches a radio that runs RadioFoundry with one port chooser (its USB port and the programming cables; closed
+without a pick, a link opens one with every port), probes it, and lets the radio's backend take the connection: the STM32 radios keep the debug link (`S.link`), the
 HR_C7000 radios hand the open cable to their connect step (`c7000ui.js` `adoptCable`), which enters the stub without
 asking for the port again. The steps are `update`, then the backend's: `write`, `done` on the STM32 radios (the loader
 route when it can, the bootloader otherwise), `connect`, `check`, `write`, `done` on the HR_C7000 radios, whose check
@@ -566,7 +566,8 @@ from its measured speeds (stub-stm32f4.md 11) plus the hand-over and the restart
 | Codeplug and calibration | The codeplug span of the SPI flash (emulated EEPROM to the end of the open-firmware image) and the security registers |
 
 Reads ask for 32 KB at a time. RadioFoundry answers that much (open-firmware-cps.md 2.1); older builds answer 2045 bytes, and
-the reader takes what comes back.
+the reader takes what comes back. On the radio's own USB port, after the first reply cut short, reads ask for 480 bytes
+at a time for the rest of the session ([stub-stm32f4.md](../spec/stub-stm32f4.md), short replies).
 
 What can be read depends on the firmware running:
 
@@ -580,7 +581,8 @@ What can be read depends on the firmware running:
 A CPS read the radio doesn't answer is tried up to five times, 0.3, 1, 2 and 3 s apart (`link.js` `cpsRead`): a radio
 quiet for a few seconds must not end a backup halfway. A read answered after a retry goes on the trail. Reads a build
 may not answer at all (the radio info and security registers in `backup.js`, the `openfw.js` probe) keep 3 tries, and a
-probe asks once.
+probe asks once. An answer that may still come after a retry or the last try is waited out until the line is quiet:
+up to 10 s for a read, and up to 1.5 s for a probe (`{ probe: true }`), so a port that never goes quiet can't hold one.
 
 ## Channels after an install (`migrate.js`)
 
@@ -628,9 +630,9 @@ The HR_C7000 backend has no conversion: its stock codeplug stays in the data fla
 
 The AnyTone update mode backend (`anytoneui.js`) reads before the install instead: RadioFoundry keeps its codeplug in
 its own NAND blocks and can't read the stock tables once it runs. Its optional `at_channels` step, before Connect,
-asks for the radio on in normal mode, reads what the zones reach through the radio's PC mode
-(`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
-(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Channels**, which runs
+asks for the radio on in normal mode, reads the zones, channels, scan lists, contacts, and RX group lists it holds
+through the radio's PC mode (`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
+(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Codeplug**, which runs
 steps 1 and 4-6 above with that converted image (`bringChannels` with `converted`): the original stays in the radio's
 NAND, so it runs without asking.
 
@@ -638,9 +640,9 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 
 | Codeplug | Where the page reads it |
 |---|---|
-| RadioFoundry's | The Tools page's `backup-to-image` (`codeplug.js`) and the Codeplug Editor's open (`editor/files.js`): the `spi-flash` part, from address 0 |
+| RadioFoundry's | The Tools page's `backup-to-image` and `backup-to-image-keys` (`codeplug.js`) and the Codeplug Editor's open, both through `codeplug/open.js`: the `spi-flash` or `c7000-data` part, at the board's `codeplug.base` ([codeplug-editor.md](codeplug-editor.md#codeplug-files)). Not from an SPI NAND's part |
 | A stock TYT-family codeplug | The same, converted by `codeplug/stock_tyt.js` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
-| A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (the first 84 channels) |
+| A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (all its channels) |
 | A stock AnyTone codeplug (SPI NAND) | Not in a bundle: read in the radio's PC mode before the install (above) |
 | Any other stock codeplug | Nowhere: no spec in `docs/spec/` describes its records, and only `dmrconf` (GPL, never in the page) decodes it |
 
@@ -974,6 +976,7 @@ the program memory, the calibration and the whole data memory, each with its siz
 | `calibration` | Where | What the calibration choice reads |
 |---|---|---|
 | `{area, page_id}` | A data flash: the 4 KB page of the stock codeplug area [0, `area`) whose last byte is `page_id` | The whole area (about 10 seconds), kept as `original-channels.bin` |
+| `{data}` | A data flash: the 4 KB sector at `data`, taken for the calibration unless it is blank | The sector |
 | `{progmem, nand, magic}` | A NAND radio: a copy in a 4 KB sector of the program memory and one in the NAND, each starting with `magic` | Both sectors. The NAND copy is looked for at `nand`, then a block later each time (`findNandCalibration`): the stock firmware skips its bad blocks, so a bad block at or below the copy moves it up. The bundle keeps the copies starting with `magic` and names a blank one (`calibrationCopies`). The program memory choice is then "Program Memory & Calibration" |
 
 The NAND is read through the stub's NAND path (`stub.js` `MEM.nand`: flags bit 2 on op 07 and 09, the stub configured
@@ -1186,8 +1189,9 @@ steps ([installing](../user/02-installing.md#windows-the-bootloader-driver)), op
 bootloader once, and again with any failed connect: without the driver Chrome either doesn't list the bootloader or
 can't open it. The device name comes from `[flash.dfu] product` in the board's `board.toml`.
 
-Firefox has Web Serial but no WebUSB: radios that install over the programming cable install as in Chrome, and the
-start page warns (`flash.support.usb`, a warning, not an error) that radios installing over USB (DFU) need another
-browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and
-that step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
+Firefox has Web Serial (from version 151, on a computer) but no WebUSB: radios without a USB bootloader install as in
+Chrome, after the user accepts the site permission add-on Firefox generates for the page. The start page warns
+(`flash.support.usb`, a warning, not an error) that writing firmware through a USB bootloader (DFU) needs another
+browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and an
+installation step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
 `manual.js`; each step checks its own API with `missingApi`.

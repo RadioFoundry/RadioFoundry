@@ -45,6 +45,7 @@ also from the installer's [manual install kit](02-installing.md#install-from-the
 | "No DMR ID in codeplug" when transmitting | Write a codeplug with your DMR ID ([Programming the radio](04-programming.md)) |
 | "Channel busy" | Someone is talking on the timeslot. Wait for the call to end |
 | "No repeater answered" | The repeater didn't respond. Check the frequency, the color code, the timeslot and your distance to the repeater |
+| "Trunked system heard" when transmitting | The frequency carries a trunked (Tier III) system's control channel. A conventional DMR channel can't transmit there. Use a trunked channel for that system ([Trunked systems](09-dmr.md#trunked-systems)) |
 | No audio on FM | The squelch is closed or the channel needs a tone. Hold **Monitor** to open the squelch. Check the tone with **\***, **3** |
 | A key does nothing and the screen says "Keys locked" | Hold **\*** to unlock. Check **Settings > Key lock > Auto lock** |
 | "Not used here" | That key has no function on this screen |
@@ -75,7 +76,8 @@ Some settings are "not kept" by design today: see the Status column in [Settings
 ## Diagnostics
 
 **OK**, **6**, **7** (Tools > Diagnostics) shows raw readings for bench checks: keys, receiver levels, the DMR
-modem's state and counters, battery, the board's own lines. **\*** pages through them. **Back** leaves.
+modem's state and counters, battery, the board's own lines. A line too long for the screen goes on in the
+next row. **\*** shows the next page of readings. **Back** leaves.
 
 On some radios the firmware reads a marker that tells hardware versions apart. When the marker suggests another
 version than the installed firmware is for, the page shows "This firmware may be for another version of this radio"

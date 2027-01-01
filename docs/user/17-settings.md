@@ -59,7 +59,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Theme | Dark, Light, High contrast, Night (red) | Dark | The screen colors. Night (red) uses only shades of red on black, so your eyes stay adapted to the dark; RX, TX and warnings differ by brightness and their word, not color. The power-on screen keeps its own colors. Not on radios with a monochrome screen | Works |
 | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not in the Night theme, which is always red. Not on radios with a monochrome screen | Works |
 | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme, bright red in Night) and draws its text black. Not on radios with a monochrome screen | Works |
-| Large text | On, Off | Off | Home shows only the status line, the channel and the talk target, large | Works |
+| Large text | On, Off | Off | Home shows only the status line, the channel (the caller while a call is heard) and the talk line (the talk target, TALKING, or why the radio can't transmit), large | Works |
 | Hint row | On, Off | On | The bottom line with key hints | Works |
 | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
 | Language | English, Español, Italiano, 中文 | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Chinese is off by default and needs a 16 px line ([Radio Reference](23-radios.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
@@ -70,7 +70,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 |---|---|---|---|---|
 | Reply window | 0 to 30 s | The codeplug's hang time, else 10 s | How long **PTT** answers the last call ([DMR](09-dmr.md#replying)). 0 turns it off | Works |
 | TX timeout | Off, 30 s, 1, 2, 3, 5, 10 min | 3 min | Longest transmission, for channels without their own timeout in the codeplug | Works |
-| Default squelch | 0 to 9 | 5 | The FM squelch level when a channel doesn't set one | Works |
+| Default squelch | 0 to 9 | 5 | The squelch level of the VFO and of every channel that doesn't have its own | Works |
 | Default power | The radio's power levels | The radio's default level ([Radio reference](23-radios.md)) | The transmit power of channels whose power is the radio's ("Radio's" in the channel editor, 0 in the codeplug). Channels with a power of their own keep it. Dimmed on a radio with one level | Works |
 | VFO step | Auto, 2.5, 5, 6.25, 8.33, 10, 12.5, 20, 25, 50, 100 kHz | Auto | The step of Up, Down and the knob in the VFO. Auto is 25 kHz at width 25K and in AM, else 12.5 kHz. 8.33 kHz, the air band spacing, is listed only on radios with air band receive. Only on radios with a VFO | Works |
 | FM broadcast step | 200 kHz, 100 kHz | 200 kHz | The VFO step in the broadcast band. 200 kHz lands on the odd tenths (88.1, 88.3), the stations in the Americas. You can still type any frequency. Only on radios with a broadcast receiver ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) | Works |
@@ -81,7 +81,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Show talker alias | On, Off | On | Show received talker aliases (names) under the caller's ID | Works |
 | Dual watch talk back | On, Off | Off | Off: a call on the other channel never moves **PTT**. On: when a call ends on the other channel, that channel becomes the selected one for 10 s (restarting with each reply and call there), so **PTT** answers there ([Dual watch](12-scan.md#talk-back)) | Works |
 | Dual watch delay | 0.5 s, 1 s, 1.5 s, 2 s, 3 s, 5 s | 1 s | How long dual watch stays on a channel after a call ends, for the reply. It looks at the other channel meanwhile and shows **Busy** there ([Dual watch](12-scan.md#the-wait-after-a-call)) | Works |
-| SFR receive | Repeater, First copy, Dual-path RX | Repeater | Experimental. What a single frequency repeater user plays ([Standalone SFR](14-hotspot.md#standalone-sfr)). Repeater: only the repeater's copy. First copy: the talker's or the repeater's copy, whichever arrives first. Dual-path RX: both copies, with each damaged voice frame taken from the other copy. Dual-path RX is missing from builds without it | Works (Repeater). First copy and Dual-path RX depend on the radio: some hear only one copy at a time ([Radio reference](23-radios.md)) |
+| SFR receive | Repeater, First copy, Dual-path RX | Repeater | Experimental. What a single frequency repeater user plays ([Standalone SFR](14-hotspot.md#standalone-sfr)). Repeater: only the repeater's copy. First copy: the talker's or the repeater's copy, whichever arrives first. Dual-path RX: both copies, with each damaged voice frame taken from the other copy. Dual-path RX is missing from builds without it | Works (Repeater). The setting depends on the radio: some hear only one copy at a time and play that one, and Repeater then sets only where text messages and other data come from ([Radio reference](23-radios.md)) |
 | SFR CW ID | Off, 5, 10, 15, 30 min | Off | Experimental. How often a single frequency repeater channel sends its callsign in Morse ([Standalone SFR](14-hotspot.md#standalone-sfr)). The callsign is the radio name's first word (before a space, `-` or `/`), and only if it looks like one: 4 to 7 letters and digits, at least one of each. Otherwise nothing is sent. The ID goes out in FM on the channel once the repeater has carried traffic and has been quiet for 2 s, at most once per interval. Missing from builds without it | Works |
 
 ### Privacy (key 4)
@@ -149,13 +149,14 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | PTT button press | **Hold** transmits while the button is held; **Toggles** starts and stops with a press each |
 | Headset mic level, Headset volume | 5 steps each, on radios with Bluetooth audio |
 | Radio speaker too | The radio's speaker plays as well while a headset is connected |
-| Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
+| Computer link | A paired phone or computer gets the same link as the USB cable. Off until you turn it on, and then it stays on after a restart. Only on firmware built with the option |
 
 Rows for something the radio's Bluetooth module can't do are dimmed and show **Not on this radio**.
 
 A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
 only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
-**Don't pair** (or Back) to turn the device away. Until you answer, the device can't key the radio or use its audio.
+**Don't pair** (or Back) to turn the device away. For a phone or computer, choose **Computer link** instead to also let
+an app control the radio. That turns the **Computer link** row on, so every device you allowed it gets it again. Until you answer, the device can't key the radio or use its audio.
 A device turned away gets nothing until the next search or restart. The radio disconnects the device unless that
 would also disconnect another device, since the module ends every classic connection together. **Forget** works the
 same way: the device leaves the list and can't key the radio or use its audio at once, but stays connected while
@@ -163,7 +164,10 @@ another headset, car kit or phone is connected. For the same reason a device's *
 all** while another such device is connected.
 
 Rows that need the module are dimmed until the module is on. A BT01 speaker microphone pairs as a device; its PTT and
-keys work like the radio's own.
+keys work like the radio's own. Its screen and its zone, channel and brightness controls work only while **PTT and
+keys** is on for it. The radio can't tell which connected device sent a key, so the microphone's PTT and keys also need
+**PTT and keys** on for every other connected phone, headset or device the radio can't identify. A car kit or
+headphones need only **Audio**, but one you turned away stops the microphone too.
 
 ### Power saving (key 7)
 
@@ -192,7 +196,7 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Long press time | 400 to 1200 ms, steps of 100 | 600 ms | How long you hold a key for a long press | Works |
 | Key repeat | 60 to 300 ms, steps of 20 | 120 ms | The repeat rate of **Up** and **Down** while held | Works |
 | Up/Down on Home | Channel, Zone, Talk target | Channel | What **Up** and **Down** change on Home. Talk target steps through the channel's contact and its listen list on DMR channels. On FM channels they change the channel | Works |
-| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Talkaround/Rev steps a repeater channel through talkaround, reverse (FM only) and back, for now only ([talkaround and reverse](07-channels-zones-vfo.md#talkaround-and-reverse)). Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO. Rooms opens the Rooms page on a YSF channel ([Rooms](07-channels-zones-vfo.md#rooms)) | Works |
+| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR. On P25, NXDN and YSF, holding Monitor only pauses a scan or dual watch. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR it turns digital monitor on or off, on P25, NXDN and YSF the key only says "FM only" (on YSF **\***, **5** is Send GPS) ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Talkaround/Rev steps a repeater channel through talkaround, reverse (FM only) and back, for now only ([talkaround and reverse](07-channels-zones-vfo.md#talkaround-and-reverse)). Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO. Rooms opens the Rooms page on a YSF channel ([Rooms](07-channels-zones-vfo.md#rooms)) | Works |
 | The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **5**) | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a
@@ -282,7 +286,9 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
 - An end tone on air counts in the transmit time-out.
 - On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
   DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier
-  follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
+  follows, and a **PTT** let go meanwhile never keys. A channel's 1750 Hz burst starts once the radio keys, after the
+  start tone. The **Tone burst** key keys at once, with no start tone on the speaker; pressed while **PTT** is held,
+  the transmission ends when you let go of **PTT**. Where the radio has a tone sidetone, an FM start tone set to
   Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
 
@@ -294,7 +300,8 @@ focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 
 The reset puts every setting back to its default (brightness, radio settings, the privacy key, the channel
-position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay.
+position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay,
+except the APRS destination in the codeplug, which goes back to the default.
 
 ## P25 test
 

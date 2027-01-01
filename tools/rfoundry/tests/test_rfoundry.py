@@ -522,6 +522,24 @@ class Manifests(unittest.TestCase):
         with self.assertRaises(mf.ManifestError):
             mf.verify(bad, img)
 
+    def test_verify_refuses_another_radios_image(self):
+        other = boards.get("md380")
+        own_name, other_name = (b.debuglink_names[0].encode() + b"\0" for b in (DM1701, other))
+
+        def check(text):
+            img = app_image(4096) + text
+            return mf.verify(mf.for_dev_build(DM1701, img), img, "dm1701")
+        with self.assertRaises(mf.ManifestError) as e:
+            check(other_name)
+        self.assertIn(other.name, str(e.exception))
+        gd32, artery = boards.get("d578uv"), boards.get("d578uva")		# one name starts with the other
+        both = b"".join(b.debuglink_names[0].encode() + b"\0" for b in (gd32, artery))
+        self.assertEqual(boards.named_in(both), [artery])
+        with self.assertRaises(mf.ManifestError):
+            mf.check_names(gd32, both)
+        for text in (own_name, own_name + other_name, other_name[:-1], b""):
+            self.assertIs(check(text), DM1701)
+
     def test_generate_refuses_codec_overlap(self):
         with self.assertRaises(mf.ManifestError):
             mf.generate(DM1701, app_image(0x080C0000 - 0x0800C000 + 4), "v1", "c" * 40)

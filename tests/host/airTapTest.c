@@ -81,16 +81,15 @@ static void make_pulse(double *h, int osr, uint8_t shape, double alpha)
 				v += hf * x / sin(x) * cos(2 * M_PI * f * t);
 			}
 		} else {
-			// Root raised cosine (NXDN's, without its sinc shaper: the receive filter is not matched to it)
-			double x = t * rate;
+			// NXDN (TS 1-A 3.4): the root raised cosine H(f) times the shaper P(f) = sin(pi f T) / (pi f T)
+			double f1 = rate * (1 - alpha) / 2, f2 = rate * (1 + alpha) / 2;
 
-			if (fabs(x) < 1e-9)
-				v = 1 - alpha + 4 * alpha / M_PI;
-			else if (fabs(fabs(4 * alpha * x) - 1) < 1e-6)
-				v = alpha / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * alpha)) + (1 - 2 / M_PI) * cos(M_PI / (4 * alpha)));
-			else
-				v = (sin(M_PI * x * (1 - alpha)) + 4 * alpha * x * cos(M_PI * x * (1 + alpha))) /
-				    (M_PI * x * (1 - (4 * alpha * x) * (4 * alpha * x)));
+			for (double f = 2.5; f < f2; f += 5) {
+				double hf = f < f1 ? 1 : sqrt(0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1)));
+				double x = M_PI * f / rate;
+
+				v += hf * sin(x) / x * cos(2 * M_PI * f * t);
+			}
 		}
 		h[i] = v;
 		sum += v;
@@ -275,6 +274,7 @@ static void bb_stop(void)
 
 static uint32_t bb_now(void)
 {
+	CHECK(depth == 1, "the clock is read under the lock");
 	clock_us += 3;
 	if (timed) {
 		if (work_due && ++nows_since_read == 2) {
@@ -303,8 +303,12 @@ static void lk(void)
 	CHECK(depth == 1, "lock nests");
 }
 
+static void (*on_unlock)(void);
+
 static void unlk(void)
 {
+	if (on_unlock != NULL)
+		on_unlock();
 	unlocks++;
 	depth--;
 }
@@ -553,8 +557,9 @@ static void testNxdnSer(void)
 		       noise[i] * 100, out_nsync, nerr, ncmp, ncmp ? 100.0 * nerr / ncmp : 0);
 		// The soft modem misses some of NXDN's short syncs (10 symbols, 4 ms): the integrator's leak sags across
 		// them by more than the fit allows after a run of data off center. The timing holds from the last one, and
-		// the framer searches the symbols for syncs itself
-		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.02 : 0.002), "NXDN noise %.2f: %u syncs, %u errors in %u",
+		// the framer searches the symbols for syncs itself. The errors come where those runs of data are, with the
+		// noise as without it (the short integrate and dump had 1.2 % with it)
+		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.006 : 0.004), "NXDN noise %.2f: %u syncs, %u errors in %u",
 		      noise[i], out_nsync, nerr, ncmp);
 		air_tap.close();
 	}
@@ -1205,6 +1210,48 @@ static void testSignal(void)
 	printf("  measuring signal: %u samples, the sine within %u counts of the reference\n", nsig, worst);
 }
 
+static uint32_t q_w, q_s;
+static air_rx_counts_t q_rc;
+static int q_unlock_hits;
+
+static void check_load_filled(void)
+{
+	CHECK(q_w != 0xDEADBEEFu && q_s != 0xDEADBEEFu, "rx_load fills outputs before unlock");
+	q_unlock_hits++;
+}
+
+static void check_counts_filled(void)
+{
+	CHECK(q_rc.halves != 0xDEADBEEFu, "rx_counts fills outputs before unlock");
+	q_unlock_hits++;
+}
+
+static void testQueryLocks(void)
+{
+	const air_profile_t *p = &p25_air_mode.profile;
+
+	air_tap_setup(&cfg);
+	uint32_t l0 = locks, u0 = unlocks;
+	// Closed session: rx_counts returns false without taking cfg->lock
+	CHECK(!air_tap.rx_counts(&q_rc) && locks == l0 && unlocks == u0, "closed rx_counts does not lock");
+	// Open session: now_us reads the clock under lock (checked in bb_now), and rx_load / rx_counts copy under lock
+	CHECK(air_tap.open(p, on_event, &out_n), "open for query lock check");
+	l0 = locks;
+	u0 = unlocks;
+	(void)air_tap.now_us();
+	CHECK(locks == l0 + 1u && unlocks == u0 + 1u && depth == 0, "now_us holds cfg->lock");
+	q_w = q_s = 0xDEADBEEFu;
+	q_unlock_hits = 0;
+	on_unlock = check_load_filled;
+	CHECK(air_tap.rx_load(&q_w, &q_s) && q_unlock_hits == 1 && depth == 0, "rx_load copies under cfg->lock");
+	q_rc.halves = 0xDEADBEEFu;
+	q_unlock_hits = 0;
+	on_unlock = check_counts_filled;
+	CHECK(air_tap.rx_counts(&q_rc) && q_unlock_hits == 1 && depth == 0, "rx_counts copies under cfg->lock");
+	on_unlock = NULL;
+	air_tap.close();
+}
+
 int main(void)
 {
 	testFit();
@@ -1218,6 +1265,7 @@ int main(void)
 	testP25Wander();	// last but transmit: the cases above keep their noise draws
 	testTransmit();
 	testSignal();
+	testQueryLocks();
 	printf("airTapTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

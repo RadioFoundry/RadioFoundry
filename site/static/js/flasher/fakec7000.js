@@ -113,9 +113,10 @@ class SparseNand {
 // codec, a small data memory when the stub reads none, its stock console, its Baofeng updater's ID and, for a board
 // the boot ROM starts directly, the entry RadioFoundry's flag names
 export function fakeC7000Options(radio, fb) {
-	const b = fb.boards[radio.id];
+	const b = fb.boards[radio.id], cal = fb.c7000.boards[radio.id].calibration;
 	return { board: b.debuglink_names[0], codecId: b.codec.id, romEntry: fb.c7000.boards[radio.id].rom_entry ?? null,
-		...(fb.c7000.boards[radio.id].data_flash === false ? { dataSize: 0x200000, nand: { calibration: fb.c7000.boards[radio.id].calibration } } : {}),
+		...(fb.c7000.boards[radio.id].data_flash === false ? { dataSize: 0x200000, nand: { calibration: cal } } : {}),
+		...(cal?.data !== undefined ? { dataSize: radio.backup.spi_size, dataCal: cal.data } : {}),
 		usmart: consoleBuild(radio), iap: radio.flash.update_mode === "iap" ? {} : null,
 		loaderId: radio.flash.update_mode === "baofeng" ? fb.c7000.boards[radio.id].bootloader_id : null };
 }
@@ -327,9 +328,10 @@ export class FakeC7000 {
 	// firmware: "stock" | "rfoundry" (with stub entry) | "rfoundry-nostub"; speed: how many times faster than a real cable
 	// nand: the data bus holds an SPI NAND (a sparse 256 MB chip with a few used areas) instead of the data flash, and
 	// nand.calibration ({progmem, nand, magic}, the board profile's) where its two calibration copies go
+	// dataCal: the data flash's sector that holds the calibration alone (the board profile's calibration.data)
 	constructor({ progmem, dataSize = 0x1000000, board = "DM-1801 Pro", codecId = "dm1801pro-049", stubEntry = true, speed = 1,
 		romWindow = 400, bootTime = 1500, faults = {}, stubSpan = [0x17000, 0x18000], usmart = null, loaderId = null,
-		rx2 = false, nand = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null, clock = 24e6 } = {}) {
+		rx2 = false, nand = null, dataCal = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null, clock = 24e6 } = {}) {
 		this.clock = clock;			// the APB clock, which timer 2 counts
 		this.rx2 = rx2;
 		this.iap = iap;				// the serial IAP update mode: {} (state "iap", iapSoc "A" or "B")
@@ -357,6 +359,7 @@ export class FakeC7000 {
 		for (let p = 0x1000; p < 0x41000; p += 0x1000) this.q128[p + 0xFFF] = 0x10 + (p >> 12);
 		this.q128.set(randomBytes(rng(6), 0xFFF), 0x7C000);
 		this.q128[0x7CFFF] = 2;
+		if (dataCal !== null) this.q128.set(randomBytes(rng(10), 0x200), dataCal);
 		this.nand = null;
 		this.nandPage = 0;	// the NAND page in the chip's cache (0x13)
 		if (nand) {

@@ -76,6 +76,9 @@ int dmrFecEmbDecode(uint16_t emb, uint8_t *colorCode, bool *pi, uint8_t *lcss);
 #define DMR_RC_POWER_LOWEST	0x3u
 #define DMR_RC_CEASE		0x4u	// cease transmission command
 #define DMR_RC_CEASE_REQUEST	0x5u	// cease transmission request: the MS may go on
+// Their 32-bit fields (dmrFecRcEncode), for the symbol search: checked by dmrFecTest
+#define DMR_RC_CEASE_FIELD		0x70D04F1Fu
+#define DMR_RC_CEASE_REQUEST_FIELD	0x27B4E487u
 
 // The 11 RC info bits for a command: the command in bits 10-7, the masked CRC-7 in bits 6-0
 uint16_t dmrFecRcInfo(uint8_t command);
@@ -90,12 +93,41 @@ int dmrFecRcDecode(uint32_t field, uint8_t *command);
 // key ID in bits 10-3 and the algorithm's low 3 bits in 2-0 (0x25 -> 5), single burst BPTC as the RC's but with each
 // column's second bit a copy of the first (even parity). ALG 0x25, key ID 1 -> 0x44428881. TX(31) first in bit 31
 uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId);
+// Its 11 info bits back from a field as encoded (no error correction), for a chip that does the encoding
+uint16_t dmrFecPrivacyFieldInfo(uint32_t field);
+// Voice burst F's field for the voice that follows a burst we send (its data type and info bytes): a PI header's
+// algorithm and key ID, zeros (a null message) after a voice LC header, a terminator (a repeated call can lack its
+// header) or a PI header of another FID. False: the burst changes nothing
+bool dmrFecPrivacyFieldOfHeader(uint8_t kind, const uint8_t *payload, uint8_t len, uint8_t field[4]);
 // An outbound RC burst's 48-bit embedded field (6.4.2, 9.3.2, 9.3.3), in place of the sync or an embedded LC
 // fragment: the EMB with PI 1 and LCSS 00 (a single fragment) around the 32 RC bits. 6 bytes, MSB first: EMB 8 bits,
 // RC 32, EMB 8 (on air, burst bits 108-155)
 void dmrFecRcField(uint8_t colorCode, uint8_t command, uint8_t field[6]);
 // The RC in a received embedded field, when its EMB has colorCode, PI 1 and LCSS 00. Returns the bit errors corrected
-// (EMB and RC), or -1 when the field carries no RC
-int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command);
+// (EMB and RC), or -1 when the field carries no RC. weak: more RC errors than dmrFecRcDecode corrects, so act on it
+// only when a second one agrees
+int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command, bool *weak);
+// A dibit's symbol (its low 2 bits): 01 +3, 00 +1, 10 -1, 11 -3
+extern const int8_t dmrFecDibitSymbols[4];
+static inline int8_t dmrFecDibitSymbol(uint8_t dibit)
+{
+	return dmrFecDibitSymbols[dibit & 3u];
+}
+// The 24 symbols of a 48-bit field: +3, +1, -1, -3
+void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym);
+// A cease command or request in a field received up to DMR_CEASE_LATE symbols late (or 3/4 of a symbol early), where
+// dmrFecRcFromField finds too many bit errors: from the symbols as demodulated, DMR_SYMBOL_SOFT for +1, 3 times that
+// for +3, the DMR_CEASE_LATE before the field's place in the burst and the 24 there. Noise passes less than once in
+// 100,000 fields: act on one only when a second agrees
+#define DMR_SYMBOL_SOFT		7
+#define DMR_CEASE_LATE		6
+bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command);
+
+// What an RC decode is worth, to keep the best of several: a whole one 2, a weak cease or cease request 1, any other
+// weak one 0 (only a cease acts on a weak RC)
+static inline int dmrFecRcRank(uint8_t command, bool weak)
+{
+	return !weak ? 2 : (command == DMR_RC_CEASE || command == DMR_RC_CEASE_REQUEST) ? 1 : 0;
+}
 
 #endif

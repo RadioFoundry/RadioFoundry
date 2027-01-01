@@ -7,6 +7,10 @@ project's web site, [radiofoundry.org](https://radiofoundry.org/flash/index.html
 (Chrome, Edge) and needs nothing installed. The files you load into it never leave your computer. Nothing here changes
 the radio's calibration.
 
+Firefox 151 or later on a computer also works for radios without a USB bootloader. Your radio's section of the
+[Radio reference](23-radios.md) says how it installs. Before the page can use a serial port, Firefox asks you to install
+a site permission add-on, which you need to accept.
+
 The command line tool **rfoundry** does the same from a terminal. It is the advanced option: use it for scripts, for a
 browser that can't talk to a radio, or for a local build ([Advanced: rfoundry](#advanced-rfoundry-on-the-command-line)).
 
@@ -19,7 +23,7 @@ firmware and has a migration chapter is covered in [Moving from the stock firmwa
 | Item | Where it comes from |
 |---|---|
 | A computer with Windows, macOS or Linux, or an Android phone or tablet | Android: Chrome, and a USB OTG adapter for the cable ([FAQ](21-faq.md)) |
-| A Chromium-based browser | For the web installer |
+| A Chromium-based browser, or Firefox 151 or later on a computer for a radio without a USB bootloader | For the web installer |
 | Your radio's stock firmware file | The manufacturer's file, in a version the installer recognizes. Your radio's "Installing" section names it and where to find it |
 | The radio's USB or programming cable | The cable that came with the radio |
 
@@ -163,11 +167,36 @@ original firmware back, choose **Help**, pick the radio and the original firmwar
 manufacturer firmware version at once (`.CDD`, `.CDI` and `.spi`). The installer writes them only if the `.spi` names
 the model the radio reports.
 
+#### Bringing your codeplug to RadioFoundry
+
+Between **Build** and **Connect**, the installer offers to read the codeplug from the original firmware. RadioFoundry
+can't read that codeplug after the installation, so this is the time to do it. Turn the radio on as usual, connect the
+USB cable, and choose **Read Codeplug**. This step writes nothing to the radio. When the installation is complete and
+the radio shows RadioFoundry, choose **Check Radio**. The installer offers a backup of the original data, then writes
+your codeplug. If the button says **Write Codeplug** instead, there is no backup step.
+
+The installer converts the channels, zones, scan lists, contacts, and RX group lists, and lists what it changed or left
+out:
+
+- A scan list becomes a zone, because RadioFoundry scans the channels of a zone. A scan list with exactly the same
+  channels as one of your zones is left out.
+- Hidden zones become visible, because RadioFoundry does not hide zones.
+- Channels that are in no zone go into a zone called Other.
+- A zone of more than 80 channels is split into several zones.
+- RadioFoundry holds up to 1024 channels, 1024 contacts, 76 RX group lists, and 68 zones. If the radio has more, the
+  channels in a zone or scan list, and the contacts and lists your channels use, are kept first.
+- A contact whose ID is not a DMR ID (1 to 16777215) is left out.
+- A letter the radio can't show, such as a Greek or Cyrillic one, becomes a question mark. A name with no other letters
+  or digits is replaced with a default name.
+
+The contact list of DMR IDs and names, the radio's settings, and its APRS settings are not converted.
+
 ### Updating RadioFoundry
 
 Start the radio normally with RadioFoundry running and choose **Update** in the web installer:
 
-1. Connect the radio and press **Connect**. One port list shows the radio's USB port and programming cables.
+1. Connect the radio and press **Connect**. One port list shows the radio's USB port and programming cables. If your
+   cable isn't in the list, close the list and choose **Show All Serial Ports**.
 2. The installer shows the radio, the installed version, the new version and the radio's build (Full, Amateur,
    Commercial or Custom). The update installs the same build of the new release.
    - If a feature is no longer included in your preset, the installer names the feature. To keep it, select
@@ -272,7 +301,7 @@ there.
 
 | The installer offers it | Where |
 |---|---|
-| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios that update over a programming cable still install in the browser |
+| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The installation step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios without a USB bootloader still install in the browser |
 | The bootloader connect or the write fails | A line under the error |
 | The radio doesn't answer the cable within three minutes, or preparing it fails | A line under the error |
 

@@ -104,7 +104,7 @@
 | 文本消息 | ETSI IP 文本（默认，个呼文本已验证）；Motorola TMS；7 位、ISO 8859、UTF-8、UTF-16 编码的 ETSI 短数据；ETSI UDT 文本 | Hytera 文本格式 |
 | 位置 | Motorola LRRP 位置应答与 ARS 注册；语音呼叫中的 ETSI GPS Info（显示呼叫者的位置、距离和方位，我方位置取自 APRS）；FM 上的 APRS 位置、状态与消息（Bell 202 AFSK），以及经 DMR 发往 APRS 网关 ID 的位置；USB 上的 KISS TNC | 电台 GPS 接收机的 NMEA、ETSI UDT 位置报告；在可采样接收音频的电台上的 APRS 接收与 iGate |
 | 信令 | 呼叫提示、电台检查和紧急呼叫，各自支持 Motorola 与 ETSI 两种形式；全部四种 ETSI 格式的呼号别名 | FM 上的 DTMF 与五音信令 |
-| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy；按 DMR Association 互操作规范实现的 AES-256 语音（[尚无实机检查记录](docs/feature-matrix.md#checked-on-each-radio)；多数电台发出的加密语音只有 RadioFoundry 电台能解码） | 按 DMR Association 互操作规范实现 ARC4；让所有电台都能向其他品牌发送 AES-256 语音 |
+| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy；按 DMR Association 互操作规范实现的 AES-256 语音（[尚无实机检查记录](docs/feature-matrix.md#checked-on-each-radio)） | 按 DMR Association 互操作规范实现 ARC4；在每款电台上确认其他品牌的电台能解码 AES-256 语音 |
 | 写频 | 网站上的电台频率编辑器：所有 RadioFoundry 电台经 USB 或写频线连接，支持 CSV 与 qdmr YAML 导入导出、来自 RadioID.net 的 DMR ID 数据库和联系人；qdmr 使用其开放固件配置数据协议 | 一个公开、自有的原生配置数据格式及其 qdmr 驱动 |
 | 热点与网络 | MMDVM 调制解调器协议（MMDVMHost、Pi-Star、WPSD 及其背后的网络）；电台作为 USB 网卡实现 IP over DMR（已验证数据、SAP 3 压缩 UDP 头、供调度软件使用的控制站模式）；USB 链路上的 HTTP 状态页、Hamlib rigctld、KISS over TCP、APRS-IS、mDNS、TFTP 和 SNMPv2c；两台电台组成一个全双工中继（实验性，有构建开关；每一半都已通过空中验证，一对已在实验台验证） | 双工分离的主机侧（`tools/split_duplex_host.py` 是测试用主机） |
 | 音频接入电脑 | | UDP 上的 USRP（AllStarLink、DVSwitch）、带串口 PTT 的 USB 声卡（[usb-audio](docs/spec/usb-audio.md)） |

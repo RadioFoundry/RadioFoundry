@@ -3,6 +3,7 @@
 // HR_C7000 DMR slot engine (hrc7000_dmr.h; docs/spec/modem-hrc7000.md 3, 5, 6)
 #include <string.h>
 #include "hrc7000_dmr.h"
+#include "dmr/call/dmr_lc.h"
 #include "dmr/fec/dmrFec.h"
 #include "modem/hrc_common/hrc_soft.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
@@ -195,15 +196,16 @@ static void ev_commit(hrc7000_dmr_t *e)
 	}
 }
 
-static void ev_simple(hrc7000_dmr_t *e, uint8_t kind, int8_t ts, uint32_t arg)
+// kind: the event's kind, with its flags in bits 15-8
+static void ev_simple(hrc7000_dmr_t *e, unsigned kind, int8_t ts, uint32_t arg)
 {
 	hrc7000_dmr_evslot_t *s = ev_alloc(e);
 	if (s == NULL) {
 		return;
 	}
-	s->ev.kind = kind;
+	s->ev.kind = (uint8_t)kind;
 	s->ev.ts = ts;
-	s->ev.flags = 0;
+	s->ev.flags = (uint8_t)(kind >> 8);
 	s->ev.arg = arg;
 	ev_commit(e);
 }
@@ -252,8 +254,35 @@ static void set_cc(hrc7000_dmr_t *e, uint8_t cc)
 	}
 }
 
+// The engine runs from RAM (platform/hrc7000/common.ld), which is short: what is off its deadlines or a few
+// instructions a burst goes in flash (.flashfunc) like the task-side code
+#define ENG_FLASHFUNC	__attribute__((section(".flashfunc"), noinline))
+
+// A voice call that stopped without a terminator leaves state in the chip that the restart's writes don't clear: the
+// next call joined late then lost its first 1.7 s (measured, modem-hrc7000.md 5.2)
+ENG_FLASHFUNC static void open_call_clear(hrc7000_dmr_t *e)
+{
+	if (e->voice_open != 0) {
+		e->voice_open = 0;
+		hrc7000_protocol_reset(e->dev);
+		e->st.rx_call_resets++;
+	}
+}
+
+// Every burst taken, on either slot: voice opens its chip slot's call, a good terminator closes it
+ENG_FLASHFUNC static void open_call_track(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s, uint32_t rti)
+{
+	uint8_t bit = (uint8_t)(1u << s->chip_slot);
+	if (s->kind == DMR_BURST_VOICE || (rti & 0x3u) == 1u) {	// 1: a burst A, numbered or not
+		e->voice_open |= bit;
+	} else if (s->kind == DMR_BURST_TERMINATOR_LC && s->crc_ok) {
+		e->voice_open &= (uint8_t)~bit;
+	}
+}
+
 static void chip_rx_restart(hrc7000_dmr_t *e)
 {
+	open_call_clear(e);
 	clear_requests(e);	// the restart discards what they would report; a stale one would keep its source dead
 	if (e->tx_state == TXS_IDLE) {
 		e->cc_cur = e->cc_filter >= 0 ? (uint8_t)e->cc_filter : e->cc_cur;
@@ -261,7 +290,7 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	}
 	w(e, C7_WORK_MODE, C7_WORK_MODE_FM);
 	w(e, C7_WORK_MODE, C7_WORK_MODE_DMR);
-	w(e, C7_VOICE_EMB_CTRL, 0x02);
+	w(e, C7_VOICE_EMB_CTRL, e->tx_state == TXS_LOCK ? 0x00 : 0x02);	// 0: a start waits here for the TC lock (tx_begin)
 	w(e, C7_LAYER2_CONTROL, l2_rx(e));
 	w(e, C7_LAYER2_SLOTON, SLOTON_OFF);
 	// The TX slot sync too, as stock does: kept, the TX slots stayed at the phase of our last transmission (the
@@ -451,6 +480,11 @@ static void arm(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 			break;
 		}
 		write_tx_ram(e, buf, n);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			for (uint8_t i = 0; i < 4; i++)
+				e->dev->buf[C7_TX_RAM + 0x29u + i] = f[i];
+		}
 		w(e, C7_LAYER2_SEND_TYPE, hrc7000_dmr_send_type(kind, 0, false));
 		if (kind == DMR_BURST_VOICE_LC_HEADER || kind == DMR_BURST_PI_HEADER) {
 			e->last_hdr = *b;
@@ -459,6 +493,9 @@ static void arm(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 	w(e, C7_LAYER2_TXRX_CTRL, TXRX_TX);
 	e->ops->pa_arm(e->ops->ctx);	// every arming starts the PA one-shot (hardware-dm32.md 8.6)
 	e->last_kind = kind;
+#if RFOUNDRY_RX_SETTLES
+	e->tx_prev_arm = e->tx_last_arm;
+#endif
 	e->tx_last_arm = e->tick;
 	e->tx_any = true;
 	e->st.tx_bursts++;
@@ -466,28 +503,33 @@ static void arm(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 
 // A slot we don't send in while transmitting. A call there needs the voice-access flag as in rx_tick: with 0x40 alone
 // the chip reports voice bursts B-F without a burst number (modem-hrc7000.md 5.3)
-static uint32_t listen_ctl(const hrc7000_dmr_t *e)
+static void listen_write(hrc7000_dmr_t *e)
 {
-	if (!e->tx_listen) {
-		return TXRX_NONE;
-	}
-	return (e->listen_voice || e->voice_chip_slot >= 0) ? TXRX_RX_VOICE : TXRX_RX;
+	w(e, C7_LAYER2_TXRX_CTRL, !e->tx_listen ? TXRX_NONE
+				  : (e->listen_voice || e->voice_chip_slot >= 0) ? TXRX_RX_VOICE : TXRX_RX);
 }
 
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2),
 // which the chip doesn't report. Its receive tap holds each burst received, the CACH and then the burst deframed, a
-// voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's
-// first bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte
-// per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
-// stale one, and is skipped. One slot is listened to between two reads: one RC at most
+// voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's first
+// bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte per bit,
+// tap_symbol). An area unchanged since its last read holds the same burst, or a stale one, and is skipped. The chip
+// acts on a slot set-up in the slot after, so a read sees the slot listened to before our last one: until that is a
+// slot after our first burst (rc_live), what the tap holds came before this transmission (the cease that ended the last
+// one, repeated in the hang time) and only its checksums are taken. One slot is listened to between two reads: one RC
+// at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
+#define TAP_SOFT_FIELD_0	(C7_RX_RAM + 0x48u)	// the first area's soft values, no CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
+// The symbols before the field, in tap symbols: the area holds the field (24), the slot type's place (10: burst symbols
+// 49-53, then 78-82) and then the info bits from burst symbol 0 (modem-hrc6000.md 5.8)
+#define TAP_SYM_SLOT	24u
+#define TAP_SYM_INFO	34u
+#define TAP_SYM_BEFORE(s)	((s) >= 49u ? TAP_SYM_SLOT + (s) - 49u : TAP_SYM_INFO + (s))	// burst symbol s < 54
 #define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
-#define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
-// The engine runs from RAM (platform/hrc7000/common.ld); this runs after our burst is armed, off its deadline, so it
-// goes in flash (.flashfunc) like the task-side code: RAM is short
-#define TAP_FLASHFUNC	__attribute__((section(".flashfunc"), noinline))
-TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
+#define TAP_SOFT_LEN	(2u * (TAP_SYM_INFO + 49u))	// the soft values the symbols are taken from: up to the field
+// Read after our burst is armed, off its deadline, so from flash
+ENG_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 {
 	uint32_t sum = 2166136261u;	// FNV-1a
 	for (uint8_t i = 0; i < n; i++) {
@@ -496,41 +538,81 @@ TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 	return sum;
 }
 
-TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
+// Area a's soft value of tap symbol at, DMR_SYMBOL_SOFT for +1: the first area's 6-bit signed (modem-hrc6000.md 5.8),
+// the second's 7-bit while we send (modem-hrc7000.md 5.4), both negative for a 1. Where the first area's hard bits lie
+// over its soft values (the field's first 6 symbols), from the bits
+static inline int8_t tap_symbol(const hrc7000_dmr_t *e, int a, uint8_t at)
 {
-	if (e->cc_filter < 0) {
+	const volatile uint8_t *buf = e->dev->buf;
+	if (a == 0 && at < 6u) {
+		return (int8_t)(dmrFecDibitSymbol((uint8_t)(buf[TAP_AREA_0 + at / 4u] >> (6u - 2u * (at % 4u))))
+				* DMR_SYMBOL_SOFT);
+	}
+	int shift = a == 0 ? 2 : 1;
+	return (int8_t)((int8_t)(buf[(a == 0 ? TAP_SOFT_FIELD_0 : TAP_SOFT_1) + 2u * at] << shift) >> shift);
+}
+
+ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
+{
+	// The checksums (tap_sum) of the first area's hard bits, the second's soft values and the first's soft
+	// values. Bit i: checksum i changed. The bits are decoded when they changed, the symbols when their soft
+	// values did (bit 3, the second area's symbols: its soft values, bit 1)
+	static const uint16_t tap_at[3] = { TAP_AREA_0, TAP_SOFT_1, TAP_SOFT_FIELD_0 };
+	unsigned changed = 0;
+	for (int i = 0; i < 3; i++) {
+		uint32_t sum = tap_hash(&e->dev->buf[tap_at[i]], i == 0 ? TAP_HARD_LEN : TAP_SOFT_LEN);
+		changed |= (unsigned)(sum != e->tap_sum[i]) << i;
+		e->tap_sum[i] = sum;
+	}
+	if (!e->rc_live || e->cc_filter < 0) {
 		return;
 	}
-	bool found = false;
+	changed |= (changed & 2u) << 2;
+	e->st.rc_tap_changed += (uint32_t)(((changed & 5u) != 0) + ((changed >> 1) & 1u));
+	int rank = -1;		// dmrFecRcRank of the best so far
+	bool weak = false;
 	uint8_t command = 0;
-	for (int a = 0; a < 2; a++) {
-		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
-		uint32_t sum = tap_hash(p, a == 0 ? TAP_HARD_LEN : TAP_SOFT_LEN);
-		if (sum == e->tap_sum[a]) {
+	// Both areas' bits first, then their symbols while no cease was found: a clean RC in one isn't sent as a weak one
+	// the other gave
+	for (int step = 0; step < 4 && rank < 2 - (step >> 1); step++) {
+		int a = step & 1;
+		if (!((changed >> step) & 1u)) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
-		e->st.rc_tap_changed++;
-		uint8_t field[6];
-		if (a == 0) {
-			for (uint8_t i = 0; i < 6u; i++) {
+		uint8_t c;
+		if (step < 2) {
+			uint8_t field[6];
+			const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
+			for (unsigned i = 0; i < 6u; i++) {
 				field[i] = p[i];
 			}
-		} else {
-			memset(field, 0, sizeof field);
-			for (uint8_t i = 0; i < 48u; i++) {
-				if ((p[i] & 0x3Fu) >= 32u) {
-					field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
-				}
+			for (unsigned i = 0; a != 0 && i < 48u; i++) {	// negative: a 1, shifted in over the soft values
+				field[i / 8u] = (uint8_t)(field[i / 8u] << 1 | ((p[i] >> 6) & 1u));
 			}
+			bool w;
+			if (dmrFecRcFromField(field, (uint8_t)e->cc_filter, &c, &w) >= 0 && dmrFecRcRank(c, w) > rank) {
+				rank = dmrFecRcRank(c, w);
+				command = c;
+				weak = w;
+			}
+			continue;
 		}
-		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command) >= 0) {
-			found = true;
+		// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols,
+		// with those before the field
+		int8_t sym[DMR_CEASE_LATE + 24];
+		for (unsigned i = 0; i < sizeof sym; i++) {
+			sym[i] = tap_symbol(e, a, i < DMR_CEASE_LATE ? (uint8_t)TAP_SYM_BEFORE(54u + i - DMR_CEASE_LATE)
+								: (uint8_t)(i - DMR_CEASE_LATE));
+		}
+		if (dmrFecCeaseFromSymbols(sym, (uint8_t)e->cc_filter, &c)) {
+			rank = 1;
+			command = c;
+			weak = true;
 		}
 	}
-	if (found) {
+	if (rank >= 0) {
 		e->st.rc_tap++;
-		ev_simple(e, DMR_EV_RC, -1, dmrFecRcInfo(command));
+		ev_simple(e, DMR_EV_RC | (weak ? (unsigned)DMR_RC_WEAK << 8 : 0u), -1, dmrFecRcInfo(command));
 	}
 }
 
@@ -589,7 +671,7 @@ static void aligned_arm(hrc7000_dmr_t *e)
 }
 
 // The TC lock wait, at each receive tick: arm once locked, give up (TX_REJECTED, nothing sent) after
-// TC_LOCK_WAIT_TICKS, as stock does not key on a repeater without the lock either
+// TC_LOCK_WAIT_TICKS: without the lock there is no slot on the repeater to key in
 static void lock_tick(hrc7000_dmr_t *e)
 {
 	if (e->tx_abort_req) {
@@ -598,9 +680,10 @@ static void lock_tick(hrc7000_dmr_t *e)
 		e->st.txb_lock_wait = e->tx_wait;
 		e->st.txb_tc_agree = e->tc_agree;
 		e->st.txb_deframe_ms = e->st.rx_deframe_ms;
-		// No LAYER2_CONTROL or SLOTON write: in 0xC4 the TX slots already follow the receiver (stock writes only
-		// TXRX at the key-up)
-		w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+		// No LAYER2_CONTROL or SLOTON write: in 0xC4 the TX slots already follow the receiver. The coming slot is
+		// received when the start listens: our first burst can be in the one after, and with both slots gone without
+		// receiving, the receiver heard nothing for the whole transmission
+		listen_write(e);
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
 	} else if (++e->tx_wait > TC_LOCK_WAIT_TICKS) {
@@ -611,6 +694,18 @@ static void lock_tick(hrc7000_dmr_t *e)
 	}
 }
 
+// Nothing left to send: the last burst goes on air now. On our own timing in direct mode the receive slot sync is
+// released here. The receiver hears the channel until our first burst's RF switch, and slot timing taken from anything
+// then ran on unseen through the transmission: the hold after it (rx_hold) kept that timing, not ours, and an answer at
+// another phase was lost. Nothing on the channel is heard from here until our burst ends, so none is left to come back.
+// Aligned, or listening while we send, the timing is a sender's we follow: kept. Once a transmission, so from flash
+ENG_FLASHFUNC static void drain_begin(hrc7000_dmr_t *e)
+{
+	bool release = e->tx_timing == DMR_TIMING_OWN && !e->tx_listen && !e->cfg.repeater;
+	w(e, C7_LAYER2_TXRX_CTRL, release ? TXRX_SYNC_RELEASE : TXRX_NONE);
+	e->tx_state = TXS_DRAIN;
+}
+
 static void tx_tick(hrc7000_dmr_t *e)
 {
 	if (e->tx_abort_req) {
@@ -619,6 +714,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	// The slot just listened to ends now, ours starts: its tap is read once ours is set up (the decode is flash code)
 	bool tap = e->tx_listen && e->tx_state == TXS_RUN && e->tx_our_next;
+	bool armed = e->tx_any;		// a burst of ours before this tick's
 	switch (e->tx_state) {
 	case TXS_ARMING:
 		// Own timing: the first slot is ours. Aligned to an SFR or a direct-mode station (no CACH): the slot whose
@@ -643,7 +739,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 		// fall through
 	case TXS_RUN:
 		if (!e->tx_our_next) {
-			w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
+			listen_write(e);
 			e->tx_our_next = true;
 			break;
 		}
@@ -653,7 +749,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 			if (b.kind == DMR_BURST_EMPTY) {
 				// Our slot left empty (an SFR's gap in the inbound call, gotchas 14.4): nothing armed, so no RF TX
 				// interrupt; the slot still counts as ours for the caller and is received like the other one
-				w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
+				listen_write(e);
 				e->st.tx_empty++;
 				ev_simple(e, DMR_EV_TX_SLOT_STARTED, e->tx_ts, tick_arg(e));
 				e->tx_our_next = false;
@@ -661,8 +757,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 			}
 			arm(e, &b);
 		} else if (e->tx_end_req && e->tx_any) {
-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
-			e->tx_state = TXS_DRAIN;
+			drain_begin(e);
 			break;
 		} else if (e->last_kind == DMR_BURST_VOICE) {
 			dmr_tx_burst_t s = { .kind = DMR_BURST_VOICE, .voice_index = e->next_voice, .len = 0 };
@@ -674,8 +769,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 			arm(e, &h);
 		} else if (e->tx_any) {
 			// Data or CSBK list ran out: end of the list
-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
-			e->tx_state = TXS_DRAIN;
+			drain_begin(e);
 			break;
 		} else {
 			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);	// nothing queued yet: keep the turn
@@ -695,6 +789,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	if (tap) {
 		rc_tap_read(e);
+		e->rc_live = armed;	// the next read's slot comes after a burst of ours
 	}
 }
 
@@ -774,7 +869,7 @@ static void rx_tick(hrc7000_dmr_t *e)
 // The soft values of a control burst whose CRC failed, for hrc7000_dmr_pop to combine (dmr-modem.md 2.2.1). The tap
 // holds the burst just deframed at RX 0x48 (modem-hrc7000.md 5.4); while we send it reads another way, so not then
 #define TAP_SOFT_0	(C7_RX_RAM + 0x48u + HRC_SOFT_INFO_OFS)
-TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uint8_t *tag)
+ENG_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uint8_t *tag)
 {
 	dmrSoftComb_t *c = e->soft;
 	bool control = b->kind == DMR_BURST_CSBK || b->kind == DMR_BURST_MBC_HEADER || b->kind == DMR_BURST_MBC_CONT ||
@@ -786,6 +881,104 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 	for (uint32_t i = 0; i < DMR_SOFT_BITS; i++) {
 		v[i] = hrc_soft_value(e->dev->buf[TAP_SOFT_0 + i]);
 	}
+}
+#endif
+
+#if RFOUNDRY_RX_SETTLES
+// A burst heard right after one of ours with an RF chip that settles in it (hrc7000_t.rx_settles): through its first half
+// the soft values grow, and the caller's frequency offset fades out of them. The chip slices them at a fixed 16 and 0.
+// That half is sliced again from the tap's second area (modem-hrc7000.md 5.4), with the size and offset that fit best
+#define SETTLE_SOFT	(C7_RX_RAM + 0x1C8u + 48u)	// past the middle field
+#define SETTLE_SYMBOLS	54	// up to the middle field: the first voice frame and half the second
+#define SETTLE_EMPTY	128u	// all their sizes together in an area without a burst
+#define SETTLE_OFS_MAX	12	// 1/64 of a soft value per symbol; with the steps next to it, about 1.2 kHz off
+#define SETTLE_OFS_STEP	4
+
+typedef struct {
+	int8_t start;	// the level between inner and outer symbols at the burst's start, in 1/4
+	int8_t rise;	// its rise per symbol, in 1/64; 0: a receiver at full size
+	int8_t slope;	// the offset's fall per symbol, to 0 at the middle field
+} settle_t;
+
+// How far the soft values v (in halves) are from the nearest symbols, in 1/64, if the receiver settles as f says.
+// Counted up to most. Those symbols go into half, if given
+ENG_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_t f, uint32_t most, uint8_t *half)
+{
+	uint32_t miss = 0;
+	for (int32_t k = 0; k < SETTLE_SYMBOLS && miss < most; k++) {
+		int32_t x = v[k] * 32 - f.slope * (SETTLE_SYMBOLS - k), level = f.start * 16 + f.rise * k;
+		int32_t size = x < 0 ? -x : x;
+		bool outer = size > level;
+		int32_t d = size - (outer ? level + level / 2 : level / 2);
+		miss += (uint32_t)(d < 0 ? -d : d);
+		if (half != NULL) {
+			uint32_t sh = 6u - 2u * ((uint32_t)k & 3u);
+			half[k >> 2] = (uint8_t)((half[k >> 2] & ~(3u << sh)) | ((x > 0 ? 2u : 0u) | outer) << sh);
+		}
+	}
+	return miss;
+}
+
+ENG_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
+{
+	static const int8_t full[] = { 64, 54, 46 }, rises[] = { 12, 9, 16 };	// the usual deviation, and others
+	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
+	// slot since was left empty
+	if (!e->dev->rx_settles || !tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
+		return;
+	}
+	int8_t v[SETTLE_SYMBOLS];
+	uint32_t sum = 0;
+	for (uint32_t k = 0; k < SETTLE_SYMBOLS; k++) {
+		// The soft value negated: b6 is 1 for a symbol over 0, also with a size of 0
+		uint32_t x = e->dev->buf[SETTLE_SOFT + 2u * k], low = x & 0x3Fu, over = x >> 6 & 1u;
+		uint32_t size = over && low != 0u ? 64u - low : low;
+		// The area holds this burst if the signs are those of the chip's voice
+		if (size > 2u && (voice[k >> 2] >> (7u - 2u * (k & 3u)) & 1u) != over) {
+			return;
+		}
+		sum += size;
+		int32_t half = size != 0u ? (int32_t)(2u * size) : 1;
+		v[k] = (int8_t)(over ? half : -half);
+	}
+	if (sum < SETTLE_EMPTY) {
+		return;
+	}
+	settle_t best = { full[0], 0, 0 };
+	uint32_t miss = settle_fit(v, best, UINT32_MAX, NULL);
+	for (uint32_t i = 1; i < sizeof full; i++) {
+		settle_t f = { full[i], 0, 0 };
+		uint32_t m = settle_fit(v, f, miss, NULL);
+		if (m < miss) {
+			miss = m;
+			best = f;
+		}
+	}
+	// Coarse over the whole range, from no offset outward, then the slopes next to the best
+	for (uint32_t r = 0; r < sizeof rises; r++) {
+		for (int32_t i = 0; i <= 2 * (SETTLE_OFS_MAX / SETTLE_OFS_STEP); i++) {
+			settle_t f = { rises[r], rises[r], (int8_t)((i & 1 ? i + 1 : -i) / 2 * SETTLE_OFS_STEP) };
+			uint32_t m = settle_fit(v, f, miss, NULL);
+			if (m < miss) {
+				miss = m;
+				best = f;
+			}
+		}
+	}
+	if (best.start == full[0]) {
+		return;		// settled already, and the chip's level is the right one
+	}
+	settle_t f = { best.start, best.rise, (int8_t)(best.slope - SETTLE_OFS_STEP) };
+	for (uint32_t i = 1; i < 2u * SETTLE_OFS_STEP; i++) {
+		f.slope++;
+		uint32_t m = settle_fit(v, f, miss, NULL);
+		if (m < miss) {
+			miss = m;
+			best = f;
+		}
+	}
+	(void)settle_fit(v, best, UINT32_MAX, voice);
+	e->st.rx_settle++;
 }
 #endif
 
@@ -809,6 +1002,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		s.voice_index = e->voice_seq[s.chip_slot].last;
 		s.crc_ok = (rti & RTI_QR) == 0u;
 	}
+	open_call_track(e, &s, rti);
 	if (s.kind == HRC7000_KIND_NONE) {
 		e->st.rx_unusable++;
 		return;
@@ -819,7 +1013,10 @@ static void rx_burst(hrc7000_dmr_t *e)
 		}
 		hrc_voice_seq_t *seq = &e->voice_seq[s.chip_slot];
 		uint16_t sum = hrc_voice_sum(voice_payload);
-		if (keyed_voice && (hrc_voice_seq_by_count(true, e->tick, seq, &s.voice_index, sum) &
+		// A burst A the chip found by its sync restarts the count, which can run on wrongly over a gap. A number left
+		// over from an A comes without the sync
+		bool found_a = s.voice_index == 0u && (rti & 0x3u) == 1u;
+		if (keyed_voice && !found_a && (hrc_voice_seq_by_count(true, e->tick, seq, &s.voice_index, sum) &
 				    HRC_VOICE_SEQ_STALE)) {
 			return;
 		}
@@ -879,6 +1076,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 	b->len = hrc7000_dmr_payload_len(s.kind);
 	if (s.kind == DMR_BURST_VOICE) {
 		memcpy(b->payload, voice_payload, DMR_VOICE_BYTES);
+#if RFOUNDRY_RX_SETTLES
+		rx_settle(e, b->payload);
+#endif
 		if (e->emb_pending & (1u << s.chip_slot)) {
 			memcpy(b->lc, e->emb_rx[s.chip_slot], 9);
 			b->lc_valid = true;
@@ -895,13 +1095,21 @@ static void rx_burst(hrc7000_dmr_t *e)
 		}
 		switch (s.kind) {
 		case DMR_BURST_VOICE_LC_HEADER:
-			memcpy(b->lc, b->payload, 9);
-			b->lc_valid = trust;
+		case DMR_BURST_PI_HEADER:
+			if (s.kind == DMR_BURST_PI_HEADER) {
+				e->st.rx_data++;
+				// While we send, a voice burst or terminator can be misread as one, and the chip's verdict be wrong
+				trust = dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI);
+			} else {
+				memcpy(b->lc, b->payload, 9);
+				b->lc_valid = trust;
+				e->st.rx_lc_header += trust;
+			}
 			if (!trust) {
 				break;
 			}
-			e->listen_voice = e->tx_state != TXS_IDLE;
-			// The call's voice follows on this slot: burst A gets the flag too (stock sets it from the call's start)
+			e->listen_voice = true;
+			// The call's voice follows on this slot: burst A gets the flag too
 			e->voice_slots |= (uint8_t)(1u << s.chip_slot);
 			e->voice_slot_tick[s.chip_slot] = e->tick;
 			e->voice_seq[s.chip_slot].active = true;
@@ -909,7 +1117,6 @@ static void rx_burst(hrc7000_dmr_t *e)
 			e->voice_seq[s.chip_slot].next = 0;
 			e->voice_seq[s.chip_slot].cc = s.cc;
 			e->voice_seq[s.chip_slot].tick = e->tick;
-			e->st.rx_lc_header++;
 			break;
 		case DMR_BURST_TERMINATOR_LC:
 			memcpy(b->lc, b->payload, 9);
@@ -1035,7 +1242,7 @@ void hrc7000_dmr_isr_sys(hrc7000_dmr_t *e)
 
 void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 {
-	w(e, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
+	w(e, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
 	if (tx_vector) {
 		e->st.ts_tx_ints++;
 	} else {
@@ -1269,7 +1476,8 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		e->tx_abort_req = false;
 		e->tx_any = false;
 		e->tx_listen = false;
-		e->listen_voice = false;
+		// A call heard before we key, its voice still to come: an SFR keys after an AES call's PI header (gotchas 14.17).
+		e->listen_voice = !e->cfg.repeater && e->voice_slots != 0u;
 		e->send_sync = DMR_SYNC_NONE;	// written with the first burst (a re-init may have put MS back)
 		e->tx_wait = 0;
 		e->last_kind = KIND_UNSET;
@@ -1277,14 +1485,12 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		e->t_tick = now(e);	// the stall watchdog counts from here
 		// 6.1 step 1: codec buffers cleared, nothing in the next slot
 		w(e, C7_AUDIO_BUFFER_CLR, 0x03);
-		// Burst F's field for the whole over, set before key-up: our TX RAM 0x29-0x2C (an encrypted over's ALG / key
-		// ID) or the RC encoder's (2.8). Written at the first burst F instead, the chip dropped that burst and the over
-		// slipped 81.6 ms (measured on the SDR bench)
-		if (e->burst_f_set) {
-			for (uint8_t i = 0; i < 4; i++)
-				e->dev->buf[C7_TX_RAM + 0x29u + i] = e->burst_f[i];
-		}
-		w(e, C7_VOICE_EMB_CTRL, e->burst_f_set ? 0x00 : 0x02);
+		// Burst F's field comes from our TX RAM 0x29-0x2C, not from the RC encoder (2.8): no key until a PI header is
+		// sent, which changes only the RAM (arm). Switched at the first burst F instead, the chip dropped that burst
+		// and the over slipped 81.6 ms (measured on the SDR bench)
+		for (uint8_t i = 0; i < 4; i++)
+			e->dev->buf[C7_TX_RAM + 0x29u + i] = 0;
+		w(e, C7_VOICE_EMB_CTRL, 0x00);
 		// Through a repeater (a CACH on air): the slot from the TC lock. Aligned to a direct mode station, BS sync
 		// too when no CACH came with it: the slot its bursts came in (issue 928: the lock never came, refused)
 		e->tx_bs = timing == DMR_TIMING_ALIGNED && e->rx_bs && ts > 0 && cach_on_air(e);
@@ -1322,8 +1528,12 @@ void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
+		e->rc_live = false;
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			w(e, C7_LAYER2_CONTROL, L2_ACTIVE_RX_FOLLOW);	// aligned: the receiver already keeps its passive timing
+		} else if (e->tx_state == TXS_ARMING) {
+			// The inbound slot before our first burst: no tick comes for it as the slot interrupts change over
+			listen_write(e);
 		}
 	}
 	unlock(e);
@@ -1387,15 +1597,6 @@ void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9])
 	lock(e);
 	memcpy(e->emb_lc, lc, 9);
 	e->emb_set = true;
-	unlock(e);
-}
-
-void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4])
-{
-	lock(e);
-	if (field != NULL)
-		memcpy(e->burst_f, field, 4);
-	e->burst_f_set = field != NULL;
 	unlock(e);
 }
 
