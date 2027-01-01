@@ -1,24 +1,66 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AnyTone AT-D168UV display: the 160x128 panel on its GPIO bus (lcd_d168uv.c), 16 colors from a 4 bpp frame buffer, as
-// on the other 160x128 radios. The backlight is on or off on PB0 for now.
+// on the other 160x128 radios. The backlight's level is PWM on PB0 (TIM3 CH3).
 #include "d168uv.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "lcd_d168uv.h"
 
+#define BL_TIM		3u
+#define BL_CH		3u
+#define BL_HZ		10000u	// well above flicker, within what the backlight's switch follows
+#define BL_STEPS	1000u
+// Duty where the panel first reads (1 %), where 10 % sits, and 90 %: above about 400 it looks almost as bright as full
+#define BL_FLOOR	180u
+#define BL_10		200u
+#define BL_90		400u
+
 static bool ready;
+static bool bl_pwm;	// the timer took the pin: else the level is only on or off
+static uint16_t bl_duty;
+
+static void bl_raw(uint16_t v)
+{
+	bl_duty = v > BL_STEPS ? BL_STEPS : v;
+	if (bl_pwm) {
+		mcu_pwm_set(BL_TIM, BL_CH, bl_duty);
+	} else {
+		mcu_pin_write(PIN_BACKLIGHT, bl_duty != 0);
+	}
+}
+
+static uint16_t bl_raw_now(void) { return bl_duty; }
+
+// The level as the eye sees it: 1-10 % from the floor, 10-90 % across the range that visibly changes, the rest to full
+static uint16_t bl_duty_of(uint8_t pct)
+{
+	if (pct == 0u) {
+		return 0;
+	}
+	if (pct <= 10u) {
+		return (uint16_t)(BL_FLOOR + (BL_10 - BL_FLOOR) * (pct - 1u) / 9u);
+	}
+	if (pct <= 90u) {
+		return (uint16_t)(BL_10 + (BL_90 - BL_10) * (pct - 10u) / 80u);
+	}
+	return (uint16_t)(BL_90 + (BL_STEPS - BL_90) * ((pct > 100u ? 100u : pct) - 90u) / 10u);
+}
 
 void d168uv_backlight(uint8_t percent)
 {
-	mcu_pin_write(PIN_BACKLIGHT, percent != 0);
+	bl_raw(bl_duty_of(percent));
 }
 
 static void init(void)
 {
 	d168uv_lcd_pins();
 	mcu_pin_out(PIN_BACKLIGHT, false, false);
+	bl_pwm = mcu_pwm_init(BL_TIM, BL_CH, BL_HZ, BL_STEPS);
+	if (bl_pwm) {
+		mcu_pin_af(PIN_BACKLIGHT, 0, false);
+	}
 	st7735_init(&d168uv_panel);
 	ready = true;
 }
@@ -41,4 +83,7 @@ const hal_display_t d168uv_display = {
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = d168uv_backlight,
+	.backlight_raw_max = BL_STEPS,
+	.set_backlight_raw = bl_raw,
+	.backlight_raw = bl_raw_now,
 };
