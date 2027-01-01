@@ -68,9 +68,57 @@ export function partNames(parts) {
 	}).join(", ");
 }
 
+// A File as the pickers hand it on: its name and its bytes
+const fileData = async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+
 export async function readFile(input) {
 	const f = input.files?.[0];
-	return f ? { name: f.name, data: new Uint8Array(await f.arrayBuffer()) } : null;
+	return f ? fileData(f) : null;
+}
+
+// Makes el a target for a file dragged from the desktop: the dropped file goes to onFile as readFile() gives it. While a
+// file is over el it has the class drop-over. Only drags that carry files count, so text or a link dragged across the
+// page neither lights it up nor is taken. A file picker inside el (its input or its label) keeps its own drop: el doesn't
+// take the drag there, so the input's change event gets the file. accept: the file name endings taken (".bin"); another
+// file goes to onReject. The outline goes off when the drag leaves el itself, checked with relatedTarget, so a redraw
+// that removes the element under the cursor can't leave it on
+export function dropZone(el, onFile, { accept = [], onReject = () => {} } = {}) {
+	const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+	const onPicker = (e) => !!e.target?.closest?.('input[type="file"], label.file-pick');
+	const off = () => el.classList.remove("drop-over");
+	const over = (e) => {
+		if (!hasFiles(e) || onPicker(e)) {
+			off();
+			return;
+		}
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "copy";
+		el.classList.add("drop-over");
+	};
+	el.addEventListener("dragenter", over);
+	el.addEventListener("dragover", over);
+	el.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !el.contains(e.relatedTarget)) off(); });
+	el.addEventListener("drop", async (e) => {
+		if (!hasFiles(e)) return;
+		off();
+		if (onPicker(e)) return;
+		e.preventDefault();
+		const f = e.dataTransfer.files?.[0];
+		if (!f) return;
+		if (accept.length && !accept.some((x) => f.name.toLowerCase().endsWith(x))) {
+			onReject(f.name);
+			return;
+		}
+		let data;
+		try {
+			data = await fileData(f);
+		} catch {
+			onReject(f.name);	// a folder: its bytes can't be read
+			return;
+		}
+		onFile(data);
+	});
+	return el;
 }
 
 export function filePicker(label, accept, onFile) {

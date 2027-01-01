@@ -17,6 +17,7 @@ enum { SKY_GPS, SKY_GLONASS, SKY_GALILEO, SKY_BEIDOU, SKY_QZSS, SKY_SYS_COUNT };
 
 #define SKY_ELEV_NONE	127u	// elevation not reported (the satellite isn't drawn on the sky plot)
 #define SKY_AZ_NONE	255u
+#define SKY_ROUNDS_GONE	16u	// other systems' rounds without one of a system: the receiver stopped listening to it
 
 typedef struct {
 	uint32_t num : 7;	// the number within its system (GLONASS 1-32 for PRN 65-96; GPS 33-64 are SBAS)
@@ -33,6 +34,8 @@ typedef struct {
 	uint8_t mode;		// GSA: 1 no fix, 2 2D, 3 3D, 0 not heard
 	uint64_t used[SKY_SYS_COUNT];	// bit num: the fix uses that satellite (GSA)
 	uint8_t sig[SKY_SYS_COUNT];	// NMEA 4.1 signal ID whose GSV rounds are kept, 0 none heard
+	uint8_t missed[SKY_SYS_COUNT];	// rounds since the last that listed one of this system (SKY_ROUNDS_GONE)
+	uint8_t by[SKY_SYS_COUNT];	// the talker that last listed this system's satellites (SKY_*, or GN's)
 	bool gsa_run;		// the last sentence was a GSA: the next one adds to this round's used set
 } nmea_sky_t;
 
