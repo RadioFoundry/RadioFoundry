@@ -1635,37 +1635,75 @@ static void test_hib_wake(void)
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
 	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha: the request");
 
-	// Its last PDU taken with a bad CRC (Accept invalid CRC), then quiet: the request is taken and the wake goes; the
-	// request waits for a PDU that passes, not a bad one
+	// Its last PDU taken with a bad CRC (Accept invalid CRC): camped, the request is refused as on any TSCC; hunting
+	// from it (quiet past T_Nosig) the request is taken and the wake goes, and the request waits for a PDU that passes
+	for (int run = 0; run < 2; run++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		g.u.bcast.parms2 = 1u << 22;
+		uint8_t bad[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
+		bad[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && ms.hib && ms.state == T3_CAMPED, "unverified, hibernating");
+		CHECK(!t3_ms_may_request(&ms) && !t3_ms_request(&ms, T, TG_A, true, false), "camped: refused");
+		quiet(&ms, T3_NOSIG_MS + 300);
+		CHECK(ms.state == T3_HUNT && t3_ms_may_request(&ms) && t3_ms_request(&ms, T, TG_A, true, false),
+		      "hunting from it: request taken though unverified");
+		quiet(&ms, T3_SETTLE_MS + 60);
+		CHECK(nwake == 1 && nsent == 0, "the wake, nothing else");
+		t3_ms_woke(&ms, T, T3_WAKE_UP);
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+		}
+		CHECK(nsent == 0, "a bad PDU back: the request still waits");
+		if (run == 0) {
+			frames(&ms, 1);
+			CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha passes: the request");
+		} else {
+			quiet(&ms, T3_TRAND_TC_MS + 300);
+			CHECK(nsent == 0 && ms.ax.state == T3_AX_IDLE && ms.ax.result != T3_RES_PENDING,
+			      "only bad PDUs: the request ends (ax %d, result %d)", ms.ax.state, ms.ax.result);
+		}
+	}
+
+	// Camped and quiet, a request's wake answered by the TSCC's carrier but only bad PDUs after: it waits, then ends
+	// on TRand_TC, not held for good
 	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC);
-	t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
-	g.u.bcast.type = T3_ANN_GEN_SITE;
-	g.u.bcast.syscode = ours;
-	g.u.bcast.reg = al.reg;
-	g.u.bcast.backoff = al.backoff;
-	g.u.bcast.parms2 = 1u << 22;
-	uint8_t bad[T3_CSBK_BYTES];
-	t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
-	bad[10] ^= 0x01;
-	for (int i = 0; i < 2; i++) {
-		T += 60;
-		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
-		poll_all(&ms);
-	}
-	CHECK(ms.unverified && ms.hib, "unverified, hibernating");
 	quiet(&ms, 600);
-	CHECK(t3_ms_may_request(&ms) && t3_ms_request(&ms, T, TG_A, true, false), "request taken though unverified");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
 	quiet(&ms, 60);
-	CHECK(nwake == 1 && nsent == 0, "the wake, nothing else");
+	CHECK(nwake == 1, "the wake");
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
-	for (int i = 0; i < 2; i++) {
-		T += 60;
-		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
-		poll_all(&ms);
+	{
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		uint8_t bad[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
+		bad[10] ^= 0x01;
+		for (uint32_t t = 0; t < T3_TRAND_TC_MS + 600; t += 120) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+			quiet(&ms, 60);
+		}
 	}
-	CHECK(nsent == 0, "a bad PDU back: the request still waits");
-	frames(&ms, 1);
-	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha passes: the request");
+	CHECK(ms.unverified && nsent == 0, "unverified: nothing sent");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_TIMEOUT, "ended on TRand_TC (ax %d, result %d)",
+	      ms.ax.state, ms.ax.result);
 
 	// Woken, it sends other PDUs (C_BCAST) before an Aloha: awake all the same, the request goes, no wake failed
 	hib_asleep(&ms, T3_OPT_PRIVATE);

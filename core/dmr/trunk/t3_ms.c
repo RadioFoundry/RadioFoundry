@@ -3461,13 +3461,10 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
 			finish(ms, now, T3_RES_TIMEOUT);
 		}
-		if (!may_send(ms)) {
-			if (may_wake(ms) && hib_asleep(ms, now)) {
-				(void)hib_wake(ms, now);	// a wake answers no PDU; the access it carries waits for one that passes
-			}
-			break;
-		}
-		if (hib_wake(ms, now)) {
+		// Unverified: a wake still goes (it answers no PDU); the access it carries waits for one that passes, or its
+		// timers end it
+		bool unverified = !may_send(ms);
+		if ((!unverified || may_wake(ms)) && hib_wake(ms, now)) {
 			break;
 		}
 		if (ms->ax.state == T3_AX_ACKED && (int32_t)(now - ms->ax.ack_deadline) >= 0) {
@@ -3479,6 +3476,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
 			// gone after the burst, or the TSCC lent) the access would never end
 			finish(ms, now, T3_RES_TIMEOUT);
+		}
+		if (unverified) {
+			break;
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -3531,8 +3531,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 
 static bool may_ask(t3_ms_t *ms)
 {
-	// (on a TSCC that hibernates an unverified PDU holds the request, not refuses it: its wake answers none)
-	if (!(may_send(ms) || (may_wake(ms) && hib_on(ms))) || ms->stunned || ms->killed ||
+	// (hunting from a TSCC that hibernates an unverified PDU holds the request, not refuses it: its wake answers none)
+	if (!(may_send(ms) || (may_wake(ms) && hib_hunt(ms))) || ms->stunned || ms->killed ||
 	    !((ms->state == T3_CAMPED && ms->confirmed) || hib_hunt(ms)) ||
 	    (ms->reg != T3_REG_OK && ms->reg != T3_REG_NOT_NEEDED)) {
 		ms->ax.result = T3_RES_NOT_ALLOWED;
@@ -3543,7 +3543,7 @@ static bool may_ask(t3_ms_t *ms)
 
 bool t3_ms_may_request(const t3_ms_t *ms)
 {
-	return (may_send(ms) || (may_wake(ms) && hib_on(ms))) && !ms->stunned && !ms->killed && (ms->confirmed || hib_hunt(ms)) && !ms->deregistered &&
+	return (may_send(ms) || (may_wake(ms) && hib_hunt(ms))) && !ms->stunned && !ms->killed && (ms->confirmed || hib_hunt(ms)) && !ms->deregistered &&
 	       ms->reg != T3_REG_UNKNOWN && ms->reg != T3_REG_LISTEN && ms->reg != T3_REG_DENIED && !t3_ms_reg_refused(ms);
 }
 
