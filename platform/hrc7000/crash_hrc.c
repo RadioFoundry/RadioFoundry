@@ -61,6 +61,7 @@ void hal_crash_restart(void)
 _Static_assert(HRC_CRASH_BOOT + sizeof(crash_boot_t) <= HRC_CRASH_STORE, "the restart cause's words, below the record");
 _Static_assert(offsetof(crash_boot_t, soft) == 4u && CRASH_BOOT_SOFT == 0x54464F53u &&
 	       CRASH_BOOT_SOFT_TAG == 0x54464F00u, "HRC_CRASH_SOFT_MARK");
+_Static_assert(HRC_CRASH_BOOT == 0x18007EF0u, "KEPT_BOOT in boot/hrc7000/stage.c and CRASH_SOFT_MARK in stub/stubtool.py");
 
 crash_boot_t *hal_crash_boot(void)
 {

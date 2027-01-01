@@ -341,7 +341,8 @@ void hrc_restart(void) __attribute__((noreturn));
 // don't reach (hardware-dm32.md 2: free for software). Main SRAM is the bootloader's and the start-up's
 #define HRC_CRASH_STORE		0x18007F00u	// 256 bytes to the end, 0x18008000
 #define HRC_CRASH_BOOT		0x18007EF0u	// the restart cause's words (crash_boot_t), just below the record; stub/
-						// stubtool.py's --boot reset writes .soft (CRASH_SOFT_MARK) by this address
+						// stubtool.py's --boot reset writes .soft (CRASH_SOFT_MARK) by this address,
+						// and a BL2 reads them by it (KEPT_BOOT in boot/hrc7000/stage.c)
 // Mark the reset to come as software's (hal_crash_soft_mark), by address: the RAM functions that reset can't call into
 // flash
 #if CONFIG_CRASH_LOG
