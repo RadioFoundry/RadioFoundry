@@ -237,6 +237,7 @@ it had them, and the other five follow):
 | `codeplug_kv_set(key, value, len)`, `codeplug_kv_remove(key)` | One op through `codeplug_kv_write` |
 | `codeplug_kv_commit(addr, sector)` | A raw sector write at flash address `addr` under the transfer rule (6): the sector is written unless the radio's must stay (`codeplug_kv_keep`), which counts as written |
 | `codeplug_kv_serial()` | Moves whenever the keys may read differently: a key written, and every change of `codeplug_serial()` (a CPS commit, a TFTP write, another firmware's codeplug found, accepted or replaced). The one thing an owner of keyed settings watches |
+| `codeplug_kv_area_serial()` | Moves only when a key may read differently: a key written, or the codeplug loaded again (`codeplug_reload`, which every one of those changes ends with). Not for a record edited outside the keys (a contact or channel saved), which moves `codeplug_kv_serial()`. For an owner that would pay for a reload it doesn't need, as a running trunked system registering again |
 
 The firmware keeps the last valid check in RAM (12 bytes): the header's CRC, data and header lengths, the entry count
 and `codeplug_kv_serial()` at the time. A later read that finds the same header at the same serial skips the CRC and

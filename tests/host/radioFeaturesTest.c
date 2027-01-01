@@ -399,6 +399,7 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 	return -1;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
+uint8_t codeplug_kv_area_serial(void) { return kv_serial; }
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {

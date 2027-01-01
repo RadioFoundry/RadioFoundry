@@ -15,6 +15,7 @@
 
 #define GPS_TASK_STACK		304	// words: the APRS NMEA parser runs on it (make stack-check: 868 bytes deep)
 #define GPS_TASK_PRIORITY	1
+#define GPS_START_PRIORITY	(configMAX_PRIORITIES - 1)	// above the start-up task (gps_rx_starting)
 #define GPS_POLL_MS		20
 #define GPS_IRQ_PRIORITY	7	// numerically >= 4: may call FreeRTOS, doesn't need to
 
@@ -24,6 +25,7 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as gd32_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
+static TaskHandle_t starter;		// the start-up task, which calls gd32_gps_init
 static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void gd32_gps_irq(void)
@@ -59,11 +61,13 @@ static void clock_on(bool on)
 	__set_PRIMASK(primask);
 }
 
-// Polled: the set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h)
+// The set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h). The task sleeps
+// between them: a character takes 1 ms at 9600 baud
 static void tx_byte(uint8_t c)
 {
 	gd32_usart_t *u = cfg->uart;
 	while ((u->STAT0 & USART_STAT0_TBE) == 0) {
+		vTaskDelay(1);
 	}
 	u->DATA = c;
 }
@@ -96,6 +100,7 @@ static void gps_on(bool on)
 		if (cfg->setup_n != 0) {
 			// After the last character has left (TC): a set-up sent just before would otherwise be cut off
 			while ((u->STAT0 & USART_STAT0_TC) == 0) {
+				vTaskDelay(1);
 			}
 			gd32_pin_in(cfg->tx_port, cfg->tx_pin, GD32_PULL_NONE);
 		}
@@ -134,8 +139,18 @@ static void gps_task(void *arg)
 	gps_rx_init(&rx, hal_millis(), cfg->listen_ms);
 	gps_on(true);
 	running = true;
+	// Above the start-up from here (gps_rx_starting). Not with a set-up to send: it goes out on the module's first
+	// matching line, and at the start's pace the module is past its greeting by then
+	bool starting = cfg->setup_n == 0;	// until the start-up task lowers itself, the listen time at most
+	if (starting) {
+		vTaskPrioritySet(NULL, GPS_START_PRIORITY);
+	}
 	for (;;) {
 		vTaskDelay(pdMS_TO_TICKS(GPS_POLL_MS));
+		if (starting && (uxTaskPriorityGet(starter) <= GPS_TASK_PRIORITY || !gps_rx_starting(&rx, hal_millis()))) {
+			starting = false;
+			vTaskPrioritySet(NULL, GPS_TASK_PRIORITY);
+		}
 		if (running) {
 			switch (gps_rx_poll(&rx, hal_millis(), sentence)) {
 			case GPS_RX_FOUND:
@@ -163,6 +178,7 @@ void gd32_gps_init(const gd32_gps_cfg_t *c)
 	cfg = c;
 	present = false;
 	gd32_pin_in(c->rx_port, c->rx_pin, GD32_PULL_NONE);
+	starter = xTaskGetCurrentTaskHandle();
 	if (task == NULL) {
 		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}

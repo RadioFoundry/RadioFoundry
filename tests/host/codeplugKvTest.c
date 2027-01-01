@@ -81,8 +81,13 @@ static void test_blank(void)
 	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
 	// A blank flash keeps the built-in codeplug: the area is apart from the records and doesn't store them
 	uint32_t serial = codeplug_kv_serial(), cp_serial = codeplug_serial();
+	uint8_t area = codeplug_kv_area_serial();
 	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100999));
 	CHECK(codeplug_kv_serial() != serial && codeplug_serial() == cp_serial);	// a key written: no codeplug reload
+	CHECK(codeplug_kv_area_serial() != area);
+	area = codeplug_kv_area_serial();
+	codeplug_reload();
+	CHECK(codeplug_kv_area_serial() != area);	// the image may be another: every key may read differently
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN);
 	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100999);
 	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_VALID && len == 8 && n == 1);
