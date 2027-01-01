@@ -1330,27 +1330,34 @@ static void burst_init(void)
 	NVIC_EnableIRQ(MCU_TIM2_IRQn);
 }
 
-static void burst_arm(uint16_t dac_word)
+static bool burst_arm(uint16_t dac_word)
 {
 	burst_dac = dac_word;
 	burst_fall_us = 0;
-	mcu_exti_clear(BURST_LINE);
 	__disable_irq();
+	mcu_exti_clear(BURST_LINE);
+	if (!pa_gate_can_key(mcu_pin_read(PIN_DMR_TX_BURST))) {
+		__enable_irq();
+		return false;
+	}
 	burst_phase = PA_IDLE;
 	burst_level = false;	// low: pa_gate_can_key() checked it
 	burst_keyed = true;
 	mcu_exti_enable(BURST_LINE);	// an edge from here on is pending: it follows
 	__enable_irq();
+	return true;
 }
 
-// The guard first, so a handler that runs before the line is off can only switch off
+// Disarmed atomically against the handlers so no late edge or timer restarts the PA or leaves burst_phase stale
 static void burst_disarm(void)
 {
+	__disable_irq();
 	burst_keyed = false;
-	__DSB();
 	mcu_exti_disable(BURST_LINE);
 	mcu_exti_clear(BURST_LINE);
+	burst_phase = PA_IDLE;
 	burst_apply(PA_GATE_OFF);
+	__enable_irq();
 }
 
 uint32_t d578uv_burst_edges(void)
@@ -2499,6 +2506,8 @@ static void rx_sleep(bool sleep)
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
 static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
 
+static void tx_off(void);
+
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
 	if (!pa_gate_can_key(mcu_pin_read(PIN_DMR_TX_BURST))) {
@@ -2517,7 +2526,11 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);
 	chip1_gpio(GPIO_B_RX_TAP, 0);
 	hal_delay_ms(10);
-	burst_arm(dac);
+	if (!burst_arm(dac)) {
+		burst_refused++;
+		tx_off();
+		return false;
+	}
 	return true;
 }
 #endif
