@@ -6,6 +6,7 @@
 
 import { concat } from "../flasher/bytes.js";
 import { frame, parseFrames } from "../flasher/link.js";
+import { KV_ADDR, KV_SIZE, keepsOwnArea } from "./kv.js";
 
 export class FakeCpsRadio {
 	// foreign: the settings region still holds another firmware's data until a STORAGE CLAIM (settings-store.md 5).
@@ -25,6 +26,14 @@ export class FakeCpsRadio {
 		this.commits = 0;
 		this.reloads = 0;
 		this.readBytes = 0;
+	}
+
+	// At the commit of the settings area's sector: whether the radio keeps its own (codeplug-settings.md 6). The commit
+	// is acknowledged either way
+	keepsArea() {
+		const sent = new Uint8Array(KV_ADDR + KV_SIZE);
+		sent.set(this.sector, KV_ADDR);
+		return keepsOwnArea(this.spi.subarray(this.base, this.base + KV_ADDR + KV_SIZE), sent);
 	}
 
 	writable(a, n) {
@@ -94,7 +103,7 @@ export class FakeCpsRadio {
 				return req.subarray(0, 2);
 			}
 			if (req[1] === 3 && this.sector) {
-				this.spi.set(this.sector, this.pending);
+				if (this.pending !== this.base + KV_ADDR || !this.keepsArea()) this.spi.set(this.sector, this.pending);
 				this.sector = null;
 				this.commits++;
 				return req.subarray(0, 2);
