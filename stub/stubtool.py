@@ -4145,12 +4145,15 @@ def self_test():
                 except Refusal as e:
                     check("_install.bin" in str(e), "the application alone, %s beside it: refused (%s)" % (what, e))
             # --replace-stage: the manufacturer's firmware goes in as given; RadioFoundry's application alone doesn't
+            # (replaces_stage keeps every BL2 rule for it, the flash check of a radio without a profile included)
             factory = b"\x00\x10\x00\x20" + bytes(range(256)) * 16
-            check(with_bl2(factory, prof["bl2"], replace=True, log=lambda m: None) == factory,
-                  "--replace-stage: a firmware that isn't RadioFoundry's is taken as given")
             rfapp = alone[size:] if b"RadioFoundry" in alone[size:] else alone[size:] + b"RadioFoundry"
+            check(replaces_stage(factory, True) and not replaces_stage(rfapp, True) and not replaces_stage(factory, False),
+                  "replaces_stage: only a firmware that isn't ours, and only when asked")
+            check(with_bl2(factory, prof["bl2"], replace=replaces_stage(factory, True), log=lambda m: None) == factory,
+                  "--replace-stage: a firmware that isn't RadioFoundry's is taken as given")
             try:
-                with_bl2(rfapp, prof["bl2"], replace=True, log=lambda m: None)
+                with_bl2(rfapp, prof["bl2"], replace=replaces_stage(rfapp, True), log=lambda m: None)
                 check(False, "--replace-stage: RadioFoundry's application alone is refused")
             except Refusal as e:
                 check("_install.bin" in str(e), "--replace-stage: RadioFoundry's application alone refused (%s)" % e)
@@ -5376,20 +5379,25 @@ def sibling_install(path):
         return None
 
 
+def replaces_stage(image, asked):
+    """Whether --replace-stage (asked) writes this image as it is over the BL2: only a firmware that isn't RadioFoundry's
+    (the manufacturer's put back). RadioFoundry's own keeps every BL2 rule, with or without the option"""
+    return bool(asked) and b"RadioFoundry" not in image
+
+
 def with_bl2(image, bl2, install=None, name="radio", board_id="<board>", log=print, replace=False):
     """--write-app's image on a board that starts its firmware through RadioFoundry's BL2 (bl2: (size, first bytes);
     None: the image as it is). An install image comes back as it is (the installers keep a BL2 the radio already holds).
     The application alone is taken only as the install image make wrote next to it (install: its bytes) when that holds
     exactly this application: where an application runs is never guessed, as one written after the BL2 that was linked
     for the application base starts and crashes. Anything else is refused before the radio is touched.
-    replace (--replace-stage): a firmware that isn't RadioFoundry's goes in as it is, over the BL2 (the manufacturer's
-    firmware put back); RadioFoundry's own is still taken only with its BL2"""
+    replace: replaces_stage's answer for the image, which then goes in as it is"""
     if bl2 is None:
         return image
     size, sig = bl2
     if image.startswith(sig):
         return image
-    if replace and b"RadioFoundry" not in image:
+    if replace:
         return image
     if install is not None and install.startswith(sig) and install[size:] == image:
         log("installing the install image next to it, which holds this application and the BL2")
@@ -5709,14 +5717,15 @@ def main(argv=None, raise_errors=False):
             prof = radio.profile or {}
             bid = a.board or next((k for k, b in C7_BOARDS.items() if b is radio.profile), "<board>")
             try:
+                replace = replaces_stage(image, a.replace_stage)
                 image = prepare_app(image, a.model, radio, prof.get("bl2"), sibling_install(a.write_app),
-                                    name=prof.get("name", "radio"), board_id=bid, replace=a.replace_stage)
+                                    name=prof.get("name", "radio"), board_id=bid, replace=replace)
             except Refusal:
                 leave_untouched(radio, a.board)  # nothing written: back into the firmware as it was
                 raise
             t0 = time.monotonic()
             try:
-                nw, nk = install_app(radio, image, a.replace_stage, lambda i, n: print(
+                nw, nk = install_app(radio, image, replace, lambda i, n: print(
                     "\rwriting: %d of %d sectors written" % (i, n), end="", flush=True))
             except LinkError:
                 leave_untouched(radio, a.board)
