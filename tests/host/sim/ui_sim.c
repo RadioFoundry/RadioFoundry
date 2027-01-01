@@ -43,6 +43,7 @@
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
 //                       DG-ID, both ways
+//   p25tg:<own>,<name>      the contact of the P25 call's talk group (underscores for spaces; own 1: the channel's own)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>[,<rfss>,<site>]]]]]]  the channel on view is a trunked P25 one
 //                       (CONFIG_P25_TRUNK builds), its follower in state 1 finding the system, 2 on the control channel, 3
 //                       following talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the
@@ -4335,6 +4336,19 @@ static bool run_token(char *t, char *err, size_t len)
 		view.rssi_dbm = -84;
 		changed();
 		advance(300);
+		return true;
+	}
+	if (strcmp(t, "p25tg") == 0) {
+		if (arg == NULL || (arg[0] != '0' && arg[0] != '1') || arg[1] != ',') {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		RADIO_P25_TG_OWN(&view) = arg[0] == '1';
+		snprintf(RADIO_P25_TG_NAME(&view), CODEPLUG_NAME_LEN + 1, "%s", arg + 2);
+		for (char *s = RADIO_P25_TG_NAME(&view); *s != 0; s++)
+			*s = *s == '_' ? ' ' : *s;
+		changed();
+		advance(100);
 		return true;
 	}
 #if CONFIG_P25_TRUNK

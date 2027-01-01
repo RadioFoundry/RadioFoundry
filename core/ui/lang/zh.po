@@ -5495,11 +5495,6 @@ msgid "Control channel"
 msgstr "等待呼叫"
 
 #: core/ui/ui_screens.c
-msgctxt "HOME_STATE_P25T_FOLLOW"
-msgid "Following"
-msgstr "监听"
-
-#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "无发射频率"

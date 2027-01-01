@@ -59,6 +59,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "fota_receiving", "fota:42" },	// a FOTA update arriving (docs/spec/fota.md 9)
 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
 	{ "rx_private", "rx:9995678,0,p" },
+	{ "rx_p25_group", "p25 chkind:3,p25tr,County_P25 dlpos:4 dlpos:3 p25tg:0,Troop_G p25t:3,2315 p25rx:3101234,2315" },
 	{ "tx", "pttdown" },
 	{ "tx_aprs", "aprstx" },
 	{ "tx_private", "5 6 3 ok wait:5000 pttdown" },

@@ -940,7 +940,7 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, uint8_t *c)
 		// talk group once PTT can ask for it, a request's state
 		// A blocked system is listen only whatever the flag says: it reads as one, never as "Registering". Idle on
 		// the control channel, a system that can't transmit (blocked, or set to listen only) says "RX only", as a
-		// conventional RX-only channel does; a call still reads "Following TG n"
+		// conventional RX-only channel does; a call still reads its talk group
 		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0 && v->p25.treg != P25_REG_BLOCKED;
 		// Before its identity is checked (nothing is sent until then), a system still reads as being found
 		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT ||
@@ -984,9 +984,16 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, uint8_t *c)
 			sb_str(b, "TG ");
 			sb_u32(b, v->p25.talk, 1);
 		} else {
-			sb_str(b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
-			sb_str(b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
-			sb_u32(b, v->p25.dst, 1);
+			// the call followed, until its own signaling is in: who it is for
+#if CONFIG_DMR
+			if ((v->p25.flags & RADIO_P25_UNIT) == 0)
+				ui_sb_p25_tg(b, v);
+			else
+#endif
+			{
+				sb_str(b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? "ID " : "TG ");
+				sb_u32(b, v->p25.dst, 1);
+			}
 		}
 #endif
 	} else if (v->ch.rx_only) {
@@ -1288,6 +1295,49 @@ bool ui_name_is_id(const char *name, uint32_t id, bool private_call)
 		p++;
 	return *p == '\0' && v == id;
 }
+
+#if CONFIG_P25
+static bool p25_tg_named(const radio_view_t *v)
+{
+	const char *name = RADIO_P25_TG_NAME(v);
+	return name[0] != '\0' && !ui_name_is_id(name, v->p25.dst, false);
+}
+
+// The talk group of the P25 call on view by its contact: "Troop G", "TG 2315" without a name (or with one that only
+// repeats the number)
+void ui_sb_p25_tg(sbuf_t *b, const radio_view_t *v)
+{
+	if (p25_tg_named(v))
+		sb_str(b, RADIO_P25_TG_NAME(v));
+	else
+		ui_sb_p25_tg_num(b, v);
+}
+
+void ui_sb_p25_tg_num(sbuf_t *b, const radio_view_t *v)
+{
+	sb_str(b, "TG ");
+	sb_u32(b, v->p25.dst, 1);
+}
+
+// Its number belongs on the screen beside the name: the contact isn't the channel's own, so it was found by the number,
+// which may be a DMR talkgroup's
+bool ui_p25_tg_unsure(const radio_view_t *v)
+{
+	return (v->p25.flags & RADIO_P25_UNIT) == 0 && p25_tg_named(v) && !RADIO_P25_TG_OWN(v);
+}
+
+// On a trunked channel's voice channel with the call's talk group on the talk line (talk_text), and its number to show
+static bool p25_follow_unsure(const radio_view_t *v)
+{
+#if CONFIG_P25_TRUNK
+	return v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
+		v->p25.trunk == RADIO_P25_TRUNK_VOICE && v->p25.treq != P25_REQ_TALK && ui_p25_tg_unsure(v);
+#else
+	(void)v;
+	return false;
+#endif
+}
+#endif
 
 void ui_sb_dmr_target(sbuf_t *b, uint32_t id, bool private_call, const char *name)
 {
@@ -1698,8 +1748,15 @@ uint8_t ui_home_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 	// offset (#1031); where PTT goes while it is held. A name or offset that doesn't fit beside it goes on its own
 	// line (the theme's tail part), " MHz" before the frequency is cut
 	case THEME_F_TALK_MODE:	// large text: the talk line whole, a size smaller rather than shortened
-		if (ui_talk_word(v, b, &tone))
+		if (ui_talk_word(v, b, &tone)) {
+#if CONFIG_P25 && CONFIG_DMR
+			if (p25_follow_unsure(v)) {	// no chips here to have the number
+				sb_chr(b, ' ');
+				ui_sb_p25_tg_num(b, v);
+			}
+#endif
 			return tone;
+		}
 #if CONFIG_DMR
 		if (v->ch.mode == RADIO_MODE_DMR) {	// no arrow: "TG 3100" stays together when it wraps
 			ui_sb_dmr_target(b, v->dmr.target_id, v->dmr.target_private, v->dmr.target_name);
@@ -2004,6 +2061,10 @@ bool theme_list(uint8_t src, int i, sbuf_t *b, const theme_ctx_t *c, uint8_t *to
 				sb_chr(b, '-');
 				sb_u32(b, v->p25.site, 3);
 			}
+#endif
+#if CONFIG_DMR
+			if (i == 1 && p25_follow_unsure(v))	// in the site's place, on a voice channel
+				ui_sb_p25_tg_num(b, v);
 #endif
 			if (i == 2) {	// the code alone where the word doesn't fit too: "10W 001-002 293"
 				if (gfx_text_width(c->f, "NAC 293") <= c->w)

@@ -353,7 +353,7 @@ On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of
 - It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
 - PTT sends a P25 voice call to talkgroup 1 from your P25 unit ID, or your DMR ID when the codeplug has none.
 - Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC 293"). During a call it shows who calls
-  and where ("ID 3101234 > TG 7"), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
+  and where ("ID 3101234", and "TG 7" or the [talkgroup's name](#p25-talkgroup-names) under it), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
   FM's tone and width tiles say "FM only: this is a P25 channel".
 - The code, talkgroup and talkaround can be changed only from a computer for now (`rfoundry_debug.py radio p25`), and the
   change lasts until the radio is switched off.
@@ -379,6 +379,19 @@ silent.
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN or YSF), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
 
+### P25 talkgroup names
+
+During a P25 call, the radio shows the talkgroup by its name when your contacts have it. P25 and DMR talkgroups share one
+contact list and can have the same number, so the number stays on the screen where the radio can't be sure of the name:
+
+| Home shows | When |
+|---|---|
+| Troop G | The contact is the channel's **TX contact** or in its RX group list |
+| Troop G, and under it "TG 2315 NAC 293" | Another talkgroup contact has this number. It can be a DMR one |
+| TG 2315 | No contact has this number, or its name only repeats the number |
+
+To see a name without its number, add the talkgroup to the channel's RX group list in the Codeplug Editor.
+
 ### P25 trunked channels
 
 On a radio that runs P25 trunking, a channel can belong to a P25 trunked system. The system
@@ -397,11 +410,11 @@ The configured system identity still has to match; receive-only operation never 
 |---|---|
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
-| Following TG 201 | On the voice channel of a call. Between two transmissions, the radio stays there for up to 2.5 seconds, or for the system's **Hold after a call** if that is longer, so the start of the reply is heard, then returns to the control channel. With **Follow every group of the system** on, the radio stays only for **Hold after a call** |
+| TG 201, or the talkgroup's name | On the voice channel of a call ([names](#p25-talkgroup-names)). Between two transmissions, the radio stays there for up to 2.5 seconds, or for the system's **Hold after a call** if that is longer, so the start of the reply is heard, then returns to the control channel. With **Follow every group of the system** on, the radio stays only for **Hold after a call** |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
-| TG 201 | Registered. PTT asks the system for a voice channel |
+| TG 201, with Transmit on | Registered and waiting. PTT asks the system for a voice channel |
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
 | Denied, Reg. denied | The system refused the request or the registration |
 

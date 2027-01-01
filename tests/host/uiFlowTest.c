@@ -301,7 +301,7 @@ static const flow_t flows[] = {
 	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
 	  0, false },
 	// Idle on the control channel, a system that can't transmit says "RX only" (listen only here); a call on it
-	// still reads "Following TG n"
+	// still reads its talk group
 	{ "P25 trunked home: control channel, listen only", "dlmode:p25", "p25t:2",
 	  "screen=home shows=RX_only hides=Control_channel", 0, false },
 	// The site of the control channel held, RFSS and site: between the power and the NAC, beside every state of the talk
@@ -323,23 +323,47 @@ static const flow_t flows[] = {
 	{ "P25 trunked home: no site while finding the system", "dlmode:p25", "p25t:1,0,0,0,0,0,1,2",
 	  "screen=home shows=Finding_system shows=NAC_293 hides=001-002", 0, false },
 	{ "P25 trunked home: no site while following a call", "dlmode:p25", "p25t:3,201,0,0,0,0,1,2",
-	  "screen=home shows=Following_TG_201 hides=001-002", 0, false },
+	  "screen=home shows=TG_201 hides=Following hides=001-002", 0, false },
 	{ "P25 trunked home: another site", "dlmode:p25 p25t:2,0,0,0,0,0,1,2", "p25t:2,0,0,0,0,0,1,3",
 	  "screen=home shows=001-003 hides=001-002", 0, false },
 	{ "P25 home: no site on a conventional channel", "dlmode:p25", "", "screen=home shows=NAC_293 hides=000-000", 0, false },
-	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201 hides=RX_only",
+	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=TG_201 hides=Following hides=RX_only",
 	  0, false },
+	// The talk group by its contact's name. Its number is beside the power or the NAC where the contact isn't the
+	// channel's own: a DMR talkgroup may share it. A name that only repeats the number isn't one
+	{ "P25 trunked home: following, own contact", "dlmode:p25", "p25tg:1,Troop_G p25t:3,201",
+	  "screen=home shows=Troop_G hides=TG_201 hides=Following", 0, false },
+	{ "P25 trunked home: following, another contact", "dlmode:p25", "p25tg:0,Troop_G p25t:3,201",
+	  "screen=home shows=Troop_G shows=1W shows=TG_201 hides=TG_201_Troop_G", 0, false },
+	{ "P25 trunked home: another contact, Large text", "large:on dlmode:p25", "p25tg:0,Troop_G p25t:3,201",
+	  "screen=home shows=Troop_G_TG_201", 0, false },
+	{ "P25 trunked home: own contact, Large text", "large:on dlmode:p25", "p25tg:1,Troop_G p25t:3,201",
+	  "screen=home shows=Troop_G hides=TG_201", 0, false },
+	{ "P25 trunked home: its number goes with the call", "dlmode:p25 p25tg:0,Troop_G p25t:3,201", "p25t:2",
+	  "screen=home shows=RX_only hides=TG_201 hides=Troop_G", 0, false },
+	{ "P25 trunked home: a name that is the number", "dlmode:p25", "p25tg:1,201 p25t:3,201", "screen=home shows=TG_201", 0,
+	  false },
+	{ "P25 trunked call: own contact", "dlmode:p25", "p25tg:1,Troop_G p25t:3,201 p25rx:5678,201",
+	  "screen=home shows=ID_5678 shows=Troop_G hides=TG_201", 0, false },
+	{ "P25 trunked call: another contact", "dlmode:p25", "p25tg:0,Troop_G p25t:3,201 p25rx:5678,201",
+	  "screen=home shows=ID_5678 shows=Troop_G shows=TG_201_NAC_293", 0, false },
+	{ "P25 call: another contact, caller not read yet", "dlmode:p25", "p25tg:0,Troop_G p25rx:0,201",
+	  "screen=home shows=Troop_G shows=TG_201_NAC_293", 0, false },
+	{ "P25 call: own contact, caller not read yet", "dlmode:p25", "p25tg:1,Troop_G p25rx:0,201",
+	  "screen=home shows=Troop_G hides=TG_201", 0, false },
+	{ "P25 call: a unit call has no talk group's name", "dlmode:p25", "p25tg:1,Troop_G p25rx:5678,201,u",
+	  "screen=home shows=Private_to_201 hides=Troop_G", 0, false },
 	// Transmit on, registered: what PTT calls. Transmit on, no inbound frequency (reg 7, NO_TX): "Control channel"
 	{ "P25 trunked home: control channel, transmit on", "dlmode:p25", "p25t:2,0,4,1",
 	  "screen=home shows=TG_1 hides=RX_only hides=Control_channel", 0, false },
 	{ "P25 trunked home: control channel, no inbound frequency", "dlmode:p25", "p25t:2,0,7,1",
 	  "screen=home shows=Control_channel hides=RX_only", 0, false },
 	// A blocked system (reg 8) reads as a listen-only one even with the transmit side on: "RX only" idle, never
-	// "Registering", and "Following TG n" during a call
+	// "Registering", and the talk group during a call
 	{ "P25 trunked home: blocked, control channel, transmit on", "dlmode:p25", "p25t:2,0,8,1",
 	  "screen=home shows=RX_only hides=Blocked_system hides=Registering hides=Control_channel", 0, false },
 	{ "P25 trunked home: blocked, following a call", "dlmode:p25", "p25t:3,201,8",
-	  "screen=home shows=Following_TG_201 hides=RX_only hides=Blocked_system", 0, false },
+	  "screen=home shows=TG_201 hides=Following hides=RX_only hides=Blocked_system", 0, false },
 	// A wanted call skipped as Phase 2: said over the idle text (listen only, or what PTT calls), never over a
 	// registration state
 	{ "P25 trunked home: Phase 2 call skipped, listen only", "dlmode:p25", "p25t:2,0,0,0,0,1",
@@ -2517,6 +2541,22 @@ static void p25_site_checks(void)
 	};
 	geom_cases("P25 site", cases, sizeof cases / sizeof cases[0]);
 }
+
+// The longest talk group and name at every display class: on the talk line, and on a call
+static void p25_tg_checks(void)
+{
+	static const geom_case_t cases[] = {
+		{ "following, own", NULL, "worst dlmode:p25 p25tg:1,Metro_Fire_Ops_1 p25t:3,65534", "shows=Metro" },
+		{ "following, another", NULL, "worst dlmode:p25 p25tg:0,Metro_Fire_Ops_1 p25t:3,65534", "shows=65534 shows=Metro" },
+		{ "call, own", NULL, "worst dlmode:p25 p25tg:1,Metro_Fire_Ops_1 p25t:3,65534 p25rx:16777215,65534",
+		  "shows=16777215 shows=Metro" },
+		{ "call, another", NULL, "worst dlmode:p25 p25tg:0,Metro_Fire_Ops_1 p25t:3,65534 p25rx:16777215,65534",
+		  "shows=16777215 shows=65534 shows=293 shows=Metro" },
+		{ "no room for the word", "240x320i10x5", "worst dlmode:p25 p25tg:0,Metro_Fire_Ops_1 p25t:3,65534",
+		  "shows=500mW shows=TG_65534 shows=293 hides=NAC" },
+	};
+	geom_cases("P25 talk group", cases, sizeof cases / sizeof cases[0]);
+}
 #endif
 
 // Runs each case at its display class, or at all of them
@@ -3315,6 +3355,7 @@ int main(void)
 	caller_checks();
 #if CONFIG_P25_TRUNK
 	p25_site_checks();
+	p25_tg_checks();
 #endif
 #if CONFIG_CONTACT_EDIT
 	caller_contact_check();

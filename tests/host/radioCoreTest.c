@@ -10992,6 +10992,113 @@ static void test_p25_trunk_nac(void)
 	req(RREQ_ZONE_POS, 0);
 }
 
+// A grant for tg: followed until the grant and the silence on its channel let it go
+static void trunk_call(uint16_t tg)
+{
+	site.grant_ch = 0x100A;
+	site.grant_tg = tg;
+	run(400);
+	CHECK(sm.view.p25.trunk == RADIO_P25_TRUNK_VOICE && sm.view.p25.dst == tg);
+}
+
+static void trunk_call_end(void)
+{
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1500);
+	CHECK(sm.view.p25.trunk == RADIO_P25_TRUNK_CONTROL);
+}
+
+// The talk group of a call by its contact: the channel's own (its TX contact, its RX group list), which is surely a P25
+// one, apart from any other with the number; searched once per talk group, gone with the call
+static void test_p25_tg_name(void)
+{
+	const radio_view_t *v = &sm.view;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	chans[3].contact = 1;		// Main Ops, 201
+	chans[3].listen_list = 1;	// 201, Joe (private), Local 9
+	test_rx_group_count = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1 };
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	stored_trunk.follow_all = true;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->p25.trunk == RADIO_P25_TRUNK_CONTROL && RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v));
+
+	// The channel's own contact, without a search of every contact
+	uint32_t finds = contact_finds, looks = iddb_lookups;
+	trunk_call(201);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[0].name) == 0 && RADIO_P25_TG_OWN(v) && contact_finds == finds);
+	trunk_call_end();
+	CHECK(RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v));
+
+	// A contact that isn't the channel's: its name, not surely P25's. One search for the whole call
+	trunk_call(3100);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "TG USA") == 0 && !RADIO_P25_TG_OWN(v) && contact_finds == finds + 1);
+	run(300);
+	CHECK(contact_finds == finds + 1);
+	trunk_call_end();
+
+	// No contact: no name, none of the call before. One added during the call shows after the codeplug is read again
+	trunk_call(777);
+	CHECK(RADIO_P25_TG_NAME(v)[0] == '\0' && !RADIO_P25_TG_OWN(v) && contact_finds == finds + 2);
+	trunk_call_end();
+	added_contact = (contact_t){ "Troop G", 777, CONTACT_GROUP, 0 };
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	run(1500);
+	trunk_call(777);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "Troop G") == 0 && !RADIO_P25_TG_OWN(v));
+	memset(&added_contact, 0, sizeof(added_contact));
+	trunk_call_end();
+
+	// A group of its RX group list is its own too; a call to everyone is the all-call contact's
+	finds = contact_finds;
+	trunk_call(9);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[2].name) == 0 && RADIO_P25_TG_OWN(v) && contact_finds == finds);
+	trunk_call_end();
+	added_contact = (contact_t){ "Everyone", 0xFFFFFF, CONTACT_ALL_CALL, 0 };
+	trunk_call(0xFFFF);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), "Everyone") == 0 && !RADIO_P25_TG_OWN(v));
+	memset(&added_contact, 0, sizeof(added_contact));
+	trunk_call_end();
+
+	// The same talk group on a channel without the contact: no longer its own
+	chans[3].contact = 0;
+	chans[3].listen_list = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	trunk_call(201);
+	CHECK(strcmp(RADIO_P25_TG_NAME(v), contacts[0].name) == 0 && !RADIO_P25_TG_OWN(v));
+
+	// Off the channel during the call, to a DMR channel and to an FM one: no name left in DMR's call
+	req(RREQ_ZONE_POS, 3);
+	CHECK(v->ch.mode == RADIO_MODE_DMR && v->dmr.call.dst_name[0] == '\0' && !v->dmr.call.group);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	trunk_call(201);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(v->ch.mode == RADIO_MODE_FM && v->dmr.call.dst_name[0] == '\0' && !v->dmr.call.group);
+	CHECK(iddb_lookups == looks);	// never the DMR ID database
+	site.on = false;
+}
+
 #if CONFIG_P25_PHASE2
 // ---- P25 Phase 2 (docs/spec/p25-phase2.md 7.2): a TDMA carrier of the site on p2_hz, a call on one of its slots ----
 #include "p25/p25p2.h"
@@ -11814,6 +11921,7 @@ static void test_p25(void)
 	test_p25_trunk();
 	test_p25_trunk_off_band();
 	test_p25_trunk_nac();
+	test_p25_tg_name();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();

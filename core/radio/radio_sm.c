@@ -48,6 +48,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#include "p25/p25_codeplug.h"
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
@@ -2040,6 +2041,8 @@ static bool permit_busy(void)
 
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
+static listen_list_t rx_list;	// the channel's RX group list as it is read: only the radio task uses it
+
 static void add_name(radio_sm_t *sm, const contact_t *c)
 {
 	if (sm->name_count >= RADIO_NAMES_MAX || c->name[0] == '\0') {
@@ -2138,6 +2141,56 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, bool 
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);
 }
 
+#if CONFIG_P25
+#define P25_TG_STALE	UINT32_MAX	// radio_sm_t.p25_tg: a channel or codeplug the names weren't read for yet
+
+// The name of the talk group the call on a P25 channel is for, once per talk group: the channel's own contacts first,
+// as on DMR, then any talkgroup contact with the number. True when what the screens show changed
+static bool p25_tg_name(radio_sm_t *sm)
+{
+	const radio_p25_view_t *p = &sm->view.p25;
+	radio_dmr_call_t *out = &sm->view.dmr.call;	// RADIO_P25_TG_NAME
+	bool call = (p->flags & RADIO_P25_RX) != 0 || p->trunk == RADIO_P25_TRUNK_VOICE;
+	uint32_t tg = call && (p->flags & RADIO_P25_UNIT) == 0 ? p->dst : 0;
+
+	if (tg == sm->p25_tg) {
+		return false;
+	}
+	if (sm->p25_tg == P25_TG_STALE) {
+		const channel_t *ch = &sm->view.ch;
+		contact_t c;
+
+		sm->name_count = 0;
+		if (!sm->view.vfo) {
+			if (ch->contact != 0 && codeplug_contact(ch->contact, &c)) {
+				add_name(sm, &c);
+			}
+			if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &rx_list)) {
+				for (uint8_t i = 0; i < rx_list.count; i++) {
+					if (codeplug_contact(rx_list.contacts[i], &c)) {
+						add_name(sm, &c);
+					}
+				}
+			}
+		}
+	}
+	sm->p25_tg = tg;
+	uint32_t id = tg == P25_CP_TG_ALL ? 0xFFFFFFu : tg;	// everyone: the all-call contact (p25_trunk_rx_groups)
+	char name[CODEPLUG_NAME_LEN + 1];
+	bool own = false;
+	find_name(sm, id, true, false, false, name);
+	for (uint8_t i = 0; i < sm->name_count; i++) {
+		own |= sm->names[i].group && sm->names[i].id == id;
+	}
+	if (own == out->group && strcmp(name, out->dst_name) == 0) {
+		return false;
+	}
+	out->group = own;
+	memcpy(out->dst_name, name, sizeof(name));
+	return true;
+}
+#endif
+
 // The channel's talk target and listen list from the codeplug contacts, with their names for the screens
 static void dmr_load_channel(radio_sm_t *sm)
 {
@@ -2176,10 +2229,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 			sm->manual = false;
 		add_name(sm, &c);
 	}
-	static listen_list_t list;	// only the radio task uses it
-	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &list)) {
-		for (uint8_t i = 0; i < list.count; i++) {
-			if (!codeplug_contact(list.contacts[i], &c)) {
+	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &rx_list)) {
+		for (uint8_t i = 0; i < rx_list.count; i++) {
+			if (!codeplug_contact(rx_list.contacts[i], &c)) {
 				continue;
 			}
 			if (c.type != CONTACT_PRIVATE && sm->listen_count < CODEPLUG_LIST_LEN) {
@@ -8195,7 +8247,11 @@ static bool air_poll(radio_sm_t *sm)
 	}
 #endif
 #if CONFIG_P25
-	return radio_p25_poll(&sm->view.p25);
+	bool moved = radio_p25_poll(&sm->view.p25);
+#if CONFIG_DMR
+	moved |= p25_tg_name(sm);
+#endif
+	return moved;
 #else
 	return false;
 #endif
@@ -8287,6 +8343,9 @@ static void air_begin(radio_sm_t *sm, uint32_t now_ms)
 		ok = radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
 		fits = radio_p25_fits();
 		radio_p25_poll(&sm->view.p25);
+#if CONFIG_DMR
+		sm->p25_tg = P25_TG_STALE;	// another channel's contacts
+#endif
 #endif
 	}
 	sm->air_retry_ms = ok || !fits ? 0 : (now_ms + AIR_BEGIN_RETRY_MS) | 1;	// 0 is "no retry"
@@ -8333,6 +8392,11 @@ static void air_stop(radio_sm_t *sm)
 	sm->view.p25.flags = 0;
 	sm->view.p25.tx = AIR_TX_IDLE;
 	sm->view.p25.trunk = RADIO_P25_TRUNK_OFF;
+#if CONFIG_DMR
+	sm->p25_tg = P25_TG_STALE;
+	RADIO_P25_TG_NAME(&sm->view)[0] = '\0';	// DMR's call takes its place back
+	RADIO_P25_TG_OWN(&sm->view) = false;
+#endif
 #endif
 #if CONFIG_NXDN
 	sm->view.nxdn.flags &= (uint8_t)~(RADIO_NXDN_ON | RADIO_NXDN_RX | RADIO_NXDN_PLAYED);
@@ -9964,6 +10028,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	// would otherwise stay a bare ID on the screens until it fell out of the cache
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
+#if CONFIG_P25
+	sm->p25_tg = P25_TG_STALE;
+#endif
 	sm->caller.id = 0;	// and the caller's whole text
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;

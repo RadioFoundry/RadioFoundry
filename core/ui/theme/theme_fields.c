@@ -71,9 +71,16 @@ static bool __attribute__((noinline)) air_call(const radio_view_t *v, air_call_t
 	return false;
 }
 
-// Where a P25 or NXDN call goes: "TG 1", "Private to 5678"
-static void air_dst(sbuf_t *b, const air_call_t *a)
+// Where a P25 or NXDN call goes: "TG 1", "Private to 5678"; a P25 talk group by its name
+static void air_dst(sbuf_t *b, const radio_view_t *v, const air_call_t *a)
 {
+#if CONFIG_P25 && CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_P25 && !a->unit) {
+		ui_sb_p25_tg(b, v);
+		return;
+	}
+#endif
+	(void)v;
 	sb_str(b, a->unit ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
 	sb_u32(b, a->dst, 1);
 }
@@ -187,7 +194,7 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 				sb_str(b, "ID ");
 				sb_u32(b, a.src, 1);
 			} else {
-				air_dst(b, &a);	// the talker not read yet: where the call goes in its place
+				air_dst(b, v, &a);	// the talker not read yet: where the call goes in its place
 			}
 			return a.played ? 0 : THEME_C_DIM;
 		}
@@ -220,7 +227,7 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 			} else
 #endif
 			if (a.src != 0)
-				air_dst(b, &a);
+				air_dst(b, v, &a);
 			break;
 		}
 #endif
@@ -261,8 +268,17 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 			}
 #endif
 #if CONFIG_P25
-			if (v->ch.mode == RADIO_MODE_P25)	// the call's own NAC and RAN, not the channel's (any)
+			if (v->ch.mode == RADIO_MODE_P25) {	// the call's own NAC and RAN, not the channel's (any)
+#if CONFIG_DMR
+				if (ui_p25_tg_unsure(v)) {
+					// "TG 2315 NAC 293": the number of a talk group named above. Too wide: "NAC" goes
+					ui_sb_p25_tg_num(b, v);
+					sb_str(b, TEXT_ALT_OPEN " NAC " TEXT_ALT_NEXT " " TEXT_ALT_CLOSE);
+					sb_hex(b, v->p25.nac, 3);
+				} else
+#endif
 				sb_nac(b, v->p25.nac);
+			}
 #endif
 #if CONFIG_NXDN
 			if (v->ch.mode == RADIO_MODE_NXDN)
