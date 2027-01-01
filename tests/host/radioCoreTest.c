@@ -19076,6 +19076,25 @@ static void test_t3_dereg_power_off(void)
 	t3_site_run(3000);
 	CHECK(!radio_t3v.on && sm.view.channel_number == 1);
 
+	// The VFO chosen, and switched off during its de-registration: the radio powers up in the VFO
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_VFO, 1);
+	run(20);
+	settings_read(&st);
+	CHECK(!sm.view.vfo && st.vfo);
+	req(RREQ_POWER_OFF, 0);
+	t3_site_run(240);
+	t3_dereg_accept();
+	run(20);
+	settings_read(&st);
+	CHECK(!radio_sm_power_off_busy(&sm) && !sm.view.vfo && st.vfo);
+	req(RREQ_POWER_OFF, 1);		// still running after all: the VFO
+	run(100);
+	settings_read(&st);
+	CHECK(sm.view.vfo && !radio_t3v.on && st.vfo);
+	req(RREQ_VFO, 0);
+	run(100);
+
 	// The switch-off came before the change's de-registration went, and is canceled before its own did: the change
 	// still waits for one
 	t3_registered(T3_OPT_PRIVATE);

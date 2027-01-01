@@ -9579,6 +9579,13 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 #endif
+#if CONFIG_DMR_TRUNK_TX
+	// On the way to the VFO (its de-registration first), a switch-off's too: power up there, as a channel change
+	// waiting has its position taken already (t3_part_wait)
+	if ((sm->t3_part & T3_PART_KIND) == T3_PART_VFO || ((sm->t3_part & T3_PART_THEN) >> 4) == T3_PART_VFO) {
+		vfo = true;
+	}
+#endif
 	st->vfo = vfo;
 	// Zones moved and not followed yet: the indexes here are the old ones, and the zone write saved the new ones
 	// (zone_settle.c). Checked under the settings lock, so a write can't come between

@@ -1568,6 +1568,8 @@ static void test_may_deregister(void)
 	frames(&ms, 4);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER && sent[0].u.rand.kind == T3_SK_REGISTRATION &&
 	      sent[0].u.rand.options == 0, "the de-registration sent");
+	CHECK(sent[0].u.rand.extra == (T3_TRG_SYSCODE << 2) && sent[0].u.rand.dst == ms.syscode,
+	      "to the system code, not the talk group (6.4.6)");
 
 	// A PDU taken with a bad CRC (Accept invalid CRC): may; nothing goes until a good one
 	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);

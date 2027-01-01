@@ -371,16 +371,17 @@ list when none was sent, or for a list since changed, gets nothing.
 C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
 record of the radio: it registers again before asking for anything else.
 
-De-registration (6.4.6) is the same request with Reg_Dereg 0, IP_Inform 0 and PowerSave_RQ 000. It goes only to a
-system whose registration this engine sent and the TSCC accepted (`t3_ms_may_deregister`: registered, not listen only,
-camped or following a call). From a call the radio goes back to the TSCC first, after the call's P_MAINT when one is
-owed. Sending it discards the retained SYS_AREA and marks registration as needed. Only C_ACKD Reg_Accepted from REGI
-completes it and suppresses registration until restart. Other acknowledgements, including a late reply to a canceled
-status, leave it pending. The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes
-first (`t3_ms_deregistering` until then). If it was sent but not acknowledged, an engine that stays on the system
-registers again, as after the debug link's DEREG; switching off and leaving the system stop the engine first. If it
-was never sent, the old record stays. Either Reg_Accepted or the expiry of T_Dereg lets the radio finish switching off
-or leaving (section 12.4).
+De-registration (6.4.6) is the same request with Reg_Dereg 0, IP_Inform 0 and PowerSave_RQ 000, always to the system
+code (Trg_Adr_Cnts 00b), with `T3_OPT_REG_TG` too: it is the radio's, not a talkgroup's. It goes only to a system whose
+registration this engine sent and the TSCC accepted (`t3_ms_may_deregister`: registered, not listen only, camped or
+following a call). From a call the radio goes back to the TSCC first, after the call's P_MAINT when one is owed. Sending
+it discards the retained SYS_AREA and marks registration as needed. Only C_ACKD Reg_Accepted from REGI completes it and
+suppresses registration until restart. Other acknowledgements, including a late reply to a canceled status, leave it
+pending. The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes first
+(`t3_ms_deregistering` until then). If it was sent but not acknowledged, an engine that stays on the system registers
+again, as after the debug link's DEREG; switching off and leaving the system stop the engine first. If it was never
+sent, the old record stays. Either Reg_Accepted or the expiry of T_Dereg lets the radio finish switching off or leaving
+(section 12.4).
 
 ### 7.3 Calls (6.6.1, 6.6.2.2)
 
@@ -1115,10 +1116,11 @@ A registration accepted counts until another request is sent: one waiting for ne
 doesn't stop the de-registration. A PDU taken with a bad CRC (Accept invalid CRC) holds it until a good one, or
 T_Dereg. From a call, a burst the radio owes there (an answer) goes first, then the call's disconnect.
 
-Another channel of the system or a talkgroup picked sends none: the registration stays, renewed with the new
-talkgroups when the system takes them, and the channel's own Accept invalid CRC applies at once. A channel of the
-system worked another way (receive only where the radio transmitted, or a new DMR ID for a system that uses the
-radio's) is left as another system's: the de-registration goes first. A codeplug write outside the keys (a contact or
+Another channel of the system or a talkgroup picked sends none: the registration stays, renewed with the new talkgroups
+when the system takes them, and the channel's own Accept invalid CRC applies at once. A channel of the system worked
+another way (receive only where the radio transmitted) is left as another system's: the de-registration goes first. A
+new DMR ID on a system that uses the radio's restarts the engine, which registers the new ID without de-registering the
+old one: 6.4.6 de-registers only at a switch-off or a change of system. A codeplug write outside the keys (a contact or
 channel saved) keeps the system: its records are all keys (`codeplug_kv_area_serial` doesn't move), so nothing is
 registered again. A key written (any key: a Bluetooth peer, the APRS destination) or a codeplug loaded restarts the
 engine, which registers again without de-registering first.
