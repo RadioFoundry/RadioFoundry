@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# A small theme for themeEngineTest: one of each thing the interpreter does (docs/spec/theme.md 3)
+[screen.main]
+inset = 0
+items = [
+	# shrink: a size down at a time until the text fits the width
+	{ text = "ch_name", role = "large", shrink = 2 },
+	# a split text: the whole where it fits, else its head here and its tail on the next line
+	{ text = "talk", part = "head", slot = 1, role = "medium" },
+	{ text = "talk", part = "tail", slot = 1, role = "detail" },
+	# a condition: only while PTT is refused
+	{ text = "deny_reason", role = "medium", when = "denied" },
+	# a row: the first end item against the right edge, the fill item from the left up to a cell before it
+	{ row = [
+		{ text = "zone_right", role = "small", side = "end" },
+		{ text = "zone_left", role = "small", side = "end", fill = true, gap = "cell" },
+	], gap = "s" },
+	# size first: one size down at most, then two lines
+	{ text = "act_text", role = "medium", overflow = "wrap", lines = 2, size_first = true },
+]
+
+# The fonts of the rest of the UI, one class for every display
+[[ui]]
+min = [0, 0]
+tiny = "5x8"
+small = "6x12"
+title = "8x16"
+big = "12x24"
+row_gap = 1

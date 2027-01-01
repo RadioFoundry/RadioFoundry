@@ -156,7 +156,7 @@ each.
 
 | `sfr_rx` | What the user plays |
 |---|---|
-| 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`) |
+| 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`). A modem that decodes one copy at a time (`rx_one_copy`) plays the voice it found, as with 1, and ends the call by that copy's terminator, since the other can be the last over's in the hang time (the other's counts once no voice came for 180 ms, if it has the call's LC); data still comes from the repeat only, where the framing tells the copies apart |
 | 1 First copy | Both copies; each voice burst once, whichever comes first (`sfrDedupVoice`, stat `rx_sfr_dup`). The second copy of a header doesn't restart the burst sequence |
 | 2 Dual-path RX | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
 
@@ -199,8 +199,9 @@ On air (SDR bench, 2026-10-19), the numbers on the radios' own hardware pages:
   burst (gotchas 14.13). Both open.
 - An HR_C6000 user played a bench call (TS1 sync) whole, no frame lost. It never reported the repeated copy during
   the call (`rx_sfr_dup` 0): the chip decodes the voice of the slot it locked onto, although the driver writes
-  "receive" for every slot (`rx_lock_slot(0)`); its reports for the other slot are stale status (gotchas 14.12). With
-  `sfr_rx` 1 or 2 it falls over to the other copy only between calls or after a loss. A user out of range of the
+  "receive" for every slot (`rx_lock_slot(0)`); its reports for the other slot are stale status (gotchas 14.12). The
+  modem says so (`rx_one_copy`), and the call engine then takes the copy it found for every value of `sfr_rx`; it falls
+  over to the other one only between calls or after a loss. A user out of range of the
   talker locks to the repeat; one whose talker fades mid-call hears a gap until the receiver's lost-signal restart.
   Hearing both slots during a call needs the raw RX RAM path (section 3).
 - An HR_C7000 user reports both copies. Its driver gives the voice-access flag to every chip slot with a call on it;
@@ -249,7 +250,7 @@ receiving radio's Golay decoders corrected (`sfr.rx_fec`, by frame place `sfr.rx
 |---|---|---|---|---|---|
 | Any | Whole chain (user, repeater, user) | Not rechecked with live voice and a hand-keyed PTT since the voice RAM fix (gotchas 14.15): the hand test before it had about 1 clean call in 30 | `test_sfr_chain_rfoundry_user` (DM-1701 talker, DM-1801 Pro repeater, DM-32UV listener, debug-link PTT, the voice test signal) after the fix: 12 of 12 calls played whole, 4 per receive mode, no repeated frames, at most 2 bad frames a call (2026-10-25) | Hand test 2026-10-20 | A hand test with voice is still to do |
 | DM-1701 | Repeater | Inbound bit errors sit in the first frame of each burst, the one right after the radio's own outbound burst, and the repeat carries them on | Every call: 54-66 bits per 72 frames, 48-54 of them in the first frame, no frame lost (3 calls, 2026-10-25) | Switching back to RX earlier trades them against our own burst: 28.0 ms after the key, inbound 17-39 bits but the repeat's last frame took 45-61 bits on the SDR (the burst cut short); 28.8 ms, inbound 104-143 bits. The timeslot interrupt (30.25 ms) stays. Dropping only the PA earlier did nothing (`hardware-dm1701.md` 6) | None needed to play: the errors are corrected. A weak inbound signal adds to them |
-| DM-1701 | User | Hears one copy of a call at a time, so First copy and Dual-path RX only switch copies between calls | Always | Gotchas 14.12 | Receive mode Repeater (the default) |
+| DM-1701 | User | Hears one copy of a call at a time, so every receive mode plays the copy it found first and switches only between calls or after a loss | Always | Gotchas 14.12 | None needed |
 | DM-1801 Pro | Repeater | The repeat carries the inbound bit errors on: a listener playing the repeat corrects about 1.1-1.9 bits a frame, against 0-0.03 for one playing the talker's own copy | Every call | Gotchas 14.13; `test_sfr_chain_rfoundry_user` 2026-10-25 (receive mode Repeater against First copy and Dual-path RX) | Receive mode First copy or Dual-path RX where the talker is in range |
 | DM-1801 Pro, DM-32UV | User | Fixed: the listener played the call's first decoded burst over and over (stale voice RAM: the voice-access flag on the wrong chip slot) | Hand test 2026-10-20: most calls. After the fix: none in 12 calls (`voice.rx_repeats` 0) | Gotchas 14.15; `hrc7000DmrTest` test_rx_sfr_both_copies | - |
 | DM-32UV | Repeater | Repeat quality falls with a weak, fading inbound path | One site: 39 of 72 frames repeated | `hardware-dm32.md` 8.9 | Put the repeater where it hears the users well |

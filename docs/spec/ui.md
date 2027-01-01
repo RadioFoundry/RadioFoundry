@@ -24,17 +24,19 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; held while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
+| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; the start-up task draws it as soon as the display is up and again with the boot text, if there is any, once the codeplug is read, before the radio's set-up; held for a second from its last draw, and while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
 
-Spacing on the displays under 200 px high (`UI_TALL_PX`): the status strip and, from 100 px high, each list row take
-one pixel more than the text cell, so lines never touch (easy to read comes before one more row; principles.md 5).
+Fonts and spacing for lists, titles, dialogs, the status strip, hints and toasts come from the theme's display
+classes ([theme.md](theme.md) 3.8), like its colors. Spacing on the displays under 200 px high (`UI_TALL_PX`): the
+status strip and, from 100 px high, each list row take one pixel more than the text cell, so lines never touch (easy to read comes before one more row; principles.md 5).
 The board's safe-area insets (`hal_display_t.inset_*`) are outside the drawing area (`gfx_width` / `gfx_height`),
-for panel edges hidden by the case (for example 5 px left and right under a lens). They show the last `gfx_clear`
-color. A 16-color board may keep only the safe area in RAM (`hal_display_t.fb_safe_area`): the drawing is the same
-to the pixel, the board paints the insets when that color changes, and captures (`gfx_read_rgb565`,
+for panel edges hidden by the case (for example 5 px left and right under a lens). They are black in every theme,
+so a light background never shows past the status strip where the case's edge lets a pixel through. A 16-color board
+may keep only the safe area in RAM (`hal_display_t.fb_safe_area`): the drawing is the same to the pixel, the board
+paints the insets black at the first frame, and captures (`gfx_read_rgb565`,
 `gfx_read_packed`, the debug link's screenshot) give the whole panel. At 160x120i5 a list shows 7 rows, at 160x128 7, at
 240x320i10x5 11, at 128x64 5; the 160 px class shows 5 of them while a wide language is in use, whose lines are 16 px
 high (2.5). The 240 px class keeps 6 px between rows and a separate title row;
@@ -51,7 +53,8 @@ row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio 
 reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
 the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
 the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
-shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
+shortened (an alternate, the name dropped, then an ellipsis); on Home a line the theme lets shrink steps down a font
+size or two first ([theme.md](theme.md) 3.5).
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -94,8 +97,7 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   ("147.060 MHz +600k", no arrow), which drops " MHz", then the offset. While PTT is held (transmitting or refused),
   and in the VFO, the line is the arrow and the TX frequency. A trunked P25 channel's line is the follower's state
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only,
-  or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Large-text Home picks the
-  largest font each line fits in, and takes the short form before it would go below the medium font. The short form
+  or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. The short form
   of a talkgroup is its number ("TG 91 World" becomes "TG 91"); of a private contact, its name ("Joe Smith 9991234"
   becomes "Joe Smith"). A contact's ID alone says nothing at a glance, so it is what goes. An ID without a contact is
   shown as the ID.
@@ -104,12 +106,28 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   frequency. Back removes a digit; OK or # tunes the selected pane.
 - Dual watch derives P25, NXDN and YSF pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
   mode. An AES pane keeps its talk target, timeslot and color code; a call without caller details says "DMR call".
-- The RX and TX screens put the number in the title ("TG 91") and the talkgroup's or contact's name on a line of its
-  own; a talker alias takes two lines when it needs them. A private call's title says "Private" where a group call's
-  says "TG": "Private 9991234" while transmitting (just "Private" where that doesn't fit), "Private to you" or
-  "Private to Joe Smith" while receiving. The TX screen's target line follows the short form rule above, and its
-  detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
-  "Priv" in blue, and a private call is not encrypted.
+- Home is one frame idle, receiving and transmitting, in every mode, drawn from the theme ([theme.md](theme.md)):
+  each line stays where it is and only its text follows the state. The name line is the channel (the VFO: its
+  frequency), the caller while a call is heard, or where the call goes while transmitting; under it the talk line,
+  or the transmit state ("TALKING") with the power at its right where it fits beside it; then the details (DMR
+  "TS1 CC1", FM the tone and bandwidth, the TX frequency); then the activity area: the rest of the call (the talker
+  alias, the position, why a call isn't played), else the last heard; at the foot the gauge: the signal while there
+  is one, the time talked and the time-out ("0:12 of 3:00") while transmitting. The privacy (encryption) marker is
+  "ENC", and a private call is not encrypted. Where each display puts these lines, and at which sizes, the theme
+  decides for that display at build time, measured at worst-case text.
+- Settings > Display > Large text draws the theme's large-text page instead: the status strip, the channel (the
+  caller's callsign while a call is heard) and one line under it (the talk target, the transmit state, why the radio
+  can't transmit, or an analog channel's mode and power), each as large as the display has room for and spaced
+  evenly down it. The name keeps one line; the line under it takes two lines a size down rather than one line
+  smaller.
+- A call heard and Home's last heard show the caller's whole text: the codeplug contact's name, else the DMR ID
+  database's text (up to 48 characters: the view carries a contact name's 16, and the radio core keeps the last
+  caller's whole text beside it, `radio_caller_text`). The text's form is the
+  user's (the editor's template), so the screen assumes only one thing: a first word of 3-8 capitals and digits, with
+  at least one of each, is a callsign. While a call is heard that callsign stands alone on the name line where the
+  whole text doesn't fit, and the rest (name, town) wraps in the activity area. Home's last heard wraps the whole text over up to two lines above where and when;
+  with one line, a text wider than half the line gives way to its callsign. The theme gives last heard the first of its forms
+  (two lines a size larger, two lines, one line each, one shared line) that fits the display with a long name.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
 - YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and
@@ -201,7 +219,7 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 
 | Kind | OK does | Rows |
 |---|---|---|
-| Toggle | the other value, at once | Mode (steps through the modes, below; in a listen band it shows what the radio receives, AM or FM, and OK keeps it there with the band's receive-only toast), RX only, Bandwidth (FM), Timeslot (DMR), VOX (FM), Direct mode (DMR), Talk permit beeps (DMR), Talker alias TS1 / TS2 (DMR), Scan, Battery saver |
+| Toggle | the other value, at once | Mode (steps through the modes, below; in a listen band it shows what the radio receives, AM or FM, and OK keeps it there with the band's receive-only toast), RX only, Bandwidth (FM), Timeslot (DMR), VOX (FM), Direct mode (DMR), Talk permit beeps (DMR), Talker alias TS1 / TS2 (DMR), Scan, Battery saver (only while Settings > Power saving > Battery saver is on) |
 | Spin | opens the spinner: the knob or Up / Down step through the values, shown as they change; digits type where the value is a number; OK keeps, BACK cancels (the quick-tile and Settings-number editor) | Power (the board's levels, then "Radio's"), Color code (0-15), TX time-out (0 = "Radio's", 15-495 s in steps of 15), RX CTCSS/DCS and TX CTCSS/DCS (None, the CTCSS (PL) tones, the DCS codes normal then inverted. Digits type a tone: CTCSS in Hz with the last digit the tenths, "885" 88.5, and a value under 60 Hz read as whole Hz, "67" 67.0; a leading 0 types a DCS code, "023" D023N, digits 8 and 9 refused. OK refuses a CTCSS tone outside 60.0-260.0 Hz and a DCS code not on the standard list; a step of the knob goes on from the typed tone. In a build without `CONFIG_SUBTONE`, such as a small-flash board's, the tone rows only show the stored tone and OK toasts "Tones: not in this build") |
 | Direct entry | opens an editor that takes digits | RX and TX frequency (as VFO entry: MHz digits, then decimals, refused out of band as typed), Own ID (0 = "Radio's", up to 16776415, `CODEPLUG_DMR_ID_MAX`) |
 | Text | opens Text entry | Name |
@@ -249,8 +267,9 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   (`ui_svc_write_channel`'s `from`, `zone_op_t.from`), so the copy takes the source's tag (channel-modes.md 2.4).
 - A P25 channel (a stored one, or New from current on a channel or VFO in P25) shows Mode as "P25" and only the rows
   P25 uses: Name, Number, Mode, NAC, RX, TX, Power, RX only, TX contact (the talk target), Own ID (the unit ID),
-  Talkaround (On or Auto, the record's direct-mode bit), the TX time-out, Scan, Battery saver. Saving a plain channel in
-  P25 writes a stored P25 channel from the radio's P25 settings ([p25-codeplug.md](p25-codeplug.md) 2.3).
+  Talkaround (On or Auto, the record's direct-mode bit), the TX time-out, Scan, Battery saver (only while Settings > Power
+  saving > Battery saver is on). Saving a plain channel in P25 writes a stored P25 channel from the radio's P25 settings
+  ([p25-codeplug.md](p25-codeplug.md) 2.3).
 - An NXDN channel the same way: Mode "NXDN", then RAN and Rate in place of NAC, no Talkaround. Own ID over 65519 is
   refused ("NXDN IDs go up to 65519").
 - A YSF channel: Mode "YSF", then TX DG-ID, RX DG-ID (00 hears every one) and Voice (what PTT sends: DN or VW, OK changes it) in place of NAC; no TX contact,
@@ -434,13 +453,13 @@ shown as it is. The tables are built by `tools/i18n.py` from the marks and `core
 | Switching | At once, no restart; nothing caches translated text. Stored in `settings_t.lang` ([settings-store.md](settings-store.md) 3); a stored language the image lacks reads as English |
 | Default | Until the user picks one (the setting empty, also after a factory reset), the build's default: the language whose `CONFIG_LANG_DEFAULT_<CODE>` is on, else English. Picking English stores `en`, so it stays English in any build. The web flasher sets the switch from its Radio language choice |
 | Characters | One byte a character: ASCII, the glyph bytes of `font.h`, and Latin-1 0xA0..0xFF. The fonts carry the Latin-1 glyphs only in a build with a language (`CONFIG_LANG_ANY`); the 5x8 font has none. Without them a Latin-1 byte is drawn as its letter without the accent ("Espanol"), so names stay readable |
-| CJK languages | A language whose script the fonts have no glyph for (Chinese, `CONFIG_LANG_ZH`) writes its catalog in UTF-8 instead, marked by an `X-Glyphs: utf8` header. The text layer decodes a character at a time (`gfx_utf8_next`), draws it from the CJK face (`core/ui/cjk_font_data.c`, one 16x16 glyph per character the catalogs use, built by `tools/cjkfont.py`), and advances 16 px; Latin and digits in the same line keep their font's cell. The 16 px cell is the height of the 8x16 font: in a larger font it sits at the bottom of the cell, on the Latin baseline. A line must therefore be 16 px high, and while a wide language is in use the text layer's layouts move up to a font that tall: the 240 px class moves its text pages from 6x12 to 8x16, and the 160 px class (160x120, 160x128) moves lists, labels, the status strip, the hints and the text pages too, which costs Home its zone line and a 160x120 panel 2 of its 7 list rows (`ui_layout_init`). English and Spanish keep the tighter layout in the same image. A line still drawn in a font shorter than 16 px clips the glyph's top rows (`gfx_text`), so a 128x64 layout, which cannot afford 16 px lines at all, leaves `CONFIG_LANG_ZH` off (`BOARD_UNSUPPORTED`). A character with no glyph is a box. Text is cut at the end, whole characters only (`gfx_text_fit`), and a line may wrap after any CJK character (`wrap_line`): neither ever splits a character |
+| CJK languages | A language whose script the fonts have no glyph for (Chinese, `CONFIG_LANG_ZH`) writes its catalog in UTF-8 instead, marked by an `X-Glyphs: utf8` header. The text layer decodes a character at a time (`gfx_utf8_next`), draws it from the CJK face (`core/ui/cjk_font_data.c`, one 16x16 glyph per character the catalogs use, built by `tools/cjkfont.py`), and advances 16 px; Latin and digits in the same line keep their font's cell. The 16 px cell is the height of the 8x16 font: in a larger font it sits at the bottom of the cell, on the Latin baseline. A line must therefore be 16 px high, and while a wide language is in use the text layer's layouts move up to a font that tall: the 240 px class moves its text pages from 6x12 to 8x16, and the 160 px class (160x120, 160x128) moves lists, labels, the status strip, the hints and the text pages too, which costs Home its zone line and a 160x120 panel 2 of its 7 list rows (`tools/theme.py`). English and Spanish keep the tighter layout in the same image. A line still drawn in a font shorter than 16 px clips the glyph's top rows (`gfx_text`), so a 128x64 layout, which cannot afford 16 px lines at all, leaves `CONFIG_LANG_ZH` off (`BOARD_UNSUPPORTED`). A character with no glyph is a box. Text is cut at the end, whole characters only (`gfx_text_fit`), and a line may wrap after any CJK character (`wrap_line`): neither ever splits a character |
 | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
 | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
 
 A panel whose words stay shorter than 16 px needs its own CJK face and a layout to go with it. The face is a
 hand-tuned bitmap at that line height: an outline font scaled to 12x12 loses the strokes of all but the simplest
-characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its own in `ui_layout_init`, and every
+characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its own in the theme's display classes, and every
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
@@ -452,10 +471,10 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 |---|---|---|
 | BACK | up one level, or clear one thing on Home (entry, banner, scan, reply, digital monitor, temporary change) | Home |
 | SELECT | open / choose | the alternative (save, permanent, Quick on radios without a QUICK key) |
-| QUICK | Quick settings (closes them again) | lock / unlock the keys |
-| CONTEXT | the focused item's actions; a banner's target while one is up | Recent |
+| QUICK | Quick settings (closes them again); nothing while PTT is held | lock / unlock the keys; nothing while PTT is held |
+| CONTEXT | the focused item's actions; a banner's target while one is up; nothing while PTT is held | Recent; nothing while PTT is held |
 | TALK_TARGET | the talk target picker | |
-| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
+| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT is held (from the press, before the radio keys; not when PTT is refused); on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT is held |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
@@ -600,7 +619,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | Calls | Owner | State in this branch |
 |---|---|---|
 | `ui_svc_talk_to` temporary / default | dmr-voice (radio core) | `ui_svc_radio.c`: `radio_req_dmr_target`, `radio_req_dmr_target_clear` |
-| `ui_svc_talk_to` permanent (`ui_svc_save_talk_target`), `ui_svc_save_channel`, `ui_svc_setting_get/set`, `ui_svc_feat_storage` | storage-cps | `ui_svc_storage.c`: the channel is rewritten with `codeplug_set_channel` (power, bandwidth, tones; a temporary squelch goes to the default squelch preference); settings are read from where they are kept: the radio core's settings (`radio_get_settings`, saved by the radio core), `settings_t` (brightness, default squelch, hotspot allowed), the data service's answers (`dmr_data_get_settings`); the reply window, mic gain, the reference trim (`ref_trim_ppb`), mic AGC and mic noise reduction (`accent` bits 6-7), auto lock, long press and repeat times, the GPS options, theme, Up/Down on Home, talkgroup name first (`updown_home` bit 7), low battery level, auto power off and the `ui_flags` bits (large text, hint row, message tone, talker alias, PTT when locked, hear all by default, vibrate as an off bit) have `settings_t` fields (appended, settings-store.md); the talk permit and scan stop tones are the radio core's (`radio_settings_t.talk_permit`, `scan_beep`), the emergency tone the emergency service's (`rx_tone`); the call end, TOT warning, battery and TX denied tones are the radio core's (`radio_settings_t.tones_off`), each with a key of the codeplug's settings area that holds over it (`radio_tone_rows`, [codeplug-settings.md](codeplug-settings.md) 3); a set follows the keyed-setting rule (5.2) as a storage job, like the data service's IDs; the privacy key type and key (Settings > Privacy) are key slot 1 of the key store (`privacy_type[0]`, `privacy_key[0]`, `privacy_active`), and a change while privacy is on goes to the radio core at once (`radio_req_dmr_privacy`); only the ones without a field stay in RAM (voice prompts). Both saves run as a storage job on the housekeeping task (`storage_job_post`), not on the UI task: the change takes effect for now at once, the temporary mark goes when the write lands, and a failed write raises `UI_EV_SAVE_FAILED` ("Couldn't save: still for now only"). Save to channel also writes the temporary mode, color code and timeslot |
+| `ui_svc_talk_to` permanent (`ui_svc_save_talk_target`), `ui_svc_save_channel`, `ui_svc_setting_get/set`, `ui_svc_feat_storage` | storage-cps | `ui_svc_storage.c`: the channel is rewritten with `codeplug_set_channel` (power, bandwidth, tones; a temporary squelch goes into a channel that has its own level, 0 as 1 because a stored 0 means the default, and otherwise to the default squelch preference); settings are read from where they are kept: the radio core's settings (`radio_get_settings`, saved by the radio core), `settings_t` (brightness, default squelch, hotspot allowed), the data service's answers (`dmr_data_get_settings`); the reply window, mic gain, the reference trim (`ref_trim_ppb`), mic AGC and mic noise reduction (`accent` bits 6-7), auto lock, long press and repeat times, the GPS options, theme, Up/Down on Home, talkgroup name first (`updown_home` bit 7), low battery level, auto power off and the `ui_flags` bits (large text, hint row, message tone, talker alias, PTT when locked, hear all by default, vibrate as an off bit) have `settings_t` fields (appended, settings-store.md); the talk permit and scan stop tones are the radio core's (`radio_settings_t.talk_permit`, `scan_beep`), the emergency tone the emergency service's (`rx_tone`); the call end, TOT warning, battery and TX denied tones are the radio core's (`radio_settings_t.tones_off`), each with a key of the codeplug's settings area that holds over it (`radio_tone_rows`, [codeplug-settings.md](codeplug-settings.md) 3); a set follows the keyed-setting rule (5.2) as a storage job, like the data service's IDs; the privacy key type and key (Settings > Privacy) are key slot 1 of the key store (`privacy_type[0]`, `privacy_key[0]`, `privacy_active`), and a change while privacy is on goes to the radio core at once (`radio_req_dmr_privacy`); only the ones without a field stay in RAM (voice prompts). Both saves run as a storage job on the housekeeping task (`storage_job_post`), not on the UI task: the change takes effect for now at once, the temporary mark goes when the write lands, and a failed write raises `UI_EV_SAVE_FAILED` ("Couldn't save: still for now only"). Save to channel also writes the temporary mode, color code and timeslot |
 | `ui_svc_factory_reset` | storage-cps | `ui_svc_storage.c`, as a storage job: `settings_t` back to its defaults and saved, then `storage_native_erase` (the native area, only when it carries the native magic or is already blank; never the open-firmware codeplug, calibration or a foreign region), then a restart (`board.system->reboot`), or a radio core reload where the board can't restart |
 | `ui_svc_focus_target` (one-shot PTT to the focused row), `ui_svc_dmr_timeslot`, `ui_svc_dmr_color_code`, `ui_svc_mode`, `ui_svc_hear_all` | dmr-voice / radio core | `ui_svc_radio.c` on the new requests `radio_req_dmr_focus`, `radio_req_dmr_timeslot`, `radio_req_dmr_color_code`, `radio_req_mode`, `radio_req_dmr_hear_all` (radio-features.md, dmr-voice.md). Timeslot, color code and mode are temporary changes (temp bits 0x20, 0x40, 0x80) that BACK on Home undoes and Save to channel keeps; the hear-all latch ends with the channel, a mode change or BACK on Home (not with the call) |
 | `ui_svc_privacy`, `ui_svc_monitor`, `ui_svc_vox` | radio core | `ui_svc_radio.c`: `radio_req_dmr_privacy` on the active privacy slot (else the first set one), `radio_req_monitor_latch` (RREQ_MONITOR 3: a press with no release, which the radio core ignores on P25, NXDN and YSF and ends on a tune to another channel or a mode that isn't FM), the `vox` setting (all / off) with `radio_view_t.vox_on` for the tile |
@@ -778,7 +797,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   with black text on them; RX, privacy and secondary text the next; separators and dimmed rows the third; the darkest
   is only a background (the IDLE pill, whose word is the brightest red, and the hint row). Night ignores Highlight
   color, whose row is dimmed ("Night theme: red only"), and draws the GPS systems in the text color, as a monochrome
-  panel does. The boot splash is drawn before the settings are read and keeps its colors in every theme. Highlight
+  panel does. The boot splash keeps its colors in every theme: it is first drawn before the settings are read. Highlight
   color (Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink) and Filled status bar
   (Settings > Display, `settings_t.accent`) are for color displays
   too. On a 1 bpp display the three rows are dimmed ("Colors are for color screens"); a build without

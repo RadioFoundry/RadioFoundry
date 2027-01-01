@@ -162,3 +162,10 @@ bool sct_ident_version_unsupported(void)
 {
 	return sct_ident_supported() == 0;
 }
+
+const uint8_t sct3258_tx_aux[4] = { 0x3C, 0xE6, 0x3D, 0x55 };
+
+bool sct3258_tx_aux_ok(void)
+{
+	return strcmp(ident.codec, "sct3258-V2.01.07BA") == 0 || strcmp(ident.codec, "sct3258-V2.01.07BF") == 0;
+}

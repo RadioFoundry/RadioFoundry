@@ -780,10 +780,10 @@ void webctl_audio(const int16_t *pcm, uint32_t n, bool open)
 
 void webctl_view(dl_text_t *t)
 {
-	dl_text(t, "webctl.client=%u\nwebctl.control=%u\nwebctl.conns=%u\nwebctl.commands=%u\nwebctl.refused=%u\n"
-		"webctl.busy=%u\nwebctl.errors=%u\nwebctl.frames_out=%u\nwebctl.audio_out=%u\nwebctl.audio_dropped=%u\n"
-		"webctl.screen=%u\nwebctl.screen_out=%u\nwebctl.ptt=%u\nwebctl.ptt_downs=%u\nwebctl.gps=%u\n"
-		"webctl.changes=%u\nwebctl.fota=%u\n", w.c >= 0, w.control,
+	dl_text(t, "webctl.\1client=%u\ncontrol=%u\nconns=%u\ncommands=%u\nrefused=%u\n"
+		"busy=%u\nerrors=%u\nframes_out=%u\naudio_out=%u\naudio_dropped=%u\n"
+		"screen=%u\nscreen_out=%u\nptt=%u\nptt_downs=%u\ngps=%u\n"
+		"changes=%u\nfota=%u\n", w.c >= 0, w.control,
 		(unsigned)st.conns, (unsigned)st.commands, (unsigned)st.refused, (unsigned)st.busy, (unsigned)st.errors,
 		(unsigned)st.frames_out, (unsigned)st.audio_out, (unsigned)st.audio_dropped, w.screen,
 		(unsigned)st.screen_out, w.ptt, (unsigned)st.ptt_downs, w.gps, w.changes, (unsigned)st.fota);

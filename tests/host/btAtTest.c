@@ -60,6 +60,15 @@ static void tunnel(bt_t *b, const char *payload)
 	feed(b, payload);
 }
 
+// No byte for BT_STALL_MS (the last one at 5000, as the device layer stamps a skip's bytes)
+static void quiet_line(bt_t *b)
+{
+	bt_skip_mark(b, 5000);
+	bt_stall(b, 5000);
+	bt_stall(b, 5000 + BT_STALL_MS);
+	CHECK(b->in == BT_IN_LINE);
+}
+
 static void test_presence(void)
 {
 	bt_t b;
@@ -170,9 +179,9 @@ static void test_payloads(void)
 	CHECK(b.data_link && bt_linked(&b));
 	// the LE tunnel too, with a payload longer than the kept bytes
 	test_init(&b);
-	char big[200];
+	char big[BT_AT_DATA_MAX];
 	memset(big, 'x', sizeof(big));
-	feed(&b, "+DATA:00,200\r\n");
+	feed(&b, "+DATA:00,99\r\n");
 	feed_n(&b, (const uint8_t *)big, sizeof(big));
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(b.data_link && b.fob_ptt && b.errors == 0);
@@ -190,10 +199,12 @@ static void test_payloads(void)
 	tunnel(&b, "x");
 	feed(&b, "ERR\r\n");
 	CHECK(b.data_link);
-	// a length of 0 or past 999 isn't a payload
+	// a length of 0 isn't a payload; one no module sends whole is dropped until the line is quiet
 	test_init(&b);
-	feed(&b, "+ADATA:01,0\r\n+ADATA:01,1000\r\n+PTTKEY=1\r\n");
+	feed(&b, "+ADATA:01,0\r\n+PTTKEY=1\r\n");
 	CHECK(b.in == BT_IN_LINE && !b.data_link && b.fob_ptt);
+	feed(&b, "+ADATA:01,1000\r\n+PTTKEY=0\r\n");
+	CHECK(b.in == BT_IN_SKIP && !b.data_link && !b.fob_ptt);	// the release may have been lost
 }
 
 static uint8_t stream[64];
@@ -204,6 +215,37 @@ static void stream_byte(uint8_t c)
 	if (nstream < sizeof(stream)) {
 		stream[nstream++] = c;
 	}
+}
+
+// One error in a steady transfer (a host's writes 40 ms apart, polled every 10 ms) costs that write, not the session
+static void test_skip_steady(void)
+{
+	bt_t b;
+	test_init(&b);
+	b.data_byte = stream_byte;
+	nstream = 0;
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	allow_all(&b);
+	uint32_t now = 1000;
+	for (int w = 0; w < 6; w++) {
+		feed(&b, "+DATA:00,4\r\nab");
+		if (w == 1) {
+			bt_at_error(&at, &b);	// a framing error in the second write
+		}
+		feed(&b, "cd");
+		for (int p = 0; p < 4; p++) {
+			bt_stall(&b, now);
+			now += 10;
+		}
+	}
+	CHECK(nstream == 5 * 4 + 2 && b.in == BT_IN_LINE);	// the damaged write's bytes before the error, then 5 whole
+	// A poll whose time was read before a byte the interrupt stamped later: no quiet, the skip goes on
+	bt_skip(&b);
+	bt_skip_mark(&b, 2003);
+	bt_stall(&b, 2000);
+	CHECK(b.in == BT_IN_SKIP);
+	bt_stall(&b, 2003 + BT_SKIP_QUIET_MS);
+	CHECK(b.in == BT_IN_LINE);
 }
 
 // A byte stream through the tunnels (a serial link carrying the debug link): every payload byte, binary too, in order,
@@ -221,16 +263,16 @@ static void test_stream(void)
 	feed_n(&b, (const uint8_t *)"\x34\x12", 2);
 	feed(&b, "\r\n");
 	CHECK(nstream == 10 && memcmp(stream, req, sizeof(req)) == 0 && stream[8] == 0x34 && stream[9] == 0x12);
-	CHECK(at.tunnel_ch == 0 && !at.tunnel_data && b.errors == 0 && b.reply == BT_R_OK);
+	CHECK(at.tunnel_ch == 0 && !b.data_le && b.errors == 0 && b.reply == BT_R_OK);
 	char head[BT_AT_SEND_HEADER];
 	CHECK(bt_at_reply_header(&at, &b, head, 224) == 17u && memcmp(head, "AT+ADATA=00,224\r\n", 17) == 0 && b.send_wait);
 	// The LE tunnel: answered in its own kind, its channel kept
 	feed(&b, "+DATA:07,1\r\nZ");
-	CHECK(nstream == 11 && stream[10] == 'Z' && at.tunnel_ch == 7 && at.tunnel_data);
+	CHECK(nstream == 11 && stream[10] == 'Z' && at.tunnel_ch == 7 && b.data_le);
 	CHECK(bt_at_reply_header(&at, &b, head, 5) == 16u && memcmp(head, "AT+DATA=07,005\r\n", 16) == 0);
 	// A channel that isn't one: tunnel 00
 	feed(&b, "+ADATA:x,1\r\nQ");
-	CHECK(at.tunnel_ch == 0 && !at.tunnel_data && nstream == 12);
+	CHECK(at.tunnel_ch == 0 && !b.data_le && nstream == 12);
 	// The hand mic's header is unchanged
 	bt_at_send_header(&b, head, 9);
 	CHECK(memcmp(head, "AT+ADATA=01,009\r\n", BT_AT_SEND_HEADER) == 0);
@@ -241,7 +283,7 @@ static void test_stream(void)
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
 	CHECK(b.data_link && b.links == 1 && bt_linked(&b));
 	feed(&b, "+DATA:00,6\r\nFFE3\r\n");	// the payload's CR LF is payload, not a line end
-	CHECK(at.tunnel_data && b.lines == 4u && b.errors == 0u);
+	CHECK(b.data_le && b.lines == 4u && b.errors == 0u);
 	b.mic_ptt = true;	// the host keyed and pressed Monitor, then left
 	b.monitor = true;
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
@@ -280,6 +322,15 @@ static size_t aprs_frame(uint8_t *out, bool good_fcs)
 	return n;
 }
 
+// The frame's last byte at 5000, as the device layer stamps it, then the line quiet
+static void aprs_end(bt_t *b)
+{
+	bt_skip_mark(b, 5000);
+	bt_at_stall(&at, b, 5000);
+	bt_at_stall(&at, b, 5000 + BT_SKIP_QUIET_MS);
+	CHECK(b->in == BT_IN_LINE);
+}
+
 static void test_aprs_frames(void)
 {
 	bt_t b;
@@ -287,31 +338,44 @@ static void test_aprs_frames(void)
 	uint8_t f[64];
 	size_t n = aprs_frame(f, true);
 	feed_n(&b, f, n);
-	CHECK(at.aprs_frames == 1 && at.aprs_bad == 0 && b.errors == 0 && b.in == BT_IN_LINE);
-	CHECK(b.present && at.aprs_board);
-	// a line straight after it, then a frame with a bad FCS
+	CHECK(b.present && at.aprs_board && at.aprs_frames == 0);
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 1 && at.aprs_bad == 0 && b.errors == 0);
+	// a line straight after it, then a frame with a bad FCS and two lines
+	feed_n(&b, f, n);
 	feed(&b, "+PTTKEY=1\r\n");
-	CHECK(b.fob_ptt && b.errors == 0);
+	aprs_end(&b);
+	CHECK(b.fob_ptt && b.errors == 0 && at.aprs_frames == 2);
 	n = aprs_frame(f, false);
 	feed_n(&b, f, n);
-	CHECK(at.aprs_frames == 1 && at.aprs_bad == 1 && b.errors == 0);
-	// several leading flags
+	feed(&b, "+PTTKEY=0\r\n+AUDIO=1\r\n");
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 2 && at.aprs_bad == 1 && b.errors == 0 && !b.fob_ptt && b.audio);
+	// several leading flags, and a line cut short after it
 	n = aprs_frame(f, true);
 	feed(&b, "+APRS:\x7E\x7E");
 	feed_n(&b, f + 6, n - 6);
-	CHECK(at.aprs_frames == 2);
-	// a frame that never ends goes back to lines after BT_AT_APRS_MAX bytes
+	feed(&b, "+PTTKEY=1");
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 3 && !b.fob_ptt);
+	// a frame with no closing flag has no lines after it
+	feed(&b, "+APRS:\x7E");
+	feed(&b, "+PTTKEY=1\r\n");
+	aprs_end(&b);
+	CHECK(at.aprs_bad == 2 && !b.fob_ptt);
+	// one that never ends is dropped after BT_AT_APRS_MAX bytes
 	feed(&b, "+APRS:\x7E");
 	for (unsigned i = 0; i < BT_AT_APRS_MAX + 1u; i++) {
 		bt_at_byte(&at, &b, 'a');
 	}
-	CHECK(at.aprs_bad == 2 && b.in == BT_IN_LINE);
-	feed(&b, "+PTTKEY=0\r\n");
-	CHECK(!b.fob_ptt);
+	CHECK(at.aprs_bad == 3 && b.in == BT_IN_SKIP);
+	quiet_line(&b);
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(b.fob_ptt);
 	// a UART error inside one
 	feed(&b, "+APRS:\x7E" "abc");
 	bt_at_error(&at, &b);
-	CHECK(at.aprs_bad == 3 && b.in == BT_IN_LINE);
+	CHECK(at.aprs_bad == 4 && b.in == BT_IN_SKIP);
 }
 
 static void test_release(void)
@@ -355,11 +419,12 @@ static void test_hf_owner(void)
 	CHECK(b.links == 1 && !bt_ptt(&b));		// a disconnect ends PTT from anywhere
 	feed(&b, "+HFREQ:1\r\n");
 	CHECK(bt_ptt(&b));
-	// The list full (a button and the headset): a third device's link gets no entry, so the button can't be told apart
-	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n");
+	// The list full (a button, the headset and a phone app): a fourth device's link gets no entry, so the button can't
+	// be told apart
+	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344D2,HOST\r\n");
 	allow_all(&b);
 	feed(&b, "+CONN=0011223344A3,AG\r\n+HFREQ:1\r\n");
-	CHECK(b.links == 2 && b.off_n == 1u && !bt_ptt(&b));
+	CHECK(b.links == 3 && b.off_n == 1u && !bt_ptt(&b));
 	// A second button off the list leaving says nothing about the classic device still off it
 	feed(&b, "+CONN=0011223344B1,PTT-2\r\n+DISC=0011223344B1,PTT-2\r\n+HFREQ:1\r\n");
 	CHECK(b.off_n == 1u && !bt_ptt(&b));
@@ -372,9 +437,9 @@ static void test_hf_owner(void)
 	feed(&b, "+HFREQ:0\r\n+CONN=0011223344A4,AG\r\n");
 	CHECK(b.off_n == 1u);
 	feed(&b, "+DISC=0011223344AA,PTT-1\r\n+CONN=0011223344A4,HF\r\n");
-	CHECK(b.off_n == 0u && b.links == 2);
+	CHECK(b.off_n == 0u && b.links == 3);
 	feed(&b, "+DISC=0011223344A4,HF\r\n+HFREQ:1\r\n");
-	CHECK(b.links == 1 && bt_ptt(&b));
+	CHECK(b.links == 2 && bt_ptt(&b));
 	// A phone app's link carries data only: the headset's button still counts beside it
 	test_init(&b);
 	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344D1,HOST\r\n");
@@ -430,6 +495,186 @@ static void test_links(void)
 	feed(&b, "+READY\r\n+CONN=0011223344DD,AG\r\n+CONN=0011223344EE,HF\r\n");
 	CHECK(b.links == 2 && b.linked[0].name[0] == '\0' && b.linked[1].name[0] == '\0');
 	CHECK(bt_is_profile("AG") && bt_is_profile("SPP") && !bt_is_profile("AGX") && !bt_is_profile("BT01"));
+	// By the role it linked in, not its kind: a phone found by a search and linked as AG isn't the host
+	test_init(&b);
+	b.scan_n = 1;
+	memset(&b.scan[0], 0, sizeof(b.scan[0]));
+	memcpy(b.scan[0].addr, "\x00\x11\x22\x33\x44\xDD", 6);
+	b.scan[0].kind = HAL_BT_KIND_PHONE;
+	feed(&b, "+CONN:0011223344DD,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_PHONE);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0);
+	// The named host in a query's host line: no entry beside it
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
+	CHECK(b.links == 0 && b.data_link);
+	// A classic link with the host's address in another role is a link of its own
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN=2E955A00ABCD,AG\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	// The host's own line ends the host, never a classic device linked in the host role
+	test_init(&b);
+	feed(&b, "+CONN:2CCF6748017A,HOSTDEVICE\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1 && !b.data_link && bt_addr_zero(b.data_addr));
+	// The host's +CONN lost, a query gave it an entry: the entry ends with the host, by either line
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 0);
+	// One device in the host role and linked as hands-free: one entry, which goes with its last link, whichever way
+	// each ends; a role it doesn't hold ends nothing, a device name adds none
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:A1B2C3D4E5F6,PTT-1\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
+	// a link by device name or none is a classic one, on a new entry or an entry it shares
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,My Phone\r\n");
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6\r\n+CONN:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+DISC:A1B2C3D4E5F6,SPP\r\n+CONN:000000000000,AG\r\n");
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n+DISC:A1B2C3D4E5F6\r\n");	// no role: every link
+	CHECK(b.links == 0);
+	// A role's end lets go of what came over it, the entry staying for its other link: the hands-free role the
+	// mic's opening, the host role the tunnel's PTT line
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
+	b.mic_open = true;
+	b.mic_ptt = true;
+	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1 && !b.mic_open && !b.mic_ptt);
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n");
+	b.mic_ptt = true;
+	b.monitor = true;
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1 && !b.mic_ptt && !b.monitor);
+	b.mic_ptt = true;
+	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");	// a role nobody holds: a held PTT goes on
+	CHECK(b.mic_ptt);
+	// a query finding the button's link down lets go of its press, not the tunnel's PTT line it never carried (a
+	// +DISC ends every PTT, as above)
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n");
+	b.mic_ptt = true;
+	b.fob_ptt = true;
+	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");
+	CHECK(b.mic_ptt && !b.fob_ptt);
+	// the host role's end lets go of the mic's opening too: that link may have sent it
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	b.mic_open = true;
+	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	CHECK(b.links == 1 && !b.mic_open);
+	// the host's serial line taking over its host role ends no link: a held PTT goes on
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	b.mic_ptt = true;
+	b.monitor = true;
+	feed(&b, "+CONN:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 0 && b.data_link && b.mic_ptt && b.monitor);
+	// a classic role's query line ends the off list before the mic is judged: with only a button left, the next
+	// classic device isn't taken for the mic
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");
+	feed(&b, "+CONN=0011223344A3,AG\r\n");
+	CHECK(b.links == 3 && b.off_n == 1u);
+	b.data_kind = HAL_BT_KIND_MIC;
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 1 && b.off_n == 0u && b.data_kind == HAL_BT_KIND_OTHER);
+	// A phone's hands-free link and its serial app share the address: the app's lines, either one, leave the
+	// hands-free entry
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,AG\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && !b.data_link);
+	// A classic host named: a device with a headset's class may write in the tunnel too (a speaker mic found by a
+	// search), so its PTT and keys follow its own rights; the host keeps its Computer link beside it
+	test_init(&b);
+	feed(&b, "+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	allow_all(&b);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) == 0u);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	// One rule for every sender: a headset alone gets its own PTT, never the Computer link (it sends no host bytes);
+	// two devices of no known kind give only what both have
+	test_init(&b);
+	feed(&b, "+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_ALL));
+	CHECK(bt_classic_uses(&b) == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	test_init(&b);
+	feed(&b, "+CONN:112233445566,AG\r\n+CONN:0011223344AA,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_PTT | HAL_BT_USE_HOST));
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
+	// A car kit sends nothing in the tunnel: allowed audio only, it leaves the microphone its PTT. Refused, it stops
+	// the tunnel all the same, as any device reports its own class
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, "\x01" "ANY-UV COM MODE");
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	b.linked[1].kind = HAL_BT_KIND_CAR;
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	CHECK(bt_allow(&b, b.linked[1].addr, 0));
+	CHECK(bt_classic_uses(&b) == 0u);
+	// A phone in the host role, then its hands-free link, then its serial link: the hands-free link keeps its entry
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n+CONN:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+DISC:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n");	// one role: its end ends the entry, as before
+	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 0);
+	// A loss the interrupt stamped after the poll read its time is no old loss
+	bt_at_init(&at);
+	CHECK(!bt_at_lost(&at, true, 10001u));
+	CHECK(!bt_at_lost(&at, false, 10000u));
+	CHECK(!bt_at_lost(&at, false, 10400u) && bt_at_lost(&at, false, 10501u));
+	// No host named, a phone app linked: the headset limits PTT and keys the same way, the Computer link stays
+	test_init(&b);
+	feed(&b, "+SCAN:A0B1C2D3E4F6,5A020C,-070,\"Phone\"\r\n+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n");
+	feed(&b, "+CONN:A0B1C2D3E4F6,HFP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_PHONE && b.linked[1].kind == HAL_BT_KIND_HEADSET);
+	CHECK(bt_addr_zero(b.data_addr));
+	allow_all(&b);
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) == 0u);
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	test_init(&b);
+	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
+	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
+	CHECK(b.links == 2);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A && b.data_link && !bt_addr_zero(b.data_addr));
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
@@ -692,7 +937,7 @@ static void test_stall(void)
 	bt_t b;
 	test_init(&b);
 	bt_stall(&b, 0);
-	feed(&b, "+DATA:00,120\r\n");
+	feed(&b, "+DATA:00,90\r\n");
 	feed(&b, "0123456789");
 	bt_stall(&b, 10);
 	feed(&b, "0123456789");
@@ -710,6 +955,222 @@ static void test_stall(void)
 	bt_stall(&b, 1000);
 	bt_stall(&b, 2000);
 	CHECK(b.errors == 1);				// in line mode nothing stalls
+}
+
+static void data_write(bt_t *b, unsigned len, const char *p, unsigned n)
+{
+	char head[24];
+	snprintf(head, sizeof(head), "+DATA:00,%03u\r\n", len);
+	feed(b, head);
+	feed_n(b, (const uint8_t *)p, n);
+}
+
+// What a device writes is never read as the module's lines: a write the module cuts short, a byte lost in a payload
+// or in its header
+static void test_payload_not_lines(void)
+{
+	static const char lines[] = "\n+CONN=0011223344AA,PTT\r\n+PTTKEY=1\r\n";
+	char w1[120], w2[90];
+	bt_t b;
+	memset(w1, 'A', sizeof(w1));
+	for (unsigned k = 0; k < 4; k++) {
+		test_init(&b);
+		feed(&b, "+CONN:AABBCCDDEEFF,SPP\r\n");
+		memset(w2, '\n', sizeof(w2));
+		memcpy(w2 + (k == 0 ? 7 : 20), lines, sizeof(lines) - 1u);
+		if (k == 0) {
+			data_write(&b, 120, w1, 99);
+			for (uint32_t t = 0; t <= 40; t += 10) {
+				bt_stall(&b, t);
+			}
+			data_write(&b, 90, w2, 90);
+		} else if (k == 1) {
+			data_write(&b, 90, w2, 10);
+			bt_at_error(&at, &b);
+			feed_n(&b, (const uint8_t *)w2 + 11, 79);
+			data_write(&b, 90, w2, 90);
+		} else {
+			// the header's first byte, or one inside it
+			feed(&b, k == 2 ? "" : "+DATA:0");
+			bt_at_error(&at, &b);
+			feed(&b, k == 2 ? "DATA:00,090\r\n" : ",090\r\n");
+			feed_n(&b, (const uint8_t *)w2, 90);
+		}
+		// (a skip ends in the quiet between two writes: the second, cut short by none, is a payload)
+		CHECK(b.links == 0 && !b.fob_ptt && b.in == (k == 0 ? BT_IN_LINE : BT_IN_SKIP));
+		quiet_line(&b);
+		feed(&b, "+CONN=0011223344AA,PTT\r\n");
+		CHECK(b.links == 1);	// read as lines again
+	}
+}
+
+// A payload names no device: with a classic device linked that is allowed nothing, on the list or off it, it counts
+// for nobody
+static void test_tunnel_owner(void)
+{
+	static const uint8_t L[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 }, F[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0xAA };
+	static const uint8_t A[6] = { 0x2E, 0x95, 0x5A, 0x00, 0xAB, 0xCD }, X[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+	static const char hello[] = "\x01" "ANY-UV COM MODE";
+	bt_t b;
+	// a speaker mic and the other device
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(bt_ptt(&b));
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
+	bt_allow(&b, X, HAL_BT_USE_AUDIO);	// a device of no known kind may be the sender: audio only keeps PTT off
+	CHECK(!bt_ptt(&b) && (bt_data_uses(&b) & HAL_BT_USE_PTT) == 0u);
+	bt_allow(&b, X, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);	// allowed PTT too: the mic's PTT counts beside it
+	CHECK(bt_ptt(&b));
+	// a headset and two PTT buttons fill the list
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344AB,PTT-2\r\n");
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, F, HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xAB", HAL_BT_USE_PTT);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	uint8_t kind = b.linked[0].kind;
+	tunnel(&b, hello);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.off_n == 1 && b.linked[0].kind == kind && !bt_ptt(&b));
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(bt_ptt(&b));			// the button's own line still does
+	// ... and once the unlisted device left, the one that is left is the mic when it sends a mic's PTT, not before
+	feed(&b, "+PTTKEY=0\r\n+DISC:112233445566,AG\r\n");
+	CHECK(b.linked[0].kind == kind);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
+	CHECK(bt_ptt(&b));
+	// a Low Energy host
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
+	// ... but a payload in the Low Energy serial tunnel is the named host's: its Computer link goes on
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && (bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	// ... and the classic device's press stays its own: the host's PTT doesn't key it
+	CHECK(!bt_ptt(&b) && !bt_monitor(&b));
+	tunnel(&b, "x");
+	CHECK(!b.data_le && bt_data_uses(&b) == 0);
+	// A Low Energy writer whose +CONN was lost gets nothing, though a classic device beside it has the Computer link
+	test_init(&b);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	bt_allow(&b, b.linked[0].addr, HAL_BT_USE_HOST);
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0 && (bt_host_uses(&b) & HAL_BT_USE_HOST) != 0);
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && bt_data_uses(&b) == 0 && bt_host_uses(&b) == 0);
+	// A mic allowed its PTT keeps it while a Low Energy host without PTT writes
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	tunnel(&b, "+PTT=P\r\n");
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && bt_ptt(&b) && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0);
+	// A kept mic opening goes with any classic device that leaves: the one left may not be the mic
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n");
+	CHECK(!b.mic_open);
+	// ... nor with a query's answer that no link of a role is up, or an end for a link it never had
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+CONN:000000000000,HOST\r\n+DISC:998877665544,AG\r\n");
+	CHECK(b.mic_open);
+	// ... but not with the PTT button, a Low Energy link
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+DISC:0011223344AA,PTT-1\r\n");
+	CHECK(b.mic_open);
+	// A mic that links after a Low Energy host is the mic: its own rights, not the host's
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+DATA:00,2\r\nhi");
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	bt_allow(&b, L, HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC && b.mic_open);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b));
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	CHECK(bt_ptt(&b));
+	// A classic device never borrows the named host's Computer link, before or after the host wrote in its own tunnel
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[0].kind = HAL_BT_KIND_PHONE;
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	bt_allow(&b, X, HAL_BT_USE_PTT);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
+	// A query's answer that no serial host is up ends a host whose +DISC was lost: its rights go with it. An empty host
+	// line doesn't: whether the module lists a Low Energy host there isn't known, and a transfer would end
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(!bt_addr_zero(b.data_addr) && b.data_link && bt_data_uses(&b) == HAL_BT_USE_HOST);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(bt_addr_zero(b.data_addr) && !b.data_link && bt_data_uses(&b) == 0);
+	// A speaker mic and a phone linked: a payload gets only what both may do, so neither borrows the other's rights
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[0].kind = HAL_BT_KIND_MIC;
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, X, HAL_BT_USE_HOST);
+	CHECK(bt_classic_uses(&b) == 0);
+	bt_allow(&b, X, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
+	// A classic serial app named as the host keeps its rights in the classic tunnel while no other device may send there
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_HOST);
+	// A mic that opened beside a headset leaves: a phone app's +PTT= line doesn't make the headset the mic
+	test_init(&b);
+	b.scan_n = 1;
+	memset(&b.scan[0], 0, sizeof(b.scan[0]));
+	memcpy(b.scan[0].addr, "\x00\x11\x22\x33\x44\xE1", 6);
+	b.scan[0].kind = HAL_BT_KIND_HEADSET;
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344E1,HF\r\n");
+	bt_allow(&b, L, HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xE1", HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.data_kind == HAL_BT_KIND_MIC && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+CONN=0011223344D3,HOST\r\n");
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xD3", HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	// A PTT button, the mic and a paired phone: each has an entry, and the mic's PTT counts as far as the phone's does
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n");
+	b.linked[1].kind = HAL_BT_KIND_MIC;
+	feed(&b, "+CONN=0011223344D4,HOST\r\n");
+	CHECK(b.links == 3 && b.off_n == 0u);
+	bt_allow(&b, F, HAL_BT_USE_PTT);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xD4", HAL_BT_USE_PTT);
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
 }
 
 static void test_errors(void)
@@ -804,6 +1265,8 @@ static void test_lost_release(void)
 	allow_all(&b);
 	bt_at_error(&at, &b);
 	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);	// the line goes quiet before the next press: bytes right after an error are dropped
+	bt_stall(&b, 2000);
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(!bt_ptt(&b));
 	test_init(&b);
@@ -812,6 +1275,8 @@ static void test_lost_release(void)
 	feed(&b, "+HFREQ:1\r\n");
 	bt_at_error(&at, &b);
 	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);
+	bt_stall(&b, 2000);
 	feed(&b, "+HFREQ:1\r\n");
 	CHECK(!bt_ptt(&b));
 }
@@ -1208,6 +1673,14 @@ static void test_mic_bin(void)
 	test_init(&b);
 	b.mic_bin = mic_bin;
 	static const uint8_t f[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	// From a device allowed nothing: its text says what it is, the protocol gets nothing
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(bin_id == 0 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	b.linked[0].uses = HAL_BT_USE_AUDIO;
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(bin_id == 0);
+	b.linked[0].uses = HAL_BT_USE_PTT;
 	feed_n(&b, f, sizeof(f) - 1u);
 	CHECK(bin_id == 0x01 && bin_kept == 16 && bin_len == 16);
 	CHECK(b.data_kind == HAL_BT_KIND_MIC);
@@ -1247,6 +1720,84 @@ static void test_mic_is(void)
 	CHECK(bt_allow(&b, m, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	tunnel(&b, "+PTT=P\r\n");
 	CHECK(bt_ptt(&b));
+	// A query's usual answer, a role with nothing up, keeps the mic's PTT held; its own role's answer ends it
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n+CONN:000000000000,PTTKEYDEVICE\r\n");
+	CHECK(b.links == 1 && bt_ptt(&b));
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0 && !bt_ptt(&b));
+	// The opening came with a PTT button and a phone up: a device that links next may not be the one that sent it
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 3 && b.linked[2].kind == HAL_BT_KIND_OTHER);
+	// The opening written by a classic host: the one unknown device linked isn't made the mic
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// or with a classic host up: its payloads come in the same tunnel
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+}
+
+// Another device's opening never makes a mic of the one that stays, or of the next one: a paired device of no known
+// kind would get a mic's PTT for good
+static void test_mic_is_not(void)
+{
+	static const uint8_t L[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 };
+	static const char hello[] = "\x01" "ANY-UV COM MODE";
+	bt_t b;
+	// the mic leaves and the other one stays
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
+	feed(&b, "+CONN:112233445566,AG\r\n+DISC:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// a device the list has no room for opens and leaves
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:112233445566,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	tunnel(&b, "V starts as a key event");	// 0x56, but text
+	tunnel(&b, "some text");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// the mic leaves beside a PTT button, and another device links
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	// with a Low Energy host up, the mic and the other device leave: the next device to link isn't the mic
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+DISC:112233445566,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// the mic waits on the off list, a listed device leaves, then a role's answer clears the off list: the next device
+	// to link isn't the mic
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=112233445566,SPP-1\r\n+CONN=0011223344AB,PTT-2\r\n"
+		 "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 3 && b.off_n == 1);
+	tunnel(&b, hello);
+	feed(&b, "+DISC:112233445566,SPP-1\r\n+CONN:000000000000,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
+	CHECK(b.links == 3 && b.linked[2].kind == HAL_BT_KIND_OTHER);
+	// a device allowed nothing opens beside a paired one of no known kind
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[1].kind = HAL_BT_KIND_PHONE;
+	bt_allow(&b, L, HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER);
 }
 
 // A paired device the module linked again by itself names only a profile, so its kind is unknown: as the one classic
@@ -1270,8 +1821,10 @@ int main(void)
 	test_stall();
 	test_a55a();
 	test_mic_bin();
+	test_mic_is_not();
 	test_mic_is();
 	test_data_uses_unknown();
+	test_skip_steady();
 	test_stream();
 	test_session_steps();
 	test_presence();
@@ -1286,6 +1839,8 @@ int main(void)
 	test_kinds();
 	test_ctl();
 	test_rings();
+	test_payload_not_lines();
+	test_tunnel_owner();
 	test_errors();
 	test_lost_release();
 	test_session_direct();

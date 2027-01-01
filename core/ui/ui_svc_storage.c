@@ -1294,9 +1294,9 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 	return false;
 }
 
-// Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
-// flags follow the new values
+// Power, bandwidth, tones, mode, color code and timeslot go into the channel, and the squelch when the channel has a
+// level of its own; else it becomes the default squelch preference. The radio core re-reads the channel
+// (codeplug_serial), and the clear makes the remaining flags follow the new values
 static void save_channel_job(void *ctx)
 {
 	(void)ctx;
@@ -1318,6 +1318,9 @@ static void save_channel_job(void *ctx)
 		job_ch.color_code = job.now.color_code;
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
+	bool own_squelch = job_ch.squelch != 0;
+	if ((job.temp & RADIO_TEMP_SQUELCH) && own_squelch)
+		job_ch.squelch = job.squelch != 0 ? job.squelch : 1;	// a stored 0 is the radio's default, not open: the loosest
 	bool ok;
 	storage_lock();		// the radio core never reads between the record's write and its tag's (write_channel_job)
 	bool air = air_save_now(job.channel, &job_ch, &ok);
@@ -1341,7 +1344,7 @@ static void save_channel_job(void *ctx)
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
-	if (job.temp & RADIO_TEMP_SQUELCH) {
+	if ((job.temp & RADIO_TEMP_SQUELCH) && !own_squelch) {
 		settings_t *st = settings_begin();
 		st->squelch = job.squelch;
 		settings_end(hal_millis());
@@ -1663,6 +1666,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
+#if CONFIG_APRS && CONFIG_DMR
+	// The radio wrote this key itself (aprs_dst_publish): left there, it would undo the reset. First, while a codeplug
+	// kept by "Use anyway" still takes writes. Not during a hold: the reset fails below and changes nothing
+	uint32_t dst;
+	if (!settings_held() && codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst)) >= 0 &&
+	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST) && storage_ready()) {
+		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
+		return;
+	}
+#endif
 	settings_t *st = settings_begin();
 	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
 	board_rx_ext_set(false);
