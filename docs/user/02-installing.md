@@ -326,6 +326,10 @@ installs.
 Each release carries **rfoundry**, one file per system, `rfoundry-<version>-<system>`. You can also `pipx install` it
 ([tools/rfoundry/README.md](../../tools/rfoundry/README.md)).
 
+No release has been published yet. Until the first one, `pipx install` rfoundry, and in the commands below give an
+image you built (`build/BOARD/rfoundry_BOARD.bin --board BOARD`) in place of `--release latest`, or install from the
+web installer or its manual install kit (above).
+
 | System | Once |
 |---|---|
 | Windows | Install the bootloader's driver ([above](#windows-the-bootloader-driver)). Windows may warn about the unsigned rfoundry file |
