@@ -41,7 +41,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, dropZone, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
+import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, stayAwake, filePicker, dropZone, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -53,6 +53,8 @@ import { slotBytes, locateCodec, lowPart } from "./c7000.js";
 import { Stub, StubError, keepWriting } from "./stub.js";
 import { F4Stub, f4Image, f4StubEntry, registerShort, withCodec } from "./f4stub.js";
 import { f4LoaderReader } from "./readers.js";
+import { doubtNotice, logButton } from "./nandview.js";
+import { NAND_RATE } from "./nandcopy.js";
 import * as openfw from "./openfw.js";
 import { register, backendOf, bundleBackend, allBackends } from "./backends.js";
 import * as diag from "../diag.js";
@@ -142,6 +144,7 @@ const initialState = () => ({
 	vendorPick: null,	// the last vendor file picked and what was found in it (pickedStock), for error reports
 	decision: null,
 	backupParts: [], backupDone: false,
+	backupShown: null,	// what the last backup of this radio said on the page, shown again once the step is drawn again
 	bundle: null, restoreTarget: null,
 	link: null,
 	packsDismissed: new Set(),	// language packs the user said no to on the build step (langsuggest.js)
@@ -447,8 +450,6 @@ register({
 // The STM32F4 loader route (f4stub.js): the radio runs RadioFoundry with stub entry and its codec, the image leaves the codec
 // alone, and nobody asked for a bootloader mode. Everything else, a stock radio first of all, uses the bootloader.
 const f4Board = () => fb().f4stub?.boards[S.board?.id];
-// The loader's SPI NAND read, bytes a second, for the backup's time estimate (backupNow): 4 MB in 37 s, single SPI, GD32 stub
-const NAND_RATE = 113e3;
 // A chip whose flash size register reads less than the firmware's flash: the loader would refuse the top sectors
 const shortRegister = () => !!(f4Board() && S.now?.kind === "rfoundry" && registerShort(S.now.flashKb, f4Board().owned));
 // The radio reports a codec where an earlier release kept it (board.codec.former): partly in flash this release's
@@ -1322,6 +1323,7 @@ function updateView() {
 		// the STM32 radios' backup is the one before an install; the HR_C7000 radios' comes in their check step
 		// a loader left running: RadioFoundry isn't there to back up
 		const backupPanel = S.updateBackup && !S.now.left && !c7ui.isC7000(S.radio, fb()) && !S.backupDone ? backupNow({ when: "before", onDone: draw }) : null;
+		const backupShown = S.updateBackup && S.backupDone ? S.backupShown : null;
 		out.replaceChildren(panel(t("flash.update.title"),
 			h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
@@ -1329,7 +1331,7 @@ function updateView() {
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : [edit, undo && " ", undo], optional, unsure, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t(p.version?.preset === "custom" ? "flash.update.unknown_custom" : "flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
-			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
+			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, backupShown, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {
 			if (S.editBuild) return next();
@@ -1470,6 +1472,7 @@ function selectRadio(r, look = null) {
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
 		S.backupParts = [];
+		S.backupShown = null;
 	}
 	S.card = r;
 	S.radio = asPicked(r);
@@ -2037,7 +2040,7 @@ function nowView() {
 				h("dt", {}, t("flash.now.firmware")), h("dd", {}, firmwareName(p)),
 				h("dt", {}, t("flash.now.codec")), h("dd", {}, codecText(p.codec))),
 			S.now.storage?.region === "nomap" ? notice(t("flash.now.no_storage"), "info") : "",
-			S.backupDone ? notice(t("flash.backup.done_before"), "ok") : backupNow({ when: "before", onDone: draw, actions: (b) => { runBackup = b; } }));
+			S.backupDone ? S.backupShown || notice(t("flash.backup.done_before"), "ok") : backupNow({ when: "before", onDone: draw, actions: (b) => { runBackup = b; } }));
 		} else if (S.now?.kind === "stock") {
 			const versions = S.radio.flash.stock_versions;
 			detail.append(h("label", {}, t("flash.now.which_version"), " ",
@@ -2353,6 +2356,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 		status.replaceChildren();
 		box.append(prog.el, status);
 		let started = null, bulk = null;
+		const nandLog = () => bulk?.log(S.data.site.git);
 		try {
 			const link = await connectSerial();
 			const p = S.now?.probe || await probe(link);
@@ -2360,8 +2364,9 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			if (S.task === "backup") started = flashStarted({ task: "backup", source: pick, radio: S.board.id, firmware: p.git || "", features: p.features || "" });
 			const t0 = performance.now();
 			bulk = viaLoader() ? f4LoaderReader(link, { stubJson: f4StubJson, reopen: reopenRFoundryPort, board: f4Board(), nandParts: fb().nand_parts, onHandOver: () => { S.link = null; } }) : null;
-			S.backupParts = await readRadio(link, S.board, S.radio, {
-				what: choices[pick].what, readers: bulk ? [bulk] : [], progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) });
+			if (bulk) bulk.onAway = (away) => status.replaceChildren(...(away ? [notice(t("flash.nand.away"), "action")] : []));
+			S.backupParts = await stayAwake(() => readRadio(link, S.board, S.radio, {
+				what: choices[pick].what, readers: bulk ? [bulk] : [], progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) }));
 			// only a read long enough to time says how fast the memory reads: the calibration is mostly round trips. The
 			// bytes the parts hold, not the choice's: a memory chip smaller than the board's reads less
 			const got = S.backupParts.reduce((n, x) => n + x.data.length, 0);
@@ -2379,36 +2384,44 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			const bytes = await makeBundle(meta, S.backupParts, { git: S.data.site.git, url: location.origin });
 			const name = bundleName(meta);
 			download(name, bytes, "application/zip");
-			S.lastBackup = { name, data: bytes };
+			const nand = S.backupParts.find((x) => x.what === "nand");
+			// a report can't carry a copy of the NAND (up to 256 MB), and the page lets go of it below
+			S.lastBackup = nand ? null : { name, data: bytes };
 			diag.note("backup saved", { contents: pick, size: bytes.length, parts: S.backupParts.map((x) => `${x.what}${x.complete ? "" : " (incomplete)"}`) });
 			S.backupDone = true;
 			flashFinished(started);
 			// the codeplug protocol's copy of the security registers kept beside the loader's is not a failed read
-			const incomplete = S.backupParts.filter((x) => !x.complete && !["spi-flash", "security-registers-unchecked"].includes(x.what)).map((x) => x.file);
+			const incomplete = S.backupParts.filter((x) => !x.complete && !["spi-flash", "security-registers-unchecked", "nand"].includes(x.what)).map((x) => x.file);
+			S.backupParts = S.backupParts.filter((x) => x !== nand);	// up to 256 MB, which no later step reads
 			// a NAND radio keeps its calibration in the NAND: no security registers to miss
 			const noCal = !nandBytes && !S.backupParts.some((x) => x.what === "security-registers");
 			status.append(notice(t("flash.backup.saved", { name, size: Math.round(bytes.length / 1024) }), "ok"));
 			if (incomplete.length) status.append(notice(t("flash.backup.incomplete", { files: incomplete.join(", ") })));
+			if (nand) status.append(...[doubtNotice(nand.doubtful, nand.bad?.length), logButton(nandLog())].filter(Boolean));
 			if (noCal) status.append(notice(t("flash.backup.no_security"), pick === "calibration" ? "bad" : ""));
+			S.backupShown = status;
 			if (bulk?.used) {
 				// the next step talks to RadioFoundry again: it has to be back first
 				prog.set(0, 1, t("flash.backup.restarting"));
 				if (!await waitForRFoundry()) {
 					stopBars();	// nothing runs any more
-					status.append(notice([t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), t(offKey(S.radio))].join(" "), "action"));
+					box.append(notice([t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), t(offKey(S.radio))].join(" "), "action"));
 					return;
 				}
 				prog.el.remove();
 			}
-			// the backup holds the whole memory chip now, so the original firmware's data in RadioFoundry's settings area can go
-			if (pick === "all") await prepareStorage(status);
+			// the backup holds the whole memory chip now, so the original firmware's data in RadioFoundry's settings area can go.
+			// Not after a NAND copy with blocks it couldn't read: the only copy of that data may be the radio's
+			if (pick === "all" && (!nand || nand.complete)) await prepareStorage(status);
 			onDone?.();
 		} catch (e) {
 			flashFinished(started, e);
-			if (bulk?.used) await waitForRFoundry();	// readRadio restarted the radio
+			const logText = nandLog();
+			if (bulk?.returning) await waitForRFoundry();	// readRadio restarted the radio into RadioFoundry
 			await dropSerial();	// the next try opens the port afresh
 			status.replaceChildren(errorNotice(t("flash.backup.failed", { error: errorText(e) }),
-				{ next: t(`flash.backup.${pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }));
+				{ next: t(logText ? "flash.backup.retry_how_nand" : `flash.backup.${nandBytes || pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }),
+			...[logButton(logText)].filter(Boolean));
 			box.querySelectorAll("button, input").forEach((b) => { b.disabled = false; });
 			runBtn.disabled = false;
 		}
