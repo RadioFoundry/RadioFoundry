@@ -359,10 +359,14 @@ key of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md
 start-up the radio writes the key of a stored destination other than the default (`aprs_dst_publish`), and the
 Codeplug Editor warns about 5057. Set it there, or over the debug link: `aprs set dmr_dst <MCC>999`.
 
-- Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
-- ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola
+- Motorola LRRP triggered location report (`dmr_udt = 0`, the default): UDP port 4001, built by `dmrLrrp.c`.
+- ETSI UDT location (`dmr_udt = 1`): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola
   (LRRP) and Hytera radios to APRS, so use LRRP, not UDT, for BrandMeister.
-- The position in either report has the ambiguity setting applied (`position_blur`, [position.md](position.md) 3), as
+- Hytera Location Protocol triggered report (`dmr_udt = 2`): confirmed defined short data (`DPF 13`, `SAP 10`, Rate 3/4,
+  `DD_BINARY`), carrying a 57-byte HDAP `0x08 / 0xD003` payload (`dmrDataBuildHyteraGPS`), preceded by
+  `HYTERA_GPS_PREAMBLES` (16) preamble CSBKs, for IPSC2 / DMR+ APRS gateways where the last digit selects the APRS
+  SSID and icon (e.g. `9057` for `-7` portable).
+- The position in any report has the ambiguity setting applied (`position_blur`, [position.md](position.md) 3), as
   the AX.25 packets and the other DMR reports do.
 
 ### 8.1 LRRP details

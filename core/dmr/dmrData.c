@@ -534,6 +534,119 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
 	return bursts;
 }
 
+static void putDec(uint8_t *dst, unsigned val, int digits)
+{
+	for (int i = digits - 1; i >= 0; i--)
+	{
+		dst[i] = (uint8_t)('0' + (val % 10u));
+		val /= 10u;
+	}
+}
+
+int dmrDataBuildHyteraGPS(bool group, uint32_t dst, uint32_t src, const dmrDataLocation_t *location,
+						  uint16_t utcYear, uint8_t utcMonth, uint8_t utcDay, uint16_t courseDeg, bool hasCourse,
+						  int preambles, dmrBurst_t *out, int maxBursts)
+{
+	const int blockLen = 18;
+	const int dataLen = 16;
+	const int length = 57;
+	const int blocks = 4;// (57 + 4 + 15) / 16
+	const int padOctets = (blocks * dataLen) - 4 - length;// 3 octets (24 pad bits)
+	int bursts = preambles + 1 + blocks;
+	uint8_t buf[DMR_BURST_PAYLOAD_MAX];
+	uint8_t txPacket[DMR_DATA_MAX_PACKET];
+
+	if ((bursts > maxBursts) || ((blocks * dataLen) > DMR_DATA_MAX_PACKET))
+	{
+		return 0;
+	}
+
+	// 2-byte Hytera  HDAP LP (0x08) TriggeredReport (0xD003) 48-byte payload with checksum, then 0x03
+	txPacket[0] = 0x00;
+	txPacket[1] = 0x00;
+	txPacket[2] = 0x08;
+	txPacket[3] = 0xD0;
+	txPacket[4] = 0x03;
+	txPacket[5] = 0x00;
+	txPacket[6] = 0x30;
+	txPacket[7] = 0x00;
+	txPacket[8] = 0x00;
+	txPacket[9] = 0x00;
+	txPacket[10] = 0x01;
+	txPacket[11] = 0x0A;
+	putId(&txPacket[12], src);
+
+	txPacket[15] = location->fixValid ? 'A' : 'V';
+	putDec(&txPacket[16], location->utcHours % 24u, 2);
+	putDec(&txPacket[18], location->utcMinutes % 60u, 2);
+	putDec(&txPacket[20], location->utcSeconds % 60u, 2);
+	putDec(&txPacket[22], utcYear ? (utcDay % 32u) : 1u, 2);
+	putDec(&txPacket[24], utcYear ? (utcMonth % 13u) : 1u, 2);
+	putDec(&txPacket[26], utcYear ? (utcYear % 100u) : 26u, 2);
+	txPacket[28] = location->north ? 'N' : 'S';
+	putDec(&txPacket[29], location->latDegrees % 100u, 2);
+	putDec(&txPacket[31], (location->latMinutes10000 / 10000u) % 60u, 2);
+	txPacket[33] = '.';
+	putDec(&txPacket[34], location->latMinutes10000 % 10000u, 4);
+	txPacket[38] = location->east ? 'E' : 'W';
+	putDec(&txPacket[39], location->lonDegrees % 1000u, 3);
+	putDec(&txPacket[42], (location->lonMinutes10000 / 10000u) % 60u, 2);
+	txPacket[44] = '.';
+	putDec(&txPacket[45], location->lonMinutes10000 % 10000u, 4);
+	unsigned spd = (location->speedKnots < DMR_LOCATION_SPEED_UNKNOWN) ? location->speedKnots : 0u;
+	putDec(&txPacket[49], spd % 1000u, 3);
+	putDec(&txPacket[52], hasCourse ? (courseDeg % 360u) : 0u, 3);
+
+	uint8_t sum = 0;
+	for (int i = 3; i <= 54; i++)
+	{
+		sum = (uint8_t)(sum + txPacket[i]);
+	}
+	txPacket[55] = (uint8_t)(((sum ^ 0xFFu) + 0x33u) & 0xFFu);
+	txPacket[56] = 0x03;
+
+	for (int i = 0; i < preambles; i++)
+	{
+		buf[0] = 0x80 | DMR_CSBKO_PREAMBLE;
+		buf[1] = 0x00;
+		buf[2] = 0x80 | (group ? 0x40 : 0x00);
+		buf[3] = bursts - 1 - i;
+		putId(&buf[4], dst);
+		putId(&buf[7], src);
+		dmrDataBuildCSBK(buf, out++);
+	}
+
+	// Defined short data header (DPF 13, SAP 10): response requested(havent confirmed any gateway actually replies) (confirmed Rate 3/4), binary format, S=1, F=1
+	buf[0] = (group ? 0x80 : 0x00) | 0x40 | (((blocks >> 4) & 0x03) << 4) | DMR_DPF_DEFINED_SHORT;
+	buf[1] = (DMR_SAP_SHORT_DATA << 4) | (blocks & 0x0F);
+	putId(&buf[2], dst);
+	putId(&buf[5], src);
+	buf[8] = (DMR_DD_BINARY << 2) | 0x03;
+	buf[9] = padOctets * 8;
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
+	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
+
+	memset(&txPacket[length], 0, padOctets);
+	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
+	uint8_t *crcPos = &txPacket[length + padOctets];
+	crcPos[0] = crc & 0xFF;
+	crcPos[1] = (crc >> 8) & 0xFF;
+	crcPos[2] = (crc >> 16) & 0xFF;
+	crcPos[3] = (crc >> 24) & 0xFF;
+
+	for (int k = 0; k < blocks; k++)
+	{
+		const uint8_t *d = &txPacket[k * dataLen];
+		uint16_t crc9 = dmrDataCRC9(d, dataLen, k) ^ DMR_CRC9_MASK_RATE_34;
+		buf[0] = (k << 1) | ((crc9 >> 8) & 1);
+		buf[1] = crc9 & 0xFF;
+		memcpy(&buf[2], d, dataLen);
+		setBurst(out++, DMR_TYPE_RATE_3_4, buf, blockLen);
+	}
+
+	return bursts;
+}
+
 static uint16_t onesComplementSum(uint32_t sum, const uint8_t *data, int length)
 {
 	for (int i = 0; i < length; i += 2)

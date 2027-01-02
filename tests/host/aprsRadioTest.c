@@ -1779,7 +1779,8 @@ static void test_cfg_store(void)
 	aprs_cfg_t c, b;
 	aprs_get_cfg(&c);
 	c.tx_on = c.smart = c.compressed = c.after_ptt = c.boot = c.kiss = c.narrow = c.rx_on = true;
-	c.igate = c.igate_tx = c.messaging = c.dmr_udt = c.to_is = true;
+	c.igate = c.igate_tx = c.messaging = c.to_is = true;
+	c.dmr_udt = 2;
 	c.region = APRS_REGION_CUSTOM;
 	c.freq_hz = 145825000;
 	c.ssid = 9;
@@ -1802,7 +1803,7 @@ static void test_cfg_store(void)
 	aprs_get_cfg(&b);
 	position_get_cfg(&pb);
 	CHECK(b.tx_on && b.smart && b.compressed && b.after_ptt && b.boot && b.kiss && b.narrow && b.rx_on);
-	CHECK(b.igate && b.igate_tx && b.messaging && b.dmr_udt && b.to_is && pb.dmr_gps);
+	CHECK(b.igate && b.igate_tx && b.messaging && b.dmr_udt == 2 && b.to_is && pb.dmr_gps);
 	CHECK(b.region == APRS_REGION_CUSTOM && b.freq_hz == 145825000 && b.ssid == 9 && b.sym_table == '\\' &&
 	      b.sym_code == 'k' && b.path == APRS_PATH_WIDE2_2 && pb.ambiguity == 3 && pb.pref == POSITION_FIXED);
 	CHECK(pb.fix_lat == -337000000 && pb.fix_lon == 1512000000 && pb.fix_alt_m == -12 && b.interval_s == 900 &&
