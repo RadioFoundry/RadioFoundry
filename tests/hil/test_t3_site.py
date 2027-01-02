@@ -78,13 +78,18 @@ Pass criteria:
   sending (call.rc_ceased +1, call.rc_good >= 2: a cease is acted on only when heard twice) though PTT is still held,
   and it doesn't key again while PTT stays held (CEASE_HOLD_S). After the release it is back on the control channel
   within CALL_S (the site may give the channel to the radio that interrupted first).
+- test_t3_hibernate (radio_tx; needs the bench site, started again for it with services.hibernate_s HIB_S):
+  registered, within HIB_HUNT_S the site's control channel sleeps and the radio hunts from it (t3.hib 1, t3.state
+  hunt). For HIB_IDLE_S more it sends nothing (t3.sent, t3.wakes unchanged), stays registered and doesn't go to a
+  fallback channel (t3.fallback 0). A group call as test_t3_group_call then wakes the site first (t3.wakes +1,
+  t3.wake_fails unchanged), is granted within GRANT_S + 5 and ends back on the control channel.
 - test_t3_follow_all (receive only): listen only with --t3-tg the one talkgroup listened to, digital monitor turned on
   with the monitor key (dmr.hear_all_latch 1): within FOLLOW_ALL_S the radio follows a group call to another
   talkgroup (t3.state follow, t3.call_group 1, t3.call_dst not --t3-tg). A site with no such call meanwhile skips.
   The key again turns it off (dmr.hear_all_latch 0).
 - test_t3_cp_channel (radio_tx): the system from the codeplug instead (dmr-trunking-codeplug.md): a system record in
-  slot CP_SYS with --t3-system's identity, its control channel and a tag on the channel in use. Selecting the channel
-  starts the system (t3.sys CP_SYS + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
+  the last free slot (from CP_SYS down) with --t3-system's identity, its control channel and a tag on the channel in
+  use. Selecting the channel starts the system (t3.sys the slot + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
   Another channel of the zone (not of the system) de-registers first and then stops it within DEREG_S: t3.sys 0,
   t3.on 0, and the engine's last access t3.ax_svc deregister with t3.ax_result done (the site's Reg_Accepted). The
   channel's talkgroup is its contact's, so the channel in use must be a DMR channel whose contact the site serves.
@@ -174,8 +179,13 @@ CEASE_HOLD_S = 1.5  # PTT held on after the cease: no new over
 FOLLOW_ALL_S = 180.0  # a busy site's next call on another talkgroup
 BENCH_CALL_MS = 6000  # the bench site's simulated radio's call (test_t3_follow_speech): 100 voice frames
 FOLLOW_TG = 9         # the talkgroup the bench site's simulated radio calls for test_t3_follow_all: not --t3-tg
+HIB_S = 20          # the bench site's T_BS_Inactive for test_t3_hibernate (services.hibernate_s): long enough for
+                    # the radio to learn the payload carriers from Chan_Freq (every 10 s) before the site sleeps
+HIB_HUNT_S = 45.0   # what is left of HIB_S idle, the site's Gen_Site_Params with the flag, T_Nosig (10 s)
+HIB_IDLE_S = 5.0    # hunting from the sleeping control channel: nothing sent, no fallback
+HIB_WAKE_S = 10.0   # entering with the site asleep: a listen pass, the wake's tries and its Aloha
 MODELS = ("tiny", "small", "large", "huge")
-CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
+CP_SYS = 7          # the last codeplug system slot: the cp tests write the last free one (the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
 
 
@@ -231,18 +241,39 @@ def t3_bench(pytestconfig, request):
     bench = request.getfixturevalue("sdr_bench")
     if not bench.allow_rf:
         skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
+    bench_site_start(pytestconfig, bench)
+    try:    # a failed start stops the site itself
+        yield bench
+    finally:
+        bench.site_stop()
+
+
+def bench_site_start(pytestconfig, bench, **services):
+    """The bench board's site for the run, with these settings added to its services"""
+    cars = hil_config.t3_bench_site(pytestconfig)
     model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
     tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
-             "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
+             "services": {"transmit_interrupt": True, **services}, "timers": {"hang_s": 3}}
     if len(cars) == 1:
         tier3["services"].update(composite_tscc=True, composite_late_entry=True)
     ambe = speech_file(pytestconfig, "--ambe", 9)
     bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
                      air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG, ambe=ambe)
-    try:    # a failed start stops the site itself
-        yield bench
+
+
+@pytest.fixture
+def hib_site(pytestconfig, t3_bench):
+    """The bench board's site started again with a hibernating control channel (services.hibernate_s HIB_S), and as
+    before after the test"""
+    if t3_bench is None:
+        skip("opt_in", "needs the bench board's site (--t3-bench-site): the rig's own may never hibernate")
+    t3_bench.site_stop()
+    try:
+        bench_site_start(pytestconfig, t3_bench, hibernate_s=HIB_S)
+        yield t3_bench
     finally:
-        bench.site_stop()
+        t3_bench.site_stop()
+        bench_site_start(pytestconfig, t3_bench)
 
 
 def site_cmd(pytestconfig, t3_bench, name, what, line):
@@ -388,6 +419,36 @@ def call(radio, s, dst, group, grant_s):
         print("t3 view:", t3(radio))
         raise
     return time.monotonic() - released
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
+def test_t3_hibernate(trunk_tx, pytestconfig, hib_site):
+    s = site(pytestconfig)
+    register(trunk_tx, s)
+    secs = (SECTION, "t3_roam")
+    try:
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.hib") == "1" and x.get("t3.state") == "hunt", HIB_HUNT_S,
+                    "hunting from the sleeping control channel")
+        sent0, wakes0, fails0 = num(v, "t3.sent"), num(v, "t3.wakes"), num(v, "t3.wake_fails")
+        time.sleep(HIB_IDLE_S)
+        v = trunk_tx.link.view(list(secs))
+        assert v.get("t3.hib") == "1" and v.get("t3.fallback") == "0", \
+            f"lost the sleeping site: hib {v.get('t3.hib')}, fallback {v.get('t3.fallback')}"
+        assert num(v, "t3.sent") == sent0 and num(v, "t3.wakes") == wakes0, "sent while idle"
+        assert v.get("t3.reg") == "ok", f"registration dropped while it sleeps: {v.get('t3.reg')}"
+    except AssertionError:
+        print("t3 view:", trunk_tx.link.view(list(secs)))
+        raise
+    try:
+        took = call(trunk_tx, s, s["tg"], True, GRANT_S + 5)
+    except AssertionError:
+        print("t3 view:", trunk_tx.link.view(list(secs)))
+        raise
+    v = trunk_tx.link.view(list(secs))
+    assert num(v, "t3.wakes") == wakes0 + 1 and num(v, "t3.wake_fails") == fails0, \
+        f"wakes {v.get('t3.wakes')} (from {wakes0}), failed {v.get('t3.wake_fails')}"
+    print(f"woke the site and called; back on the control channel {took:.1f} s after the release")
 
 
 @pytest.mark.feature("dmr_trunk")
@@ -789,7 +850,7 @@ def test_t3_reg_list(trunk_tx, pytestconfig):
 
 @pytest.fixture
 def cp_system(trunk_tx, pytestconfig):
-    """A system in codeplug slot CP_SYS for the rig's site, and a tag making the channel in use one of its channels.
+    """A system in the last free codeplug slot (cp_system.sys) for the rig's site, and a tag making the channel in use one of its channels.
     Yields write(opts, needs_key): (re)writes the system with those options and selects the channel again. Everything written
     is removed after and the channel selected again"""
     radio, L = trunk_tx, trunk_tx.link
@@ -810,7 +871,10 @@ def cp_system(trunk_tx, pytestconfig):
             break
     else:
         skip("state", "no DMR channel in the zone in use: select a zone that has one")
-    keys = (CPKV_SYSTEM + CP_SYS, CPKV_SYS_CHAN + CP_CHAN, CPKV_CH_TAG + c - 1)
+    n = next((n for n in range(CP_SYS, -1, -1) if L.cpkv_get(CPKV_SYSTEM + n) is None), None)
+    if n is None:
+        skip("state", "every codeplug system slot is in use: the test won't write over the user's set-up")
+    keys = (CPKV_SYSTEM + n, CPKV_SYS_CHAN + CP_CHAN, CPKV_CH_TAG + c - 1)
     for k in keys:
         if L.cpkv_get(k) is not None:
             skip("state", f"codeplug key {k:#06x} is in use: the test won't write over the user's set-up")
@@ -821,16 +885,18 @@ def cp_system(trunk_tx, pytestconfig):
         time.sleep(0.5)
         L.zone_pos(pos)
 
-    def write(opts, needs_key=False):
+    def write(opts, needs_key=False, hib=False):
         L.cpkv_set(keys[0], DebugLink.t3_system_record("HIL site", s["model"], s["net"], par="a", cc=s["cc"],
                                                        opts=opts, own_id=s["own_id"], sites=(s["site"],),
                                                        needs_key=needs_key))
-        L.cpkv_set(keys[1], DebugLink.t3_chan_record(CP_SYS, s["lcn"], s["rx"], s["tx"], ctrl=True))
+        L.cpkv_set(keys[1], DebugLink.t3_chan_record(n, s["lcn"], s["rx"], s["tx"], ctrl=True, hib=hib))
         # base_own: the tag goes on the user's channel as it is, so removing the tag leaves it as it was
-        L.cpkv_set(keys[2], DebugLink.t3_tag_record(CP_SYS, ch.get("ch.name", ""), base_own=True))
+        L.cpkv_set(keys[2], DebugLink.t3_tag_record(n, ch.get("ch.name", ""), base_own=True))
         select()
         return s, other
 
+    write.select = select       # back on the trunked channel, from the other
+    write.sys = n               # the slot written
     try:
         yield write
     finally:
@@ -847,7 +913,7 @@ def test_t3_cp_channel(trunk_tx, cp_system):
     s, other = cp_system(OPT_PRIVATE)
     try:
         v = wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok", CAMP_S + REG_S, "camped and registered")
-        assert num(v, "t3.sys") == CP_SYS + 1, f"t3.sys {v.get('t3.sys')}: not the codeplug's system"
+        assert num(v, "t3.sys") == cp_system.sys + 1, f"t3.sys {v.get('t3.sys')}: not the codeplug's system"
         assert v.get("t3.unavail") == "0", "a system with a control channel and no authentication is unavailable"
         assert num(v, "t3.rx_hz") == s["rx"], f"on {v.get('t3.rx_hz')} Hz, not the control channel"
         print(f"camped and registered from the codeplug: reason {num(v, 't3.ax_reason'):#04x}")
@@ -864,11 +930,38 @@ def test_t3_cp_channel(trunk_tx, cp_system):
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
+def test_t3_cp_hibernate(trunk_tx, cp_system, hib_site):
+    """dmr-trunking.md 7.19: a control channel marked as hibernating in the codeplug; entering the system again with
+    the site asleep, the radio listens, wakes it and registers"""
+    s, other = cp_system(OPT_PRIVATE, hib=True)
+    L = trunk_tx.link
+    secs = (SECTION, "t3_roam")
+    try:
+        wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok", CAMP_S + REG_S, "camped and registered")
+        L.zone_pos(other)
+        wait_t3(trunk_tx, lambda x: x.get("t3.on") == "0", DEREG_S, "the system stopped on another channel")
+        time.sleep(HIB_S + 5)   # idle: the site asleep
+        cp_system.select()
+        wait_t3(trunk_tx, lambda x: x.get("t3.on") == "1", 3.0, "the system started again")
+        r = wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok" and x.get("t3.state") == "camped",
+                    CAMP_S + HIB_WAKE_S + REG_S, "woken and registered on entering")
+        # (the count starts at 0 with the system, and the wake may begin before the start is seen)
+        assert num(r, "t3.wakes") >= 1 and r.get("t3.fallback") == "0" and r.get("t3.cold") == "0", \
+            f"wakes {r.get('t3.wakes')}, fallback {r.get('t3.fallback')}, cold {r.get('t3.cold')}"
+        print(f"woken on entering: {num(r, 't3.wakes')} wake(s)")
+    except AssertionError:
+        print("t3 view:", L.view(list(secs)))
+        raise
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
 def test_t3_cp_unavailable(trunk_tx, cp_system):
     cp_system(OPT_PRIVATE, needs_key=True)
     L = trunk_tx.link
     try:
-        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == str(CP_SYS + 1), 3.0, "the channel's system")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == str(cp_system.sys + 1), 3.0, "the channel's system")
         assert v.get("t3.unavail") == "1", "authenticates without a key, yet available"
         assert v.get("t3.on") == "0", "an unavailable system started"
         sent0 = num(v, "t3.sent")

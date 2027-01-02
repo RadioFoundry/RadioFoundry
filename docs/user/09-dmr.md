@@ -545,6 +545,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Home shows | Meaning |
 |---|---|
 | Searching | Looking for the system's control channel |
+| Site asleep | The site switched its control channel off while nobody uses it. **PTT** wakes it, unless the radio may not transmit (below) |
 | Other system | Looking for the system, and hearing only another one. The line below names what was heard ("Heard: Huge, net 0, site 83"): compare that with the system's network model and network number in the editor. "Incompatible system" means the channel carries another kind of trunking system, which this radio cannot join. No setting changes that |
 | Registering | Found; registering with the system. **PTT** here registers at once (and is refused, "Not registered yet": the radio can't call until it is registered); release and press again once Home says Ready |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
@@ -564,7 +565,31 @@ another trunked system), a registered radio first de-registers, so the system re
 channel follows when the system answers, within 2 seconds, or at once when you press **PTT**. Nothing is sent when the
 system hasn't accepted a registration from the radio, or when the radio may not transmit: on a receive-only channel or
 system, with TX inhibit on, with a critical battery, or when stunned. Another channel of the same system, or a talkgroup
-picked for now, keeps the registration.
+picked for now, keeps the registration. A site that switched its control channel off (below) isn't woken for it: the
+new channel follows at once.
+
+Some sites switch their control channel off while nobody uses them. When it goes quiet, Home shows **Site asleep**, but
+the radio keeps listening there and stays registered, so calls to you still reach you once the site wakes. **PTT**
+wakes the site first, which adds about a second before the call request. If the site doesn't answer, **PTT** is
+refused ("No control channel") and the radio searches as usual, going to the fallback channel after its hold time. With
+transmit inhibited, or on a receive-only channel or system, the radio never wakes the site.
+
+A site that is already asleep when you turn the radio on, or pick one of its channels, sends nothing the radio could
+find. Mark its control channels **Hibernates** in the editor's system page: the radio then listens first, and when it
+hears nothing it wakes the marked control channels one after another and registers. If none answers, it goes to the
+fallback channel at once. There it only listens for the site, every 10 seconds: it comes back when another radio
+wakes the site, or when you pick the system again (another channel and back, or the radio off and on). **PTT** on the
+fallback channel is a call on that channel; it doesn't wake the site.
+
+In the system's **Hibernation** section, **Wake on PTT only** keeps the radio from waking the site by itself. It
+shows **Site asleep** until you press **PTT**, and doesn't go to the fallback channel meanwhile. Text messages,
+statuses and position reports aren't sent while the site sleeps: press **PTT** first to wake it. An emergency alarm
+always wakes it.
+
+The radio can't tell a sleeping site from one out of range. If you carry it out of range while the site sleeps, it
+keeps searching and doesn't go to the fallback channel until you press **PTT**: the wake fails, and the fallback
+channel follows after its hold time. With transmit inhibited, or on a receive-only system, it stays until it finds a
+control channel again.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
@@ -598,7 +623,8 @@ up is dimmed, and channel stepping passes it. Scan passes trunked channels by.
 
 When the radio has found no control channel for the hold time (30 s unless the system sets another), it goes to the
 fallback channel and works there as on any channel. While that channel is quiet it looks for the system again every
-10 s. When it finds it, it goes back, beeps and says "Back on" with the system's name.
+10 s. When it finds it, it goes back, beeps and says "Back on" with the system's name. A site that switched its
+control channel off (above) doesn't count as not found: the radio waits for it instead.
 
 ### Stun and kill
 

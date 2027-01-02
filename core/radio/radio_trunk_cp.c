@@ -16,12 +16,15 @@ _Static_assert(RADIO_T3_SYSTEMS == CODEPLUG_SYSTEMS_RUN, "an imported system lan
 // system code takes effect only while the system runs listen only (t3_channel): a radio never registers on a system
 // it only heard
 #define CP_OPTS		(T3_OPT_ALLCALL | T3_OPT_EMERGENCY_ANY | T3_OPT_MONITOR | T3_OPT_LEARN_SYSCODE | T3_OPT_PRIVATE | \
-			 T3_OPT_REG_TG | T3_OPT_ALS | T3_OPT_KILL | T3_OPT_NO_ROAM | T3_OPT_STUN)
+			 T3_OPT_REG_TG | T3_OPT_ALS | T3_OPT_KILL | T3_OPT_NO_ROAM | T3_OPT_STUN | T3_OPT_HIB_PTT)
 #define OPT_IP_GW	0x1000u		// off-net IP through the system's IP gateway (the radio core's, not the engine's)
 
-// The type's block (1): the fields up to the site count, then the sites
+// The type's block (1): the fields up to the site count, the sites, then the hibernation retry
 #define BLOCK_MIN	23u
-#define BLOCK_LEN	(BLOCK_MIN + 2u * T3_SITES_MAX)
+#define BLOCK_SITES	(BLOCK_MIN + 2u * T3_SITES_MAX)
+#define BLOCK_LEN	(BLOCK_SITES + 1u)
+// A control channel entry's flag of the type's (2): its site may hibernate
+#define ENTRY_HIB		0x10u
 #define PLAN_TX_LOW	0x01u
 #define PLAN_NO_LEARN	0x02u
 #define CHAN_BODY	11u		// a system channel's body (2): LCN, MS receive Hz, MS transmit Hz, color code
@@ -139,10 +142,11 @@ static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool cha
 	codeplug_sys_entry_t e;
 	codeplug_kv_cursor_t c;
 	codeplug_page_t pc, pt;
-	uint8_t serial, walks = 0;
+	uint8_t serial, walks = 0, all, hib;
 	int num;
 	do {	// again if a key was written meanwhile: that ends the walk
 		serial = codeplug_kv_serial();
+		all = hib = 0;
 		pc = (codeplug_page_t){ .num = ctrl_n, .max = T3_CTRL_MAX, .from = from };
 		pt = (codeplug_page_t){ .num = chan_n, .max = RADIO_T3_CHANS };
 		codeplug_sys_entries_begin(&c);
@@ -155,13 +159,20 @@ static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool cha
 			if (i >= 0) {
 				s->chans[i] = ch;
 			}
+			if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0 && all < 255u) {
+				all++;		// every list's, for the entry wakes (t3_cfg_t.nctrl_all)
+				hib = (uint8_t)(hib + ((e.flags & ENTRY_HIB) != 0));
+			}
 			i = (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 ?
 				codeplug_page_slot(&pc, num, s->cfg.ctrl, sizeof s->cfg.ctrl[0]) : -1;
 			if (i >= 0) {
+				ch.flags = (e.flags & ENTRY_HIB) != 0 ? T3_CHAN_HIB : 0u;
 				s->cfg.ctrl[i] = ch;
 			}
 		}
 	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+	s->cfg.nctrl_all = all;
+	s->cfg.nctrl_hib = hib;
 	s->cfg.nctrl = pc.count;
 	s->ctrl_from = from;
 	s->ctrl_next = pc.next;

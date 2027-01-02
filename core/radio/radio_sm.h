@@ -659,7 +659,7 @@ typedef struct {
 	bool t3_rx_off;			// the receiver is off: the engine sleeps (power save)
 	uint32_t t3_rx_off_at;
 	uint32_t t3_tx_end_ms;	// when our last transmission on the system ended, 0 = a burst was heard since
-	uint8_t t3_sent_report;	// the stack's word on our last burst list: 1 sent, 2 dropped, 0 none pending
+	uint8_t t3_sent_report;	// the stack's word on our last list: 1 sent, 2 dropped, a wake's t3_wake_t + 3; 0 none
 	uint8_t t3_slot;		// the slot of the last tick handed to it
 	uint8_t t3_at[2];		// the last tick flags (DMR_TICK_AT_*) of the CACH naming slot 1, 2
 	uint8_t t3_cc;			// the color code of the channel being listened to
@@ -669,6 +669,7 @@ typedef struct {
 	bool t3_sending;		// a burst list is with the stack: a retune would drop it, so it waits
 	bool t3_tune_held;		// a retune waiting for it: t3_tune_chan, t3_tune_slot, since t3_tune_ms
 	bool t3_term;			// an over the call timer ended: its terminator still on air, so nothing else goes
+	bool t3_waking;			// the list with the stack is a wake (its wake-up tries included): a retune waits longer
 	uint8_t t3_tune_slot;
 	t3_chan_t t3_tune_chan;
 	uint32_t t3_tune_ms;

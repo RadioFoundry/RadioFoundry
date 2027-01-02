@@ -92,7 +92,7 @@ export function exportModes(m, chRef, note, frequencyText) {
 					note("mode_unknown");
 					return [];
 				}
-				const skip = (k, v) => (k === "group" && !cls.group) || (k === "flags" && !v);
+				const skip = (k, v) => (k === "group" && !cls.group) || ((k === "flags" || k in (cls.flags ?? {})) && !v);
 				return [fieldsOut(e, freshEntry(cls), [...list(cls.fields), ...ENTRY_FREQS], frequencyText, { skip })];
 			}),
 		};

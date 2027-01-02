@@ -1470,7 +1470,10 @@ static const char *t3_state_word(const radio_view_t *v, bool *warn)
 		return TR(TRUNK_STATE_OTHER_SYSTEM, "Other system");	// Home's activity says which (draw_t3_other)
 	if (v->t3.on && v->t3.refused)	// hunting for another TSCC, or registering again where it was refused
 		return TR(TRUNK_STATE_REG_REFUSED, "Reg. refused");
-	if (!v->t3.on || v->t3.state == T3_HUNT)
+	// (dmr-trunking.md 7.19: PTT wakes it, where the radio may send; its request shows from the press)
+	if (v->t3.on && v->t3.asleep && !v->t3.requesting)
+		return TR(TRUNK_STATE_ASLEEP, "Site asleep");
+	if (!v->t3.on || (v->t3.state == T3_HUNT && !v->t3.requesting))
 		return TR(TRUNK_STATE_SEARCHING, "Searching");
 	if (v->t3.ringing)
 		return TR(ACT_ROW_PRIVATE_CALL, "Private call");

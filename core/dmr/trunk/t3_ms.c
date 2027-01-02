@@ -5,6 +5,10 @@
 #include "config.h"
 #include "dmr/trunk/t3_ms.h"
 
+// Waking a hibernating TSCC (t3_ms_t.wake): the wake is due (wake_ms), with the radio (T3_ACT_WAKE), its outbound
+// back and its Aloha awaited
+enum { T3_HIB_NONE, T3_HIB_DUE, T3_HIB_SENT, T3_HIB_UP };
+
 static bool since(uint32_t now, uint32_t t, uint32_t ms)
 {
 	return (uint32_t)(now - t) >= ms;
@@ -51,9 +55,16 @@ const char *t3_reg_name(t3_reg_t r)
 // May the radio transmit at all? Access code behind this folds away when the build leaves it out. Not while the last
 // PDU taken failed its CRC (T3_OPT_ACCEPT_BAD_CRC): what it said may be wrong, and a site whose PDUs all fail the check
 // is one the radio can only listen to
+// A wake of a sleeping TSCC (7.19) answers no PDU, so an unverified one doesn't hold it: what the wake carries waits,
+// as always, for a PDU that passes (the woken TSCC's Aloha)
+static bool may_wake(const t3_ms_t *ms)
+{
+	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY);
+}
+
 static bool may_send(const t3_ms_t *ms)
 {
-	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY) && !ms->unverified;
+	return may_wake(ms) && !ms->unverified;
 }
 
 static uint32_t my_id(const t3_ms_t *ms)
@@ -134,6 +145,18 @@ static void send_udt(t3_ms_t *ms, uint8_t slot)
 }
 
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r);
+static bool hib_asleep(const t3_ms_t *ms, uint32_t now);
+static void set_tscc(t3_ms_t *ms, const t3_chan_t *c);
+
+// No TSCC heard (dmr-trunking.md 7.19): entering, a first pass listens (LISTEN); then the hunt walks the marked
+// control channels, each woken in turn (WAKE) until one answers; none did (FAILED): hunting as usual, the fallback
+// channel at once. PARKED: on a marked one, not woken unasked (T3_OPT_HIB_PTT, or the radio may not send) until PTT
+enum { T3_COLD_NONE, T3_COLD_LISTEN, T3_COLD_WAKE, T3_COLD_FAILED, T3_COLD_PARKED };
+
+static bool hib_on(const t3_ms_t *ms)
+{
+	return ms->hib || ms->hib_known;
+}
 static bool is_voice(t3_svc_t s);
 
 // The radio can be sent to this receive frequency
@@ -242,6 +265,15 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 {
 	uint32_t dwell = T3_DWELL_MS;
 	ms->hunt_deadline = now + dwell;
+	if (hib_on(ms) && !ms->hib_away) {
+		// Hunting from a hibernating TSCC: listen on it (Annex D's nominated channel), where its waking is heard (by
+		// another radio, or for a call to this one), with a pass over the others now and then for an awake site
+		ms->retry_tscc = false;
+		ms->hib_away = true;
+		ms->hunt_deadline = now + T3_HIB_PARK_MS;
+		tune(ms, now, &ms->tscc, 0, false);
+		return;
+	}
 	if (ms->retry_tscc) {
 		// The channel just lost comes first: a fade more often than a move
 		ms->retry_tscc = false;
@@ -265,13 +297,32 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		uint8_t i = ms->hunt_idx;
 		ms->hunt_idx = (uint8_t)((ms->hunt_idx + 1u) % n);
 		if (ms->hunt_idx == 0) {
+			ms->hib_away = false;	// the pass is over: back to the hibernating TSCC
 			if (ms->cfg->next_ctrl != NULL) {
 				ms->ctrl_due = true;
 			} else if (ms->hunt_strict) {
 				strict_end(ms);
 			}
 		}
-		if (hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz)) {
+		bool ok = hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz);
+		if ((ms->cold == T3_COLD_WAKE || ms->cold == T3_COLD_PARKED) && !hib_on(ms)) {
+			// Walking the marked control channels (cold_begin): stopped at only, each once
+			if (i >= ms->nadj && i < ms->nadj + ms->cfg->nctrl && ms->cold_left != 0) {
+				ms->cold_left--;
+				if (ok && (c.flags & T3_CHAN_HIB)) {
+					set_tscc(ms, &c);
+					ms->hib_known = true;	// hunted from as asleep: listened to, woken, no fallback
+					ms->hunt_deadline = now;	// the next poll parks on it
+					ms->ax.retry_ms = 0;	// the last one's unanswered registration doesn't hold it
+					return;
+				}
+			}
+			if (ms->cold_left != 0) {
+				continue;
+			}
+			ms->cold = T3_COLD_FAILED;	// none answered: the hunt, and the fallback channel, as for any lost
+		}
+		if (ok) {
 			tune(ms, now, &c, 0, false);
 			return;
 		}
@@ -321,6 +372,11 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->tscc_slots = 0;
 	ms->csc_valid = false;
 	ms->retry_tscc = retry && tunable(ms, ms->tscc.rx_hz);
+	// Only a TSCC that went quiet is listened to while hunting (6.3.3.1 c); one left for another reason is not
+	ms->hib = ms->hib && retry && ms->retry_tscc;
+	ms->hib_known = ms->hib_known && retry && ms->retry_tscc;
+	ms->hib_away = false;
+	ms->wake = T3_HIB_NONE;
 	ms->hunt_strict = false;
 	ms->weak_failed = false;
 	ms->weak_hold_until = 0;	// the hold was on the TSCC left (lost, or let go once the hold was over); the backoff stays
@@ -345,7 +401,12 @@ void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 {
 	engine_init(ms, cfg, now);
 	ms->tscc = cfg->ctrl[0];	// t3_ms_look's first until one is camped on
-	enter_hunt(ms, now, false);
+	enter_hunt(ms, now, false);	// (tunes the first)
+	if (cfg->nctrl_hib != 0) {
+		uint8_t n = cfg->nctrl_all != 0 ? cfg->nctrl_all : cfg->nctrl;
+		ms->cold = T3_COLD_LISTEN;	// a marked control channel: woken if the first pass, every list, hears none
+		ms->cold_left = n != 0 ? (uint8_t)(n - 1u) : 0u;
+	}
 }
 
 void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
@@ -887,6 +948,7 @@ static uint8_t ask_kind(t3_svc_t svc)
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
+	ms->wake = T3_HIB_NONE;	// a wake is for the access: ended (PTT released, refused, lost), none is sent for it
 #if CONFIG_DMR_TRUNK_GW
 	if (ms->tel.phase == T3_TEL_DIALING) {
 		// Granted: the call (tel_follow) or the data went. Ended otherwise (cancelled, refused, timed out, the short
@@ -922,7 +984,9 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && unanswered) {
+	// Walking the marked control channels, one woken that didn't answer (any access): the next (hunt_next). Not while
+	// the TSCC still sleeps (TRand_TC before its wake could go): wake_failed drops it when a wake goes unanswered
+	if (unanswered && (svc == T3_SVC_REGISTER || ms->cold == T3_COLD_WAKE) && !hib_asleep(ms, now)) {
 		enter_hunt(ms, now, false);
 	}
 }
@@ -956,6 +1020,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.svc = svc;
 	ms->ax.dst = dst;
 	ms->ax.emergency = emergency;
+	ms->ax.asked = false;
 	ms->ax.als = false;
 	ms->ax.alerting = false;
 	ms->ax.answering = false;
@@ -1188,6 +1253,9 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		}
 		if (!ms->aloha_here) {
 			return;
+		}
+		if (ms->wake != T3_HIB_NONE || (ms->ax.tries == 0 && hib_asleep(ms, now))) {
+			return;	// a sleeping TSCC hears no random access: woken first (hib_wake), its Aloha lets it go
 		}
 		if (!permitted(ms, at_known, at_busy)) {
 			// A barred or withdrawn slot costs no try. Draw a new slot 1 to Backoff frames out (6.2.1.1.6)
@@ -2017,6 +2085,19 @@ static void heard_fid(t3_ms_t *ms, uint32_t now, uint8_t fid)
 
 static bool weak(const t3_ms_t *ms, int16_t dbm);
 
+// Another TSCC (a hunt, C_MOVE, a vote, P_CLEAR): what the one left said of its hibernation was for the site left
+// (6.7.1.8), and so was a wake of it
+static void set_tscc(t3_ms_t *ms, const t3_chan_t *c)
+{
+	if (c->rx_hz != ms->tscc.rx_hz) {
+		ms->hib = false;
+		ms->hib_away = false;
+		ms->wake = T3_HIB_NONE;
+	}
+	ms->hib_known = false;	// (the walk over the marked ones sets it for the one it stops at)
+	ms->tscc = *c;
+}
+
 static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t3_aloha_t *a)
 {
 	if (ms->state == T3_HUNT && ms->hunt_strict && ms->cfg->leave_dbm != 0 && ms->level_dbm != 0 &&
@@ -2041,7 +2122,9 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		}
 		ms->weak_failed = false;
 		ms->state = T3_CAMPED;
-		ms->tscc = ms->tuned;
+		ms->cold = T3_COLD_NONE;	// found: the walk over the marked ones (or a park) is over
+		ms->hib = false;	// awake: the flag told of the sleep just before it (6.1.1.2), sent again before the next
+		set_tscc(ms, &ms->tuned);
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
 		ms->other_fid_ms = 0;
@@ -2068,6 +2151,10 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 	}
 	ms->confirmed = true;
 	ms->aloha_here = true;
+	if (ms->wake != T3_HIB_NONE) {
+		ms->hib = false;	// woken (camped on it too): the flag is done with, as from the hunt
+	}
+	ms->wake = T3_HIB_NONE;	// awake: an access waiting goes on as usual
 	ms->lent_ms = 0;	// a lent composite TSCC is back (it comes back with an Aloha)
 	ms->syscode = a->syscode;
 	ms->aloha = *a;
@@ -2106,7 +2193,7 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_LOST);
 	}
-	ms->tscc = c;
+	set_tscc(ms, &c);
 	ms->confirmed = false;
 	ms->massreg = false;
 	ms->tscc_slots = 0;
@@ -2225,7 +2312,7 @@ static void vote_end(t3_ms_t *ms, uint32_t now, bool moving)
 		a->conf_prio = a->adj_prio;
 		a->adj_prio = conf;
 		a->dbm = ms->vote.home_dbm;
-		ms->tscc = to;
+		set_tscc(ms, &to);
 		ms->tuned.cc = to.cc;
 		ms->confirmed = false;
 		ms->weak_hold_until = 0;	// the hold was on the TSCC left
@@ -2305,8 +2392,8 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		if (!authorized(ms, p->u.aloha.syscode)) {
 			ms->st.foreign++;
 			heard_other(ms, now, p->u.aloha.syscode);
-			if (ms->state == T3_HUNT) {
-				hunt_next(ms, now);
+			if (ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {	// (waking ours: it stays for the wake)
+				ms->hunt_deadline = now;	// the next at the poll, which counts the first pass too
 			}
 			return;
 		}
@@ -2327,6 +2414,10 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		set_reg(ms, p->u.bcast.reg);
 		if (p->u.bcast.type == T3_ANN_MASS_REG) {
 			on_mass_reg(ms, now, &p->u.bcast);
+		}
+		if (p->u.bcast.type == T3_ANN_GEN_SITE && !ms->unverified) {
+			// Hibernating_Flag (7.2.40, table 7.80); never from a damaged PDU, which would hold off the fallback
+			ms->hib = (p->u.bcast.parms2 >> 22 & 1u) != 0;
 		}
 		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
 			// CallTimer_Parms (7.2.19.2): T_EMERG_TIMER (9 bits) and T_PACKET_TIMER (5) in Parms 1, T_MS-MS_TIMER
@@ -2425,7 +2516,7 @@ static void on_payload(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_csbk_t 
 				if (c.cc == T3_CC_ANY) {
 					c.cc = ms->tscc.cc;
 				}
-				ms->tscc = c;
+				set_tscc(ms, &c);
 			}
 			return_to_tscc(ms, now);
 		}
@@ -2887,10 +2978,10 @@ void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc)
 		ms->st.foreign_slc++;
 		bool again = ms->slc_foreign == (uint32_t)code + 1u;
 		ms->slc_foreign = (uint32_t)code + 1u;
-		if (again && ms->state == T3_HUNT) {
+		if (again && ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {
 			ms->slc_foreign = 0;
 			heard_other(ms, now, (uint16_t)(code & ~3u));	// PAR 0: the short LC doesn't carry it
-			hunt_next(ms, now);
+			ms->hunt_deadline = now;	// (as on_tscc)
 		}
 		return;
 	}
@@ -3053,6 +3144,198 @@ void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc)
 	ms->last_valid_ms = now;
 }
 
+// ---- A hibernating TSCC (5.3.3, 6.1.1.2): woken for an access ----
+
+// Hunting from a hibernating TSCC: an access may still wake it (the registration record held there stays, 6.4.2)
+static bool hib_hunt(const t3_ms_t *ms)
+{
+	return ms->state == T3_HUNT && hib_on(ms);
+}
+
+// The hibernating TSCC asleep: hunting from it, or camped on it with nothing heard for T3_HIB_QUIET_MS
+static bool hib_asleep(const t3_ms_t *ms, uint32_t now)
+{
+	return hib_hunt(ms) || (hib_on(ms) && ms->state == T3_CAMPED && since(now, ms->last_valid_ms, T3_HIB_QUIET_MS) &&
+				since(now, ms->woke_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS) &&
+				since(now, ms->tuned_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS));	// (back from a call)
+}
+
+bool t3_ms_on_site(const t3_ms_t *ms)
+{
+	return ms->state == T3_CAMPED || hib_hunt(ms);
+}
+
+bool t3_ms_hib(const t3_ms_t *ms)
+{
+	return hib_on(ms);
+}
+
+// No TSCC heard: on entering (after the first pass), or for PTT. From the first control channel the hunt
+// walks the marked ones, each woken in turn (WAKE), until one answers; where the radio may not wake them unasked, it
+// parks on the first instead (PARKED, PTT walks them from it). A refused registration carries no wake: FAILED
+static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
+{
+	if (ms->cfg->nctrl_hib == 0) {
+		ms->cold = T3_COLD_NONE;	// none marked: nothing to wake
+		return;
+	}
+	ms->cold = !may_wake(ms) || ms->killed || ms->deregistered || (!ask && (ms->cfg->opts & T3_OPT_HIB_PTT)) ?
+		   T3_COLD_PARKED :
+		   ms->reg == T3_REG_DENIED ? T3_COLD_FAILED : T3_COLD_WAKE;
+	ms->cold_left = ms->cfg->nctrl_all != 0 ? ms->cfg->nctrl_all : ms->cfg->nctrl;
+	ms->hib_known = false;
+	ms->hunt_strict = false;	// a site woken is taken at any level: its Aloha answers the wake
+	ms->ctrl_due = false;
+	ms->hunt_idx = 0;
+	for (uint8_t n = 0; ms->cfg->next_ctrl != NULL && ms->ctrl_later && n < 255u; n++) {
+		ctrl_load(ms);	// from the first list: ctrl[] may hold a later one
+	}
+	// The first marked one now, though in a later list, so a request may go on at once
+	for (uint8_t n = 0; n < 255u && (ms->cold == T3_COLD_WAKE || ms->cold == T3_COLD_PARKED) && !hib_on(ms); n++) {
+		if (ms->ctrl_due) {
+			ctrl_load(ms);
+		}
+		hunt_next(ms, now);
+	}
+}
+
+bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->state != T3_HUNT || !may_wake(ms) || ms->stunned) {
+		return false;	// (stunned: the press may ask for nothing, 6.4.9.0)
+	}
+	if ((!hib_hunt(ms) && ms->cold != T3_COLD_WAKE) || ms->cold == T3_COLD_PARKED) {
+		cold_begin(ms, now, true);	// (not mid-walk: between two lists it hunts from none for a tick)
+	}
+	if (hib_hunt(ms) && ms->reg == T3_REG_UNKNOWN) {
+		ms->reg = T3_REG_NEEDED;	// never heard: its Aloha, once woken, says whether (6.4.3)
+	}
+	return hib_hunt(ms);
+}
+
+bool t3_ms_unanswered(const t3_ms_t *ms)
+{
+	return ms->cold == T3_COLD_FAILED;
+}
+
+bool t3_ms_waking(const t3_ms_t *ms)
+{
+	return ms->cold == T3_COLD_WAKE;
+}
+
+bool t3_ms_listening(const t3_ms_t *ms)
+{
+	return ms->cold == T3_COLD_LISTEN;
+}
+
+// No outbound after the radio's tries, or none of its Aloha: out of its range, or gone. The request is refused
+// (361-1 5.2.2.2.4), and the hunt looks further
+static void wake_failed(t3_ms_t *ms, uint32_t now)
+{
+	ms->wake = T3_HIB_NONE;
+	ms->hib = false;
+	ms->hib_known = false;	// (until a TSCC on it is confirmed again)
+	ms->st.wake_fails++;
+	uint32_t hunts = ms->st.hunts;
+	finish(ms, now, T3_RES_NO_ANSWER);	// (walking the marked ones, or a registration's: the hunt went on)
+	if (ms->state == T3_CAMPED) {
+		enter_hunt(ms, now, true);
+	} else if (ms->state == T3_HUNT && ms->st.hunts == hunts) {
+		ms->hunt_deadline = now;
+	}
+}
+
+// An access waiting on a TSCC that said it would hibernate and has gone quiet: the radio wakes it (6.1.1.2, 361-1
+// 5.2.1.3), and the access goes as usual once its Aloha confirms it (5.3.3, 6.2.1.3). Hunting from it, a registration
+// due wakes it too. Not for the de-registration: T_Dereg leaves no time for it. True while waking: nothing else runs
+static bool hib_wake(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->wake == T3_HIB_UP && ms->state == T3_CAMPED && !since(now, ms->last_valid_ms, T3_HIB_QUIET_MS)) {
+		ms->wake = T3_HIB_NONE;	// a PDU from it since (C_BCAST, a grant): awake, the access goes without its Aloha
+		ms->hib = false;
+		return false;
+	}
+	// (not unasked where the system allows only the user's requests to wake it, but on through a walk PTT began)
+	if (hib_hunt(ms) && ms->ax.state == T3_AX_IDLE && ms->reg == T3_REG_NEEDED && !ms->deregistered && !ms->killed &&
+	    (ms->ax.retry_ms == 0 || !before(now, ms->ax.retry_ms)) &&
+	    (ms->cold == T3_COLD_WAKE || !(ms->cfg->opts & T3_OPT_HIB_PTT))) {
+		start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	}
+	if (ms->wake == T3_HIB_NONE) {
+		if (ms->ax.state != T3_AX_WAIT_SLOT || ms->ax.tries != 0 || !hib_asleep(ms, now) ||
+		    ms->ax.svc == T3_SVC_DEREGISTER || ms->killed) {
+			return false;
+		}
+		bool asked = is_voice(ms->ax.svc) || ms->ax.asked || ms->ax.emergency ||
+			     (ms->ax.svc == T3_SVC_STATUS && (ms->ax.status == T3_STATUS_EMERGENCY ||
+							      ms->ax.status == T3_STATUS_EMERGENCY_CANCEL));
+		if ((ms->cfg->opts & T3_OPT_HIB_PTT) && ms->cold != T3_COLD_WAKE && !asked) {
+			finish(ms, now, T3_RES_NOT_ALLOWED);	// Wake on PTT only: data, a status or ARS wakes nothing
+			return false;
+		}
+		ms->wake = T3_HIB_DUE;
+		ms->wake_ms = now;
+		ms->st.wakes++;
+		if (ms->tuned.rx_hz != ms->tscc.rx_hz) {
+			tune(ms, now, &ms->tscc, 0, false);	// on another candidate's pass: back to it
+			ms->hib_away = true;
+		}
+		if (before(now, ms->tuned_ms + T3_SETTLE_MS)) {
+			ms->wake_ms = ms->tuned_ms + T3_SETTLE_MS;	// listen before talk on it, not the last channel (a walk's too)
+		}
+	}
+	if (!before(now, ms->ax.tc_deadline)) {
+		if (ms->cold == T3_COLD_WAKE || ms->wake == T3_HIB_SENT || ms->wake == T3_HIB_UP) {
+			// Sent and unanswered by now; or walking the marked ones, this one's channel busy throughout: the next
+			wake_failed(ms, now);
+			return false;
+		}
+		ms->wake = T3_HIB_NONE;
+		finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC (6.2.1.1.7 a: nothing sent)
+		return false;
+	}
+	if (ms->wake == T3_HIB_DUE && !before(now, ms->wake_ms)) {
+		t3_act_t a;
+		memset(&a, 0, sizeof(a));
+		a.type = T3_ACT_WAKE;
+		// Sent even with the outbound keyed: a site may keep the TSCC's carrier on for its other channels
+		dmr_csbk_bs_activation(my_id(ms), a.burst);
+		push(ms, &a);
+		ms->wake = T3_HIB_SENT;
+	} else if (ms->wake == T3_HIB_UP && !before(now, ms->wake_ms)) {
+		wake_failed(ms, now);
+		return false;
+	}
+	return true;
+}
+
+void t3_ms_woke(t3_ms_t *ms, uint32_t now, t3_wake_t r)
+{
+	if (ms->wake != T3_HIB_SENT) {
+		return;
+	}
+	switch (r) {
+	case T3_WAKE_UP:
+		ms->wake = T3_HIB_UP;
+		ms->wake_ms = now + T3_HIB_ALOHA_MS;
+		break;
+	case T3_WAKE_BUSY:
+		ms->wake = T3_HIB_DUE;	// polite to its own color code (4.7.2): after the burst heard
+		ms->wake_ms = now + T3_HIB_BUSY_MS;
+		break;
+	case T3_WAKE_REFUSED:
+		ms->wake = T3_HIB_NONE;
+		if (ms->cold == T3_COLD_WAKE) {
+			ms->cold = T3_COLD_PARKED;	// the radio may not send: the registration's retry, or PTT, wakes it
+		}
+		finish(ms, now, T3_RES_NOT_ALLOWED);
+		break;
+	default:
+		wake_failed(ms, now);
+		break;
+	}
+}
+
 // ---- Timers, actions out ----
 
 static void leave_call(t3_ms_t *ms, uint32_t now);
@@ -3075,11 +3358,26 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 	case T3_OFF:
 		break;
 	case T3_HUNT:
+		if (ms->cold == T3_COLD_WAKE && hib_on(ms) && ms->ax.state == T3_AX_IDLE) {
+			// Walking the marked ones, no request under way: the wake goes with the registration (its Aloha, once
+			// woken, says whether one is needed, 6.4.3)
+			ms->reg = T3_REG_NEEDED;
+		}
+		if (may_wake(ms) && hib_wake(ms, now)) {
+			break;	// waking the TSCC hunted from: it holds the hunt
+		}
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
+			if (ms->cold == T3_COLD_LISTEN && ms->cold_left == 0) {
+				cold_begin(ms, now, false);	// the first pass heard none: the marked ones woken
+				break;
+			}
 			if (ms->ctrl_due) {
 				ctrl_load(ms);
 			}
 			hunt_next(ms, now);
+			if (ms->cold == T3_COLD_LISTEN && ms->cold_left != 0 && ms->hunt_deadline != now) {
+				ms->cold_left--;	// (not for a step to the next list, which listens to nothing)
+			}
 		}
 		break;
 	case T3_CAMPED: {
@@ -3104,7 +3402,7 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		ms->asleep = sleep;
 		ms->ps_tick_ms = now;
-		if (since(now, ms->last_valid_ms, T3_NOSIG_MS)) {
+		if (since(now, ms->last_valid_ms, T3_NOSIG_MS) && ms->wake == T3_HIB_NONE) {
 			enter_hunt(ms, now, true);
 			break;
 		}
@@ -3112,8 +3410,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			ms->weak_hold_until = 0;	// over: left set, it would read as ahead again 2^31 ms on
 		}
 		bool held = ms->weak_hold_until != 0;
+		// A sleeping TSCC is silent, not weak: its quiet reads as a low level, and leaving it would drop the flag
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held) {
+		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held && !hib_asleep(ms, now)) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {
@@ -3139,7 +3438,10 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
 			finish(ms, now, T3_RES_TIMEOUT);
 		}
-		if (!may_send(ms)) {
+		// Unverified: a wake still goes (it answers no PDU); the access it carries waits for one that passes, or its
+		// timers end it
+		bool unverified = !may_send(ms);
+		if ((!unverified || may_wake(ms)) && hib_wake(ms, now)) {
 			break;
 		}
 		if (ms->ax.state == T3_AX_ACKED && (int32_t)(now - ms->ax.ack_deadline) >= 0) {
@@ -3151,6 +3453,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
 			// gone after the burst, or the TSCC lent) the access would never end
 			finish(ms, now, T3_RES_TIMEOUT);
+		}
+		if (unverified || ((ms->cfg->opts & T3_OPT_HIB_PTT) && hib_asleep(ms, now))) {
+			break;	// (Wake on PTT only: a registration due doesn't wake it, nor does MassReg's)
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -3203,7 +3508,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 
 static bool may_ask(t3_ms_t *ms)
 {
-	if (!may_send(ms) || ms->stunned || ms->killed || ms->state != T3_CAMPED || !ms->confirmed ||
+	// (hunting from a TSCC that hibernates an unverified PDU holds the request, not refuses it: its wake answers none)
+	if (!(may_send(ms) || (may_wake(ms) && hib_hunt(ms))) || ms->stunned || ms->killed ||
+	    !((ms->state == T3_CAMPED && ms->confirmed) || hib_hunt(ms)) ||
 	    (ms->reg != T3_REG_OK && ms->reg != T3_REG_NOT_NEEDED)) {
 		ms->ax.result = T3_RES_NOT_ALLOWED;
 		return false;
@@ -3213,7 +3520,7 @@ static bool may_ask(t3_ms_t *ms)
 
 bool t3_ms_may_request(const t3_ms_t *ms)
 {
-	return may_send(ms) && !ms->stunned && !ms->killed && ms->confirmed && !ms->deregistered &&
+	return (may_send(ms) || (may_wake(ms) && hib_hunt(ms))) && !ms->stunned && !ms->killed && (ms->confirmed || hib_hunt(ms)) && !ms->deregistered &&
 	       ms->reg != T3_REG_UNKNOWN && ms->reg != T3_REG_LISTEN && ms->reg != T3_REG_DENIED && !t3_ms_reg_refused(ms);
 }
 
@@ -3565,11 +3872,14 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
 {
-	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
-	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+	bool here = (ms->state == T3_CAMPED && ms->confirmed && ms->aloha_here) || (hib_hunt(ms) && !ms->killed);
+	// (as may_ask: hunting from a TSCC that hibernates, an unverified PDU holds the registration, its wake answers none)
+	if (!(may_send(ms) || (may_wake(ms) && hib_hunt(ms))) || !here || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    ms->ax.state != T3_AX_IDLE) {
 		return false;
 	}
 	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	ms->ax.asked = true;
 	return true;
 }
 
@@ -3583,7 +3893,8 @@ bool t3_ms_may_deregister(const t3_ms_t *ms)
 
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 {
-	if (!t3_ms_may_deregister(ms)) {
+	// A hibernating TSCC asleep isn't woken for it: the radio leaves at once (T_Dereg leaves no time for a wake)
+	if (!t3_ms_may_deregister(ms) || hib_asleep(ms, now)) {
 		return false;
 	}
 	if (ms->ax.state != T3_AX_IDLE) {

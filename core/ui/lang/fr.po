@@ -5893,6 +5893,11 @@ msgid "Reg. refused"
 msgstr "Enreg. refusé"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_ASLEEP"
+msgid "Site asleep"
+msgstr "Site en veille"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_SEARCHING"
 msgid "Searching"
 msgstr "Recherche"

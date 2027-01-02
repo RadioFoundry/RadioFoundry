@@ -5895,6 +5895,11 @@ msgid "Reg. refused"
 msgstr "注册已拒绝"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_ASLEEP"
+msgid "Site asleep"
+msgstr "站点待机"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_SEARCHING"
 msgid "Searching"
 msgstr "搜索中"

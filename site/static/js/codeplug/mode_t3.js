@@ -18,7 +18,7 @@ export const siteMax = (model) => 2 ** (12 - NET_BITS[model & 3]) - 1;
 export const OPTS = {
 	allCalls: 0x0002, emergencyAny: 0x0004, followAll: 0x0008, learnSystem: 0x0010, privateCalls: 0x0020,
 	registerTalkgroups: 0x0040, acceptAls: 0x0080, acceptKill: 0x0100, noRoaming: 0x0200, acceptStun: 0x0400,
-	ipGateway: 0x1000,
+	ipGateway: 0x1000, wakePttOnly: 0x2000,
 };
 const OPT_MASK = Object.values(OPTS).reduce((a, b) => a | b, 0);
 
@@ -84,9 +84,9 @@ const range = (lo, hi) => ({ type: "int", min: lo, max: hi });
 // Each option's section in the system form, and its help (editor.t3.opt.<key>_help) where it has one
 const OPT_SECTION = { learnSystem: "identity", allCalls: "calls", emergencyAny: "calls", followAll: "calls", privateCalls: "calls",
 	registerTalkgroups: "radio", ipGateway: "radio", acceptAls: "commands", acceptKill: "commands", acceptStun: "commands",
-	noRoaming: "roaming" };
+	noRoaming: "roaming", wakePttOnly: "hibernation" };
 const OPT_HELP = new Set(["learnSystem", "allCalls", "followAll", "registerTalkgroups", "ipGateway", "acceptAls", "acceptKill",
-	"acceptStun", "noRoaming"]);
+	"acceptStun", "noRoaming", "wakePttOnly"]);
 const optionFields = (section) => Object.keys(OPTS).filter((k) => OPT_SECTION[k] === section).map((k) =>
 	({ key: k, label: `editor.t3.opt.${k}`, type: "bool", section, help: OPT_HELP.has(k) ? `editor.t3.opt.${k}_help` : undefined }));
 
@@ -121,6 +121,7 @@ export const t3System = {
 		{ id: "calls" },
 		{ id: "fallback" },
 		{ id: "roaming", advanced: true },
+		{ id: "hibernation", intro: "editor.t3.intro.hibernation", advanced: true },
 		{ id: "commands", intro: "editor.t3.intro.commands", advanced: true },
 		{ id: "plan", intro: "editor.t3.intro.plan", advanced: true },
 		{ id: "sharing" },
@@ -138,6 +139,7 @@ export const t3System = {
 		...optionFields("roaming"),
 		{ key: "leaveDbm", label: "editor.t3.leave_dbm", help: "editor.t3.leave_dbm_help", ...range(-128, 127), section: "roaming" },
 		{ key: "fallbackHold", label: "editor.t3.fallback_hold", help: "editor.t3.fallback_hold_help", ...range(0, 255), section: "fallback" },
+		...optionFields("hibernation"),
 		...optionFields("commands"),
 		{ key: "planBaseHz", label: "editor.t3.plan_base", type: "freq", zero: true, section: "plan", help: "editor.t3.plan_base_help" },
 		{ key: "planFirstLcn", label: "editor.t3.plan_first", ...range(0, T3_LCN), section: "plan" },
@@ -149,7 +151,9 @@ export const t3System = {
 	classes: [
 		{
 			cls: 0, name: "channels", group: false, control: true,
-			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null }),
+			// a control channel whose site may hibernate: woken when the radio hears no control channel
+			flags: { hibernates: 0x10 },
+			newEntry: () => ({ control: true, chan: 1, rxHz: 0, txHz: 0, cc: null, hibernates: false }),
 			decode: (body) => ({ cc: u8(body, 10) === 0xFF || body.length < 11 ? null : u8(body, 10) & 0x0F }),
 			encode: (e, body) => {
 				const v = grow(body, 11);
@@ -162,6 +166,7 @@ export const t3System = {
 				{ key: "rxHz", label: "editor.col.rx", type: "freq" },
 				{ key: "txHz", label: "editor.col.tx", type: "freq" },
 				{ key: "cc", label: "editor.col.cc", type: "select", options: () => [[null, "editor.t3.cc_system"], ...[...Array(16).keys()].map((n) => [n, String(n)])] },
+				{ key: "hibernates", label: "editor.t3.hibernates", type: "bool" },
 			],
 		},
 	],

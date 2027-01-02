@@ -4032,6 +4032,10 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.in_phone = true;
 		} else if (strcmp(arg, "requesting") == 0) {
 			view.t3.requesting = true;
+		} else if (strcmp(arg, "asleep") == 0 || strcmp(arg, "asleepptt") == 0) {	// hunting from a sleeping site
+			view.t3.state = T3_HUNT;
+			view.t3.asleep = true;
+			view.t3.requesting = arg[6] != 0;	// PTT's request waits on the wake
 		} else if (strcmp(arg, "grantwait") == 0) {	// PTT held, the grant not come yet: not keyed
 			view.t3.requesting = true;
 			view.state = RS_IDLE;

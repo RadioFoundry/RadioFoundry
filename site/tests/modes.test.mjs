@@ -115,6 +115,24 @@ function sample() {
 	return { m, plain, conv, t3, p25t, s1, s3 };
 }
 
+test("Tier III hibernation: the control channel mark (0x10), PTT only (0x2000)", () => {
+	const { m, s1 } = sample();
+	s1.entries[0].hibernates = true;
+	// another bit of the type's the editor doesn't name (0x20) is kept as it was
+	s1.entries.push({ cls: 0, group: 0xFF, control: true, flags: 0x20, chan: 13, rxHz: 451500000, txHz: 456500000, cc: null, hibernates: false });
+	s1.fields.wakePttOnly = true;
+	const img = encode(m);
+	const e = area(img);
+	const sys = decodeSystemRecord(getValue(e, MODE_KEY.system + s1.number - 1));
+	assert.equal(sys.block.length, 39);
+	assert.equal((sys.block[5] | (sys.block[6] << 8)) & T3_OPTS.wakePttOnly, 0x2000);
+	const flags = [0, 1].map((i) => getValue(e, MODE_KEY.entry + i)[3]);
+	assert.deepEqual(flags, [0x11, 0x21]);
+	const d = decode(img).systems.find((s) => s.type === 1);
+	assert.deepEqual(d.entries.map((x) => [x.hibernates, x.flags]), [[true, 0], [false, 0x20]]);
+	assert.equal(d.fields.wakePttOnly, true);
+});
+
 test("model: channels of every kind, systems, entries, the key and the unit ID round-trip", () => {
 	const { m } = sample();
 	const img = encode(m);

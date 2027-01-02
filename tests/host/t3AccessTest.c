@@ -35,6 +35,8 @@ static t3_act_t sent_act[SENT_MAX];
 static uint32_t sent_ms[SENT_MAX];
 static int nsent;
 static int bad_sent;			// a SEND whose CRC or parse failed
+static int nwake;			// WAKEs asked for
+static uint8_t wake_burst[T3_CSBK_BYTES];	// the last one's CSBK
 
 // The TSCC's state the simulator broadcasts: its Aloha, the AT bits
 static t3_aloha_t al;
@@ -63,6 +65,9 @@ static void poll_all(t3_ms_t *ms)
 			memcpy(up_blocks, a.blocks, (size_t)a.nblocks * T3_UDT_BLOCK);
 			up_slot = a.slot;
 			nup++;
+		} else if (a.type == T3_ACT_WAKE) {
+			memcpy(wake_burst, a.burst, T3_CSBK_BYTES);
+			nwake++;
 		} else if (a.type == T3_ACT_SEND && nsent < SENT_MAX) {
 			if (!t3_crc_ok(a.burst, T3_CRC_MASK_CSBK) || !t3_csbk_parse(a.burst, &sent[nsent])) {
 				bad_sent++;
@@ -189,6 +194,7 @@ static void setup(uint16_t opts, bool reg)
 	nsent = 0;
 	bad_sent = 0;
 	nup = 0;
+	nwake = 0;
 }
 
 static void camp(t3_ms_t *ms)
@@ -1491,6 +1497,490 @@ static void test_deregister(void)
 	CHECK(!t3_ms_deregister(&ms, T), "nothing to de-register");
 }
 
+// ---- A hibernating TSCC (dmr-trunking.md 7.19) ----
+
+static t3_csbk_t move(uint8_t mask, uint32_t ms_addr, uint16_t lpcn);
+
+#define OTHER_LCN	160	// another control channel of the system, hunted in a pass
+
+// Gen_Site_Params with the Hibernating_Flag set or clear (7.2.40)
+static void gen_site(t3_ms_t *ms, bool hib)
+{
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_BCAST };
+	p.u.bcast.type = T3_ANN_GEN_SITE;
+	p.u.bcast.syscode = ours;
+	p.u.bcast.reg = al.reg;
+	p.u.bcast.backoff = al.backoff;
+	p.u.bcast.parms2 = hib ? 1u << 22 : 0u;
+	rx(ms, 1, &p);
+}
+
+// Nothing on the air: the engine polled every 30 ms
+static void quiet(t3_ms_t *ms, uint32_t ms_n)
+{
+	for (uint32_t t = 0; t < ms_n; t += 30) {
+		T += 30;
+		poll_all(ms);
+	}
+}
+
+// Registered on a TSCC that announces it hibernates, then goes quiet. A second control channel to hunt
+static void hib_asleep(t3_ms_t *ms, uint16_t opts)
+{
+	setup(opts, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	camp_registered(ms);
+	gen_site(ms, true);
+	gen_site(ms, true);
+	CHECK(ms->hib, "the flag taken");
+}
+
+// Quiet past T_Nosig: the radio hunts (6.3.3.1 c), listening on the hibernating TSCC, its registration kept; a pass
+// over the other control channel after T3_HIB_PARK_MS, then back. No transmission while idle
+static void test_hib_hunt(void)
+{
+	t3_ms_t ms;
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(ms.state == T3_HUNT && ms.hib && ms.reg == T3_REG_OK, "hunting from it, state %s", t3_state_name(ms.state));
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && t3_ms_may_request(&ms), "listening on it, requests may wake it");
+	int tunes = ntune;
+	quiet(&ms, T3_HIB_PARK_MS - 600);
+	CHECK(ntune == tunes && tuned.chan.rx_hz == RX(TSCC_LCN), "stays on it");
+	quiet(&ms, 900);
+	CHECK(tuned.chan.rx_hz != RX(TSCC_LCN) || ntune > tunes + 1, "a pass over the others");
+	quiet(&ms, 3 * T3_DWELL_MS);
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN), "back on it");
+	CHECK(nwake == 0 && nsent == 0, "nothing sent while idle");
+
+	// It wakes itself (a call to the radio): its Aloha confirms it, the page is heard. Awake, the flag is done with:
+	// a later loss is a loss, unless it says so again before its next sleep
+	frames(&ms, 2);
+	CHECK(ms.state == T3_CAMPED && !ms.hib && nwake == 0, "camped again, state %s", t3_state_name(ms.state));
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 159, 2, TG_A, CALLER);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "follows the call");
+
+	// Without the flag a quiet TSCC is lost: the usual hunt, no request may wake it
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	camp_registered(&ms);
+	gen_site(&ms, true);
+	gen_site(&ms, false);	// said otherwise since
+	CHECK(!ms.hib, "cleared");
+	quiet(&ms, T3_NOSIG_MS + 300);
+	tunes = ntune;
+	quiet(&ms, 3 * T3_DWELL_MS);
+	CHECK(ms.state == T3_HUNT && ntune > tunes && !t3_ms_may_request(&ms), "hunting as usual");
+	CHECK(!t3_ms_request(&ms, T, TG_A, true, false) && nwake == 0, "no request");
+
+	// Sent to another TSCC (C_MOVE): the flag was the site left's, so a silent new one is hunted from as usual
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	t3_csbk_t m = move(0, 0, OTHER_LCN);
+	rx(&ms, 1, &m);
+	CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == RX(OTHER_LCN) && !ms.hib, "moved: the flag dropped");
+	quiet(&ms, T3_NOSIG_MS + 300);
+	tunes = ntune;
+	quiet(&ms, 3 * T3_DWELL_MS);
+	CHECK(ms.state == T3_HUNT && !ms.hib && ntune > tunes, "the new TSCC silent: hunting as usual");
+}
+
+// A call request on a hibernating TSCC: the radio wakes it, waits for its Aloha, then asks by random access. While
+// camped and quiet, and while hunting from it (back on it from a pass first)
+static void test_hib_wake(void)
+{
+	t3_ms_t ms;
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS - 900);
+	CHECK(ms.state == T3_CAMPED, "camped, quiet");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 60);
+	CHECK(nwake == 1 && nsent == 0 && ms.wake == 2, "the wake asked for, nothing else");
+	uint8_t act[T3_CSBK_BYTES];
+	dmr_csbk_bs_activation(OWN, act);
+	CHECK(memcmp(wake_burst, act, sizeof(act)) == 0, "its burst: BS_Dwn_Act from the radio's ID");
+	quiet(&ms, 1500);	// the radio's tries take a second or so: T_Nosig passes meanwhile
+	CHECK(ms.state == T3_CAMPED && nwake == 1, "no hunt while the radio wakes it");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	frames(&ms, 1);
+	CHECK(ms.wake == 0 && ms.state == T3_CAMPED && !ms.hib, "its Aloha: awake, the flag done with");
+	CHECK(sent_rand(&ms) && sent[0].u.rand.kind == T3_SK_TG_VOICE && sent[0].u.rand.dst == TG_A, "then the request");
+	CHECK(ms.st.wakes == 1 && ms.st.wake_fails == 0, "counted");
+
+	// Hunting from it, on the other channel's pass: back to it, settled, then the wake
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request while hunting");
+	quiet(&ms, 30);
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && nwake == 0, "back on it first");
+	quiet(&ms, T3_SETTLE_MS + 30);
+	CHECK(nwake == 1, "then the wake");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	frames(&ms, 1);
+	CHECK(ms.state == T3_CAMPED && sent_rand(&ms), "confirmed, the request sent");
+
+	// Camped and quiet with its carrier still keyed (idle bursts, the AT bits known): no random access into it, the
+	// wake goes first and the request waits for its Aloha
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	aloha_on = false;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	frames(&ms, 8);
+	CHECK(nwake == 1 && nsent == 0, "the wake, no C_RAND into it (%d sent)", nsent);
+	aloha_on = true;
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha: the request");
+
+	// Its last PDU taken with a bad CRC (Accept invalid CRC): camped, the request is refused as on any TSCC; hunting
+	// from it (quiet past T_Nosig) the request is taken and the wake goes, and the request waits for a PDU that passes
+	for (int run = 0; run < 2; run++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		g.u.bcast.parms2 = 1u << 22;
+		uint8_t bad[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
+		bad[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && ms.hib && ms.state == T3_CAMPED, "unverified, hibernating");
+		CHECK(!t3_ms_may_request(&ms) && !t3_ms_request(&ms, T, TG_A, true, false), "camped: refused");
+		quiet(&ms, T3_NOSIG_MS + 300);
+		CHECK(ms.state == T3_HUNT && t3_ms_may_request(&ms) && t3_ms_request(&ms, T, TG_A, true, false),
+		      "hunting from it: request taken though unverified");
+		quiet(&ms, T3_SETTLE_MS + 60);
+		CHECK(nwake == 1 && nsent == 0, "the wake, nothing else");
+		t3_ms_woke(&ms, T, T3_WAKE_UP);
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+		}
+		CHECK(nsent == 0, "a bad PDU back: the request still waits");
+		if (run == 0) {
+			frames(&ms, 1);
+			CHECK(sent_rand(&ms) && sent[0].u.rand.dst == TG_A, "its Aloha passes: the request");
+		} else {
+			quiet(&ms, T3_TRAND_TC_MS + 300);
+			CHECK(nsent == 0 && ms.ax.state == T3_AX_IDLE && ms.ax.result != T3_RES_PENDING,
+			      "only bad PDUs: the request ends (ax %d, result %d)", ms.ax.state, ms.ax.result);
+		}
+	}
+
+	// Camped and quiet, a request's wake answered by the TSCC's carrier but only bad PDUs after: it waits, then ends
+	// on TRand_TC, not held for good
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC);
+	quiet(&ms, 600);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 60);
+	CHECK(nwake == 1, "the wake");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	{
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		uint8_t bad[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, bad);
+		bad[10] ^= 0x01;
+		for (uint32_t t = 0; t < T3_TRAND_TC_MS + 600; t += 120) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, bad);
+			poll_all(&ms);
+			quiet(&ms, 60);
+		}
+	}
+	CHECK(ms.unverified && nsent == 0, "unverified: nothing sent");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_TIMEOUT, "ended on TRand_TC (ax %d, result %d)",
+	      ms.ax.state, ms.ax.result);
+
+	// Woken, it sends other PDUs (C_BCAST) before an Aloha: awake all the same, the request goes, no wake failed
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	aloha_on = false;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	for (int i = 0; i < 40 && nsent == 0; i++) {
+		gen_site(&ms, true);
+		frame(&ms);
+	}
+	aloha_on = true;
+	CHECK(ms.wake == 0 && nsent == 1 && sent[0].op == T3_OP_C_RAND && ms.st.wake_fails == 0,
+	      "a PDU from it: the request (%d sent, %u failed)", nsent, ms.st.wake_fails);
+
+	// Just back from a power save sleep: quiet only while the receiver finds the outbound again, so no wake yet; its
+	// Aloha then lets the request go
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.woke_ms = T;		// as the power save's wake sets it
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, T3_HIB_RESYNC_MS);
+	CHECK(nwake == 0, "no wake while the receiver finds it");
+	CHECK(sent_rand(&ms) && nwake == 0, "its Aloha: the request, no wake");
+
+	// The channel busy (listen before talk): the wake again a little later
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+	quiet(&ms, T3_HIB_BUSY_MS - 60);
+	CHECK(nwake == 1, "waits");
+	quiet(&ms, 90);
+	CHECK(nwake == 2, "then again");
+
+	// A registration due while hunting from it (new talkgroups) wakes it too
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_REG_TG);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	cfg.tg[1].flags = T3_TG_LISTEN | T3_TG_TALK;
+	t3_ms_groups_changed(&ms, T);
+	quiet(&ms, T3_REG_TG_DELAY_MS + 100);
+	CHECK(nwake == 1 && ms.ax.svc == T3_SVC_REGISTER, "the registration wakes it");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	frames(&ms, 1);
+	CHECK(sent_rand(&ms) && sent[0].u.rand.kind == T3_SK_REGISTRATION, "registers");
+}
+
+// Waking fails: no outbound, or none of its Aloha. The request is refused and the hunt looks further. The radio
+// refusing (TX lockout) refuses only the request. Listen only and the de-registration never wake it
+static void test_hib_wake_fails(void)
+{
+	t3_ms_t ms;
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_NO_ANSWER);
+	CHECK(ms.ax.result == T3_RES_NO_ANSWER && !ms.hib && ms.st.wake_fails == 1, "refused, the site not counted on");
+	int tunes = ntune;
+	quiet(&ms, 3 * T3_DWELL_MS);
+	CHECK(ms.state == T3_HUNT && ntune > tunes && !t3_ms_may_request(&ms), "the hunt goes on");
+
+	// The request ends before the wake goes (PTT released during the settle back on it): no wake for nothing
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	CHECK(ms.wake == 1 && nwake == 0, "the wake due, after the settle");
+	t3_ms_cancel(&ms, T);
+	quiet(&ms, T3_SETTLE_MS + 300);
+	CHECK(nwake == 0 && ms.wake == 0 && ms.hib && ms.st.wake_fails == 0, "canceled: no wake");
+
+	// Up, but no Aloha in T3_HIB_ALOHA_MS: the same
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	quiet(&ms, T3_HIB_ALOHA_MS + 60);
+	CHECK(ms.ax.result == T3_RES_NO_ANSWER && ms.state == T3_HUNT && !ms.hib, "no Aloha: hunting");
+
+	// The radio may not transmit (TX inhibit, band, battery): refused, the site still counted on
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	quiet(&ms, 30);
+	t3_ms_woke(&ms, T, T3_WAKE_REFUSED);
+	CHECK(ms.ax.result == T3_RES_NOT_ALLOWED && ms.hib && ms.st.wake_fails == 0 && ms.wake == 0, "refused");
+	quiet(&ms, 3000);
+	CHECK(nwake == 1 && tuned.chan.rx_hz == RX(TSCC_LCN), "no wake again, still listening on it");
+
+	// A registration's wake with no Aloha: the hunt begins with a full dwell on its first candidate
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	for (int i = 0; i < 100 && nwake == 0; i++) {
+		quiet(&ms, 10);
+	}
+	CHECK(nwake == 1, "the registration's wake");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	quiet(&ms, T3_HIB_ALOHA_MS - 20);
+	tunes = ntune;
+	quiet(&ms, 40);
+	CHECK(ms.state == T3_HUNT && !ms.hib, "no Aloha: hunting");
+	quiet(&ms, T3_DWELL_MS - 100);
+	CHECK(ntune - tunes == 1, "one tune, a full dwell on it (%d tunes)", ntune - tunes);
+
+	// TRand_TC with the wake never sent (another's bursts on the channel throughout): the site still sleeps
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	for (int i = 0; i < 2000 && ms.ax.result != T3_RES_TIMEOUT; i++) {
+		quiet(&ms, 10);
+		if (ms.wake == 2) {	// sent: the channel busy
+			t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+		}
+	}
+	CHECK(ms.ax.result == T3_RES_TIMEOUT && ms.hib && ms.st.wake_fails == 0 && ms.state == T3_HUNT,
+	      "timed out: still asleep, not lost");
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN), "listening on it");
+
+	// Wake on PTT only: data (a status, a text, ARS) wakes nothing; without it, it does
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | (k == 0 ? T3_OPT_HIB_PTT : 0));
+		quiet(&ms, T3_NOSIG_MS + 300);
+		nwake = 0;
+		CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "status %d", k);
+		quiet(&ms, 100);
+		CHECK(nwake == (k == 0 ? 0u : 1u) && (k != 0 || ms.ax.result == T3_RES_NOT_ALLOWED),
+		      "PTT only %d: wakes %u", k == 0, nwake);
+	}
+	// ... nor does PTT's registration, with no channel marked (the flag only)
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	CHECK(t3_ms_register_now(&ms, T), "PTT's registration");
+	quiet(&ms, 100);
+	CHECK(nwake == 1 && ms.ax.svc == T3_SVC_REGISTER && ms.ax.state != T3_AX_IDLE, "woken for it (%u)", nwake);
+	// TRand_TC running out after the wake went, no Aloha yet: a wake failed
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	ms.ax.tc_deadline = T + 20;
+	quiet(&ms, 60);
+	CHECK(ms.st.wake_fails == 1 && !ms.hib, "failed (%u)", ms.st.wake_fails);
+	// Another system's Aloha on the channel while the wake waits on it (busy): it stays for the wake
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	for (int i = 0; i < 100 && ms.wake != 2; i++) {
+		quiet(&ms, 10);
+	}
+	t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+	t3_csbk_t fa = { .lb = true, .op = T3_OP_C_ALOHA };
+	fa.u.aloha = al;
+	t3_syscode_t fs;
+	t3_syscode_split(al.syscode, &fs);
+	fs.net ^= 1u;	// another network
+	fa.u.aloha.syscode = t3_syscode_join(&fs);
+	rx(&ms, 1, &fa);
+	rx(&ms, 1, &fa);
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && ms.wake != 0 && ms.st.foreign > 0, "still on it for the wake (wake %u)",
+	      ms.wake);
+	t3_ms_cancel(&ms, T);
+	// PTT just as a pass tunes back to it: the wake waits out the settle there, as for any retune
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	for (int i = 0; i < 2000 && tuned.chan.rx_hz != RX(TSCC_LCN); i++) {
+		T += 5;
+		poll_all(&ms);
+	}
+	uint32_t back = T;
+	nwake = 0;
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && t3_ms_request(&ms, T, TG_A, true, false), "back on it: request");
+	for (int i = 0; i < 400 && nwake == 0; i++) {
+		T += 5;
+		poll_all(&ms);
+	}
+	CHECK(nwake == 1 && T - back >= T3_SETTLE_MS, "woken after the settle (%u ms)", (unsigned)(T - back));
+	t3_ms_cancel(&ms, T);
+	// ... nor does it with the last PDU damaged (unverified: the wake answers none)
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	ms.unverified = true;
+	CHECK(t3_ms_register_now(&ms, T), "unverified: PTT's registration still");
+	ms.unverified = false;
+	// A registration the user didn't ask for, begun as the TSCC went quiet, wakes nothing
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	quiet(&ms, 1500);
+	CHECK(nwake == 0, "unasked registration: no wake (%u)", nwake);
+	// ... but an emergency alarm, or its cancel, always does
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+		quiet(&ms, T3_NOSIG_MS + 300);
+		nwake = 0;
+		CHECK(t3_ms_status(&ms, T, TG_A, true, k == 0 ? T3_STATUS_EMERGENCY : T3_STATUS_EMERGENCY_CANCEL), "alarm");
+		quiet(&ms, 100);
+		CHECK(nwake == 1, "alarm %d: woken (%u)", k, nwake);
+	}
+
+	// Killed: nothing wakes it, and no access waits on a wake that won't go
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.killed = true;
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	quiet(&ms, 3000);
+	CHECK(nwake == 0, "killed: no wake");
+	quiet(&ms, T3_NOSIG_MS);
+	CHECK(ms.state == T3_HUNT && !t3_ms_register_now(&ms, T), "hunting: no registration");
+	quiet(&ms, T3_REG_RETRY_MS + 1000);
+	CHECK(ms.ax.state == T3_AX_IDLE && nwake == 0, "killed: nothing waits (ax %u)", ms.ax.state);
+	ms.killed = false;
+
+	// Back on it from a call, nothing heard yet: not taken as asleep, a request goes by random access
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 1, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "following");
+	frames(&ms, 2);
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.group = true;
+	c.u.clear.dst = TG_A;
+	rx(&ms, 1, &c);
+	CHECK(ms.state == T3_CAMPED && ms.hib, "back on it");
+	quiet(&ms, T3_HIB_QUIET_MS + 40);
+	nwake = 0;
+	nsent = 0;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	for (int i = 0; i < 10 && nsent == 0 && nwake == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nwake == 0 && nsent == 1, "no wake: random access (%d wakes)", nwake);
+
+	// The de-registration is never worth a wake (T_Dereg leaves no time for it): asleep, the radio leaves without it.
+	// Awake (its Aloha heard), it goes as usual
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	CHECK(!t3_ms_deregister(&ms, T) && ms.ax.state == T3_AX_IDLE, "asleep: no de-registration");
+	quiet(&ms, 3000);
+	CHECK(nwake == 0 && nsent == 0, "nothing sent");
+	frames(&ms, 1);
+	CHECK(t3_ms_deregister(&ms, T), "awake: de-registration");
+	CHECK(sent_rand(&ms) && sent[0].u.rand.kind == T3_SK_REGISTRATION && nwake == 0, "sent");
+
+	// Listen only: never a wake (it can't request anything either)
+	setup(T3_OPT_PRIVATE | T3_OPT_LISTEN_ONLY, false);
+	camp(&ms);
+	gen_site(&ms, true);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(ms.state == T3_HUNT && ms.hib && tuned.chan.rx_hz == RX(TSCC_LCN), "listens on it");
+	CHECK(!t3_ms_request(&ms, T, TG_A, true, false), "no request");
+	quiet(&ms, 3000);
+	CHECK(nwake == 0 && nsent == 0, "nothing sent");
+
+	// Another control channel confirmed in a pass: the flag was the site's left
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	frames(&ms, 2);
+	CHECK(ms.state == T3_CAMPED && !ms.hib && ms.tscc.rx_hz == RX(OTHER_LCN), "camped on the other, flag dropped");
+}
+
 static void test_deregister_no_answer(void)
 {
 	t3_ms_t ms;
@@ -1591,6 +2081,143 @@ static void test_may_deregister(void)
 	aloha_on = true;
 	frames(&ms, 10);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
+
+	// Entering with the marked control channel asleep (dmr-trunking.md 7.19), a bad-CRC PDU taken on the first pass:
+	// the wake still goes; taken again while waking, it's neither skipped nor parked
+	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.nctrl_all = 1;
+	cfg.nctrl_hib = 1;
+	aloha_on = false;
+	t3_ms_start(&ms, &cfg, T);
+	frames(&ms, 2);
+	ms.unverified = true;
+	nwake = 0;
+	for (int i = 0; i < 500 && ms.cold != 2; i++) {	// (T3_COLD_WAKE)
+		frame(&ms);
+	}
+	ms.unverified = true;
+	for (int i = 0; i < 100 && nwake == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nwake == 1 && ms.cold == 2, "woken though unverified (wakes %u, cold %u)", nwake, ms.cold);
+	aloha_on = true;
+
+	// A Gen_Site_Params that failed its CRC never sets the Hibernating_Flag: a damaged bit would keep a lost TSCC
+	// from the fallback channel
+	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+	camp_registered(&ms);
+	{
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		g.u.bcast.parms2 = 1u << 22;
+		uint8_t gd[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, gd);
+		gd[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {	// (taken when the same bytes come again)
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, gd);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && !ms.hib, "a damaged Gen_Site_Params: taken, its flag not (hib %d)", ms.hib);
+		gen_site(&ms, true);
+		CHECK(ms.hib, "the flag from one that passes");
+	}
+
+	// PTT in a strict hunt (away from a weak TSCC): the walk ends it, so a woken site is taken at any level
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	cfg.nctrl_all = 2;
+	cfg.nctrl_hib = 1;
+	camp_registered(&ms);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(ms.state == T3_HUNT && ms.cold == 0, "hunting");
+	ms.stunned = true;	// stunned: a press asks for nothing, so wakes nothing (6.4.9.0)
+	nwake = 0;
+	CHECK(!t3_ms_wake_site(&ms, T) && ms.cold == 0, "stunned: no walk (cold %u)", ms.cold);
+	quiet(&ms, 2000);
+	CHECK(nwake == 0, "stunned: nothing sent");
+	ms.stunned = false;
+	ms.hunt_strict = true;
+	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && !ms.hunt_strict, "woken, the strict hunt over (cold %u)", ms.cold);
+
+	// Another system's TSCC heard on the one marked control channel throughout the first pass: the pass still ends,
+	// and the marked one is woken
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.nctrl_all = 1;
+	cfg.nctrl_hib = 1;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	CHECK(ms.cold == 1, "listening first");
+	{
+		t3_csbk_t oa = { .lb = true, .op = T3_OP_C_ALOHA };
+		oa.u.aloha = al;
+		t3_syscode_t os;
+		t3_syscode_split(al.syscode, &os);
+		os.net ^= 1u;	// another network
+		oa.u.aloha.syscode = t3_syscode_join(&os);
+		for (int i = 0; i < 20 && ms.cold == 1; i++) {
+			quiet(&ms, 300);
+			rx(&ms, 1, &oa);
+		}
+	}
+	CHECK(ms.cold == 2, "woken after the pass (cold %u)", ms.cold);
+
+	// Walking two marked ones, the first one's channel busy until TRand_TC: on to the second. PTT mid-walk (between
+	// two lists it hunts from none for a tick) doesn't start it again
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY, .flags = T3_CHAN_HIB };
+	cfg.nctrl = 2;
+	cfg.nctrl_all = 2;
+	cfg.nctrl_hib = 2;
+	camp_registered(&ms);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && tuned.chan.rx_hz == RX(TSCC_LCN), "walking, the first");
+	nwake = 0;
+	// (5 ms steps: the settle on the second is checked to the poll)
+	for (int i = 0; i < 6000 && tuned.chan.rx_hz != RX(OTHER_LCN); i++) {
+		T += 5;
+		poll_all(&ms);
+		if (ms.wake == 2) {	// sent: the channel busy
+			t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+		}
+	}
+	CHECK(tuned.chan.rx_hz == RX(OTHER_LCN) && ms.cold == 2, "busy throughout: the second (cold %u)", ms.cold);
+	uint32_t at_b = T;
+	int wakes = nwake;
+	for (int i = 0; i < 2000 && nwake == wakes; i++) {
+		T += 5;
+		poll_all(&ms);
+	}
+	CHECK(nwake > wakes && tuned.chan.rx_hz == RX(OTHER_LCN), "woken there");
+	CHECK(T - at_b >= T3_SETTLE_MS, "after the settle there (%u ms)", (unsigned)(T - at_b));
+	uint8_t left = ms.cold_left;
+	ms.hib_known = false;
+	t3_ms_wake_site(&ms, T);
+	ms.hib_known = true;
+	quiet(&ms, 10);
+	CHECK(ms.cold_left == left && tuned.chan.rx_hz == RX(OTHER_LCN), "PTT mid-walk: not the first again (left %u, was %u)",
+	      ms.cold_left, left);
+
+	// Wake on PTT only: camped on a hibernating TSCC gone quiet, before T_Nosig, a registration due wakes nothing
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | (k == 0 ? T3_OPT_HIB_PTT : 0));
+		quiet(&ms, 600);
+		ms.reg = T3_REG_NEEDED;
+		ms.ax.retry_ms = 0;
+		nwake = 0;
+		quiet(&ms, 1000);
+		CHECK(ms.state == T3_CAMPED && nwake == (k == 0 ? 0u : 1u), "PTT only %d: wakes %u", k == 0, nwake);
+	}
 
 	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
 	for (int k = 0; k < 2; k++) {
@@ -4488,6 +5115,9 @@ int main(void)
 	test_deregister_no_answer();
 	test_may_deregister();
 	test_deregister_from_call();
+	test_hib_hunt();
+	test_hib_wake();
+	test_hib_wake_fails();
 	test_receive_rules();
 	test_one_carrier_site();
 	test_per_slot_lcn();

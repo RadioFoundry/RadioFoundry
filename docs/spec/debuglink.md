@@ -1082,7 +1082,11 @@ in), `vote_on` (sampling an adjacent control channel), `hunt_strict` (hunting aw
 category), `sys` (the codeplug system of the channel, n+1; 0: none), `unavail` (that
 system isn't set up: the channel is locked out), `fallback` (0 on the system, 1 on its fallback channel, 2 looking for
 the system from it), `fallbacks`, `backs` (how often it went to the fallback channel and came back; dmr-trunking.md
-12.5), `other` (searching and hearing only another system: that system's C_SYScode in hex, PAR 0 when only its short
+12.5), `hib` (1: the TSCC said it hibernates, or the entry's wakes hunt from a marked control channel), `wake`
+(waking it: 0 no, 1 due, 2 BS_Dwn_Act sent, 3 its Aloha awaited), `wakes`, `wake_fails` (wakes set out on, and those
+that got no outbound or Aloha; dmr-trunking.md 7.19), `cold` (no TSCC heard, the marked control channels' wakes:
+0 none, 1 listening first on entering, 2 waking them in turn, 3 none answered, 4 parked on one: PTT wakes it),
+`other` (searching and hearing only another system: that system's C_SYScode in hex, PAR 0 when only its short
 LC was heard; 0: none), `why` (the last refused PTT's reason: 1 transmit off, 2 no control channel, 3 not registered, 4
 denied, 5 no answer, 7 only another system heard, 8 registration refused, 9 granted on a channel the codeplug doesn't
 list: `last_unmapped`), `refused` (1: the system refused the

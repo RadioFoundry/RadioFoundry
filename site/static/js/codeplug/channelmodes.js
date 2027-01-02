@@ -91,6 +91,11 @@ function fallbackRef(m, n, check) {
 function decodeEntry(s, e, raw) {
 	const cls = typeRow(s.type)?.module.classes.find((x) => x.cls === e.cls);
 	const out = { cls: e.cls, group: e.group, control: (e.flags & 1) !== 0, flags: e.flags & ~1 };
+	// the class's named flag bits (the type's, bits 4-7), as fields; flags keeps the rest
+	for (const [k, bit] of Object.entries(cls?.flags ?? {})) {
+		out[k] = (e.flags & bit) !== 0;
+		out.flags &= ~bit;
+	}
 	if (e.cls === 0) Object.assign(out, { chan: u16(e.body, 0), rxHz: u32(e.body, 2), txHz: u32(e.body, 6) });
 	if (cls) Object.assign(out, cls.decode(e.body));
 	out.raw = raw;
@@ -317,7 +322,7 @@ function encodeEntry(s, e) {
 	v[0] = n;
 	v[1] = e.cls;
 	v[2] = e.group ?? 0xFF;
-	v[3] = (e.flags & ~1) | (e.control ? 1 : 0);
+	v[3] = Object.entries(cls?.flags ?? {}).reduce((a, [k, bit]) => (e[k] ? a | bit : a & ~bit), e.flags & ~1) | (e.control ? 1 : 0);
 	v.set(body, ENTRY_HDR);
 	return v;
 }
