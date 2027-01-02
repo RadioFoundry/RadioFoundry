@@ -973,7 +973,9 @@ channels (`t3.cold`):
   time: the wakes showed there is no site to wait for. The system's retry (`hib_retry_min`, minutes, 0 never) wakes
   them all again after that long: hunting, or from the fallback channel at its first probe after it (12.5), the probe
   lasting until the wakes end. Wakes cut short (PTT on the fallback channel, a wake refused) are tried again after the
-  same time. Otherwise selecting the system again or PTT (below) wakes them.
+  same time. Otherwise selecting the system again wakes them, or PTT while hunting (below). On the fallback channel
+  PTT is a call there (12.5) and its probes only listen (`t3_ms_look`), so without the retry only another radio's
+  wake, or selecting the system again, brings the radio back.
 - **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due, the
   retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
   until PTT. A radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX

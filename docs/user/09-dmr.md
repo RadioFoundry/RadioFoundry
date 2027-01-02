@@ -582,7 +582,9 @@ fallback channel at once. In the system's **Hibernation** section you can choose
 - **Wake on PTT only**: the radio never wakes the site by itself. It shows **Site asleep** until you press **PTT**,
   and doesn't go to the fallback channel meanwhile.
 - **Retry**: when no marked control channel answered, wake them all again every so many minutes, also from the
-  fallback channel. Off, they are woken again when you pick the system again or press **PTT**.
+  fallback channel. Off, the radio on the fallback channel only listens for the site, every 10 seconds: it comes back
+  when another radio wakes the site, or when you pick the system again (another channel and back, or the radio off and
+  on). **PTT** on the fallback channel is a call on that channel; it doesn't wake the site.
 
 The radio can't tell a sleeping site from one out of range. If you carry it out of range while the site sleeps, it
 keeps searching and doesn't go to the fallback channel until you press **PTT**: the wake fails, and the fallback
