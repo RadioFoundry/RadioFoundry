@@ -116,6 +116,7 @@ static inline bool sct_field_is_dmr(uint8_t id)
 #define SCT_SLOT_BS		0x80
 #define SCT_SLOT_INVERTED	0x40
 #define SCT_SLOT_VERIFIED	0x20
+#define SCT_SLOT_LCSS		0x03	// the CACH's LCSS; one Short LC steps it through 1, 3, 3, 2
 // Under base station sync: the CACH's AT bit (set: the inbound slot it names is busy) and TC (set: the next outbound
 // burst is TS2)
 #define SCT_SLOT_AT		0x08

@@ -158,6 +158,8 @@ static struct {
 	bool hunting;			// an unverified DMR_SLOT_FOUND on a repeater channel, at hunt_ms
 	uint32_t hunt_ms;
 	bool rehunted;			// that hunt was long and has been started over once
+	uint8_t slot_lcss;		// the LCSS of the last four DMR_SLOT_FOUND reports, two bits each
+	bool doubted;			// a verified slot was doubted and hunted again: the next one is taken as it comes
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
 	bool ticked[2];			// tick_ms holds one
 	uint8_t at[2];			// the AT bit of the last CACH naming TS1, TS2 (DMR_TICK_AT_*, 0 none since lock_reset)
@@ -399,6 +401,7 @@ static void lock_reset(void)
 static void rx_after_tx(void)
 {
 	lock_reset();
+	s.doubted = false;
 	send_rx_mode();
 	s.cr_settling = s.port->rx_ready != 0;
 	s.cr_due = s.now + s.port->rx_settle_ms;
@@ -511,6 +514,7 @@ static void carrier_step(void)
 			s.cr_heard = s.now;
 		} else {
 			lock_reset();
+			s.doubted = false;
 		}
 		s.st.carrier = s.cr_want;
 		s.st.carrier_sent++;
@@ -1584,28 +1588,60 @@ static void at_heard(uint8_t v)
 	}
 }
 
+// A verified slot that may be the other one (modem-sct.md 5): LCSS at 3 in the last four reports, which no Short LC
+// gives, and no word that the slots were swapped until now. Not while a call is played, which the restart would cut,
+// and not on a chip that hunts again only after a carrier loss (rx_rehunt), which would never verify again
+static bool slot_doubtful(uint8_t v)
+{
+	return !(v & SCT_SLOT_INVERTED) && s.slot_lcss == 0xFF && s.slot_hunt >= 3 && !s.rv[0].on && !s.rv[1].on &&
+	       !s.port->rx_rehunt;
+}
+
+// The slot hunt started over, once
+static void slot_rehunt(void)
+{
+	s.rehunted = true;
+	s.slot_hunt = 0;
+	s.hunting = false;
+	s.at[0] = s.at[1] = 0;
+	s.st.rehunts++;
+	send_rx_mode();
+}
+
 static void rx_slot_found(uint8_t v)
 {
 	s.st.last_slot_found = v;
 	if (v & SCT_SLOT_BS) {
+		bool verified = (v & SCT_SLOT_VERIFIED) != 0;
+		bool doubt = false;
+
+		s.slot_lcss = (uint8_t)((s.slot_lcss << 2) | (v & SCT_SLOT_LCSS));
 		// Verified (SCT_SLOT_VERIFIED): the chip's slot numbering is settled, and only now does an aligned start
 		// land on the slot asked; a report after that without the flag is a CACH that changed, not a new doubt
-		// A hunt this long ends, about one time in three, with a verified slot that is the other one (modem-sct.md 6):
-		// start it over, once
+		// A hunt this long ends, about one time in three, with a verified slot that is the other one (modem-sct.md 5):
+		// start it over, once. The same for a verified slot in doubt (slot_doubtful)
 		// Only on a repeater channel: a direct mode sender with BS sync has no CACH, and the restart cut its call
 		// (issue 910)
-		if (s.cfg.repeater && !s.slot_verified && !(v & SCT_SLOT_VERIFIED) && !s.rehunted && s.tx == TX_IDLE &&
-		    ++s.slot_hunt >= SCT_DMR_HUNT_LONG) {
-			s.rehunted = true;
-			s.slot_hunt = 0;
-			s.hunting = false;
-			s.at[0] = s.at[1] = 0;
-			s.st.rehunts++;
-			send_rx_mode();
-			return;
+		if (s.cfg.repeater && !s.slot_verified && s.tx == TX_IDLE) {
+			if (!verified) {
+				if (++s.slot_hunt >= SCT_DMR_HUNT_LONG && !s.rehunted && !s.doubted) {
+					slot_rehunt();
+					return;
+				}
+			} else if (!s.doubted && slot_doubtful(v)) {
+				doubt = true;
+			}
 		}
-		if (v & SCT_SLOT_VERIFIED)
+		if (doubt) {
+			// Unlike rehunted, doubted outlasts a sync loss, so a repeater that always sends LCSS 3 is hunted
+			// again once and a key-up on it gets its slot
+			slot_rehunt();
+			s.doubted = true;
+		} else if (verified) {
 			s.slot_verified = true;
+			s.doubted = false;
+		}
+		// After a doubt too: a chip silent from there gets the stalled hunt's restart
 		s.hunting = s.cfg.repeater && !s.slot_verified && s.tx == TX_IDLE;
 		s.hunt_ms = s.now;
 		s.sync = DMR_SYNC_BS;
@@ -1795,6 +1831,8 @@ static void rx_event(uint8_t code)
 		if (code != SCT_EV_CARRIER_LOST && s.port->slot_sync && slot_lost(code == SCT_EV_SYNC_LOST_TS2))
 			break;
 		lock_reset();
+		if (code == SCT_EV_CARRIER_LOST)
+			s.doubted = false;
 		s.cc_own_reads = 0;
 		rx_voice_clear();
 		if (s.tx == TX_IDLE)
@@ -2942,6 +2980,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
 	lock_reset();
+	s.doubted = false;
 	cc_reads_clear();
 	s.ts = 0;
 	s.rx_slot = 0;
