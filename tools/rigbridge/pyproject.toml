@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radiofoundry-rigbridge"
+version = "0.1.0"
+description = "Serve RadioFoundry web control and browser microphone audio through a radio USB network link"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["websockets>=15,<18"]
+
+[project.scripts]
+rigbridge = "rigbridge.cli:main"
+
+[tool.setuptools]
+packages = ["rigbridge"]
+
+[tool.setuptools.package-data]
+rigbridge = ["static/*.js", "static/icons/*.png"]

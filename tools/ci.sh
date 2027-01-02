@@ -34,7 +34,8 @@
 #      YSF tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
 #   2. Python: every tool and HIL test parses; pytest collects tests/hil and runs the HIL fail-fast plugin's tests
 #      (when pytest is installed); rfoundry's tests
-#      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
+#      (tools/rfoundry/tests), RigBridge's host tests (tests/host/rigbridgeTest.py, needs websockets), and every tool's --self-test
+#      (the tools under tools/ and stub/ that have one); the stack
 #      check's self-test
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
@@ -338,6 +339,17 @@ for f in sys.argv[1:]:
 			tail -20 "$OUT/bringup-test.log"
 			bad "bring-up mode tests (see $OUT/bringup-test.log)"
 		fi
+	fi
+	# the browser-to-radio bridge (tools/rigbridge; pure Python, needs websockets 15+)
+	if python3 -c 'import websockets; major = int(websockets.__version__.split(".", 1)[0]); raise SystemExit(major < 15 or major >= 18)' 2>/dev/null; then
+		if python3 -W ignore -m unittest discover -s tests/host -p rigbridgeTest.py > "$OUT/rigbridge-tests.log" 2>&1; then
+			ok "RigBridge tests: $(grep -E '^Ran [0-9]+ tests' "$OUT/rigbridge-tests.log")"
+		else
+			tail -30 "$OUT/rigbridge-tests.log"
+			bad "RigBridge tests (see $OUT/rigbridge-tests.log)"
+		fi
+	else
+		skip "RigBridge tests: install the project dependency with python3 -m pip install -e tools/rigbridge"
 	fi
 	# the flashing tools: rfoundry's host tests (sector planning, manifests, codec merge, fake bootloader runs), and
 	# the self-test of every tool that has one (no USB, synthetic keys and stock files). The APRS decoder and the

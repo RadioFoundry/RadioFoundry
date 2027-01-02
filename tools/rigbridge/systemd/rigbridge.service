@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+
+[Unit]
+Description=RadioFoundry RigBridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+# Change this path if the package is installed outside /usr/bin.
+ExecStart=/usr/bin/rigbridge --config /etc/rigbridge/config.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+StandardOutput=journal
+StandardError=journal
+# Enable this after provisioning the password with the systemd credential workflow:
+# LoadCredential=rigbridge-password:/etc/rigbridge/password
+
+[Install]
+WantedBy=multi-user.target

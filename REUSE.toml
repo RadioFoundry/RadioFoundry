@@ -16,6 +16,11 @@ SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = ["tools/rigbridge/rigbridge/static/icons/*.png"]
+SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["stub/*.bin"]
 SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
 SPDX-License-Identifier = "MIT"

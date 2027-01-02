@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+
+radio_host = "192.0.2.1" # Replace with the radio's USB-network address.
+radio_http_port = 80
+radio_ws_path = "/ws"
+usrp_port = 34001
+udp_bind_ip = "0.0.0.0" # Set the radio-link interface address if a wildcard bind selects the wrong route.
+udp_bind_port = 32001
+web_bind_ip = "127.0.0.1"
+web_port = 8765
+tls_mode = "off" # Use only on loopback; use direct or proxy TLS for LAN access.
+auth_mode = "off" # Use local or proxy authentication for LAN access.
+auth_username = "radio"
+trusted_proxy_ips = []
+
+# Optional rigctld relay. Leave unset to keep this service disabled.
+# rigctld_target_host = "127.0.0.1"
+# rigctld_target_port = 4532
+# rigctld_bind_ip = "127.0.0.1"
+# rigctld_bind_port = 4532

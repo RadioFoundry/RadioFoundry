@@ -120,6 +120,7 @@ jobs:
             # without them ci.sh skips the strict site build, which Cloudflare Pages then fails on
             python3 -m pip install -q --user --break-system-packages -r site/requirements.txt
           fi
+          python3 -m pip install -q --user --break-system-packages 'websockets>=15,<18'
           # reuse lint only when the tree is expected to pass it (repository variable RFOUNDRY_CI_REUSE=true)
           if [ "${{ vars.RFOUNDRY_CI_REUSE }}" = true ]; then
             if [ -x /opt/reuse/bin/reuse ]; then echo /opt/reuse/bin >> "$GITHUB_PATH"   # the self-hosted runner's image
