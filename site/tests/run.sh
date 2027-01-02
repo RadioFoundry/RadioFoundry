@@ -3,7 +3,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # The web flasher's tests: fixtures from rfoundry (Python), every radio's picture (radio_images_test.py), the scaled screenshots (shots_test.py), the serve
 # and rebuild loop (devserver_test.py), the rfoundry tool zip of the manual install kit (toolzip_test.py), the firmware download links (firmware_links_test.py; the network check only with RFOUNDRY_LINK_CHECK=1), then the
-# JavaScript modules against them (Node 20.10+).
+# JavaScript modules against them (Node 20.11+).
 #   site/tests/run.sh
 set -eu
 cd "$(dirname "$0")/../.."
