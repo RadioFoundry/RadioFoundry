@@ -23,4 +23,5 @@ void hrc_board_attach(hrc7000_t *modem, const hrc_board_t *board)
 	}
 #endif
 	hrc_fm_rx_listen_hook(board->aprs->listen);
+	hrc_fm_rx_aprs_hook(board->aprs->aprs_rx);
 }
