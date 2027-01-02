@@ -12,11 +12,11 @@
 #define BL_CH		3u
 #define BL_HZ		10000u	// well above flicker, within what the backlight's switch follows
 #define BL_STEPS	1000u
-// Duty per 10 % of brightness. The light starts near 170 and looks almost full by 350, so 10-90 % rise by one factor
-// a step over that (the eye sees the light by ratio): 10 % at 210, the least a user wants, 90 % at 350. 100 % is full.
-// Below 10 % (the idle dim) down to 180, the least that reads
+// Duty per 10 % of brightness. The light starts near 170 and looks almost full by about 370: 10 % at 215, then the
+// steps shrink toward 90 % at 370, since the eye tells small changes apart near the bottom. 100 % is full. Below 10 %
+// (the idle dim) down to 180, the least that reads
 #define BL_FLOOR	180u
-static const uint16_t bl_steps[10] = { 210, 218, 228, 240, 255, 272, 294, 319, 350, BL_STEPS };
+static const uint16_t bl_steps[10] = { 215, 260, 282, 301, 317, 332, 345, 358, 370, BL_STEPS };
 
 static bool ready;
 static bool bl_pwm;	// the timer took the pin: else the level is only on or off
