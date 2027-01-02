@@ -48,6 +48,9 @@
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
 #define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
+// A key-up goes out only with the outbound heard this recently; else it listens until it is heard or the hold runs out.
+// A modem kept to our slot gives a burst every 60 ms, taken at the next poll
+#define DMR_CALL_REPEATER_FRESH_MS	90
 #define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
 #define DMR_CALL_LBT_RMO_MS		180

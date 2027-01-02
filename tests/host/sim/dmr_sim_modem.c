@@ -296,7 +296,8 @@ void sim_slot(void)
 			return;
 		}
 	}
-	if (sim.repeater && (!sim.tx_active ? !sim.ticks_only :
+	bool left_out = sim.lock_drops && !sim.tx_active && sim.locked_ts != 0 && ts != sim.locked_ts;
+	if (sim.repeater && !left_out && (!sim.tx_active ? !sim.ticks_only :
 	    sim.listen_bursts && (int8_t)(sim.slot & 1) != sim.tx_parity && sim.listening && !sim.listen_deaf)) {
 		dmr_burst_t b;
 

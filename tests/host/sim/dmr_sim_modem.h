@@ -83,6 +83,7 @@ typedef struct {
 	unsigned lose_next;	// this many next CSBKs never go on air, whatever their timing
 	bool no_split_listen;	// tx_listen_split refused (the radio's RF can't retune between bursts)
 	bool listen_deaf;	// tx_listen_split taken, but no repeater burst heard while transmitting (sim_modem_gaps)
+	bool lock_drops;	// the repeater's bursts in the slot rx_lock_slot left out aren't reported (the real engines)
 
 	// State
 	dmr_event_cb_t cb;

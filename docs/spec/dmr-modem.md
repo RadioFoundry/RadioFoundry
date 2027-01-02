@@ -353,9 +353,31 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
     rekeyed just before the key-up is usually still unverified then, and a wake-up to it cost the call about 0.9 s.
   - The talk permit sounds only once the call is admitted, after the slot verify: a verify can still end in a deny
     or a wake-up.
+  - Once `slot_verified` is true and `DMR_CALL_REPEATER_HOLD_MS` has expired, the repeater counts as down immediately,
+    without waiting for `DMR_CALL_OWN_ECHO_MS` or a slot-verify listen window: the modem already heard and verified
+    the outbound's slots, so the expired hold means the repeater has dropped.
 
   A data list waits the same way, shown as its transmission (`DMR_CALL_PHASE_TX_DATA`); a repeater that drops
   meanwhile is woken again, as for voice.
+- The repeater counts as up for `DMR_CALL_REPEATER_HOLD_MS` (300 ms) after the last sign of its outbound, so a short fade
+  doesn't end it. A key-up needs a fresher sign within `DMR_CALL_REPEATER_FRESH_MS` (90 ms): a repeater that has just
+  dropped takes nothing but a wake-up, and only a radio that listens during the over (2.8) would notice. Without a
+  fresh sign, the radio keeps receiving until either another outbound burst arrives or the 300 ms hold expires and the
+  repeater is woken, at most about 0.2 s after PTT.
+  - A modem kept to our slot reports a burst every 60 ms, so with the repeater up the call goes out at once. Over a
+    call in our slot, it can wait for the burst after burst A, which carries no color code.
+  - The end of a talk permit hold (2.8) and a data list follow the same rule. A trunked system's channel (`trunked`)
+    skips this listen.
+  - After a transmission of ours ends, the freshness check is skipped within `DMR_CALL_WAKEUP_LISTEN_MS` (360 ms) only
+    until the repeater's outbound is heard again, because the receiver needs time to settle and the repeater is in its
+    hang time. Once the outbound has been heard again after our transmission, the 90 ms freshness check applies as
+    usual.
+  - When a wake-up is answered, the receiver stays on if the call enters this wait or a talk permit hold, and switches
+    back to the transmit setup only when voice, data, or another wake-up begins transmitting.
+  - Releasing PTT during this wait acts as a short press: a burst heard before the hold expires ends the access with
+    nothing sent (`wake_admits`), and otherwise the wake-up goes out.
+  - What this check cannot see: a repeater that drops less than 90 ms before the key-up or as the radio keys, or one
+    whose outbound is still reported after it stopped taking calls. Only listening during the over (2.8) covers those.
 - While a key-up waits for its first slot (the wake-up queued, or the aligned voice start not yet on the air), the
   modem's slot numbers don't count as the repeater heard: the modem labels slots from the timing it last had, which
   kept a repeater that had dropped "up". A repeater that dropped as the hang ended then got no wake-up.
