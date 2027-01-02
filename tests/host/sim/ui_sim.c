@@ -1803,7 +1803,12 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))
+	uint8_t m = v->ch.mode, k = v->ch.kind;
+	if (!(k == CODEPLUG_KIND_NONE || (k == CODEPLUG_KIND_P25 && m == RADIO_MODE_P25) ||
+	      (k == CODEPLUG_KIND_NXDN && m == RADIO_MODE_NXDN) || (k == CODEPLUG_KIND_YSF && m == RADIO_MODE_YSF)))
+		return VFO_COPY_KIND;
+	if (m == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : m == RADIO_MODE_FM ? !(CONFIG_VFO && CONFIG_FM) :
+	    !(ui_svc_features() & (m == RADIO_MODE_P25 ? UI_FEAT_P25 : m == RADIO_MODE_NXDN ? UI_FEAT_NXDN : UI_FEAT_YSF)))
 		return VFO_COPY_NO_MODE;
 	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
 		return VFO_COPY_OUT_OF_BAND;
@@ -1822,10 +1827,14 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 		vfo_ts = v->ch.timeslot;
 		vfo_talk = v->dmr.target_id;
 		vfo_talk_private = v->dmr.target_private;
-	} else {
+	} else if (v->ch.mode == RADIO_MODE_FM) {
 		vfo_rx_tone = v->ch.rx_tone;
 		vfo_tx_tone = v->ch.tx_tone;
 	}
+#if CONFIG_YSF
+	if (v->ch.mode == RADIO_MODE_YSF)	// the DG-IDs in effect become the VFO's
+		sim_ysf_vfo = (ysf_chan_t){ .rx_dgid = v->ysf.rx_dgid, .tx_dgid = v->ysf.tx_dgid, .tx_vw = v->ysf.tx_vw };
+#endif
 	sim_vfo(true);
 	return VFO_COPY_OK;
 }

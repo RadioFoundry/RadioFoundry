@@ -313,29 +313,41 @@ void radio_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 	memcpy(out, r.callsign, sizeof r.callsign);
 }
 
-// The engine's configuration for channel ch at number (0: the VFO): a live stored YSF channel's tag gives the
-// DG-IDs (or the quick settings' DG-ID for it, for now), else the settings
-static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
+// Channel ch at number (0: the VFO): a live stored YSF channel's tag gives the DG-IDs and DN / VW (or the quick
+// settings' for it, for now), else the settings
+static void chan_params(const channel_t *ch, uint16_t number, uint8_t *rx_dgid, uint8_t *tx_dgid, bool *tx_vw)
 {
 	ysf_chan_t yc;
+
+	if (number != 0 && number == set.temp_chan) {
+		*rx_dgid = set.temp_rx_dgid;
+		*tx_dgid = set.temp_tx_dgid;
+		*tx_vw = set.temp_tx_vw;
+	} else if (number != 0 && ysf_chan_load(number, ch, &yc)) {
+		*rx_dgid = yc.rx_dgid;
+		*tx_dgid = yc.tx_dgid;
+		*tx_vw = yc.tx_vw;
+	} else {
+		*rx_dgid = set.rx_dgid;
+		*tx_dgid = set.tx_dgid;
+		*tx_vw = set.tx_vw;
+	}
+}
+
+void radio_ysf_vfo_copy(const channel_t *ch, uint16_t number)
+{
+	chan_params(ch, number, &set.rx_dgid, &set.tx_dgid, &set.tx_vw);
+}
+
+// The engine's configuration for channel ch at number (0: the VFO)
+static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
+{
 	bool weak;
 
 	memset(c, 0, sizeof *c);
 	c->silence = dmr_ambe_silence;
 	c->silence_vw = imbe_silence;
-	if (number != 0 && number == set.temp_chan) {
-		c->rx_dgid = set.temp_rx_dgid;
-		c->tx.dgid = set.temp_tx_dgid;
-		c->tx.vw = set.temp_tx_vw;
-	} else if (number != 0 && ysf_chan_load(number, ch, &yc)) {
-		c->rx_dgid = yc.rx_dgid;
-		c->tx.dgid = yc.tx_dgid;
-		c->tx.vw = yc.tx_vw;
-	} else {
-		c->rx_dgid = set.rx_dgid;
-		c->tx.dgid = set.tx_dgid;
-		c->tx.vw = set.tx_vw;
-	}
+	chan_params(ch, number, &c->rx_dgid, &c->tx.dgid, &c->tx.vw);
 	if (!radio_ysf_vw_can())
 		c->tx.vw = false;
 	c->tx.mr = YSF_MR_DIRECT;

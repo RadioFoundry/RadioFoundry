@@ -114,7 +114,7 @@ bool ui_svc_vox(bool on)
 // Outside the DMR block: an FM-only build has a VFO too, and the weak stub would refuse every copy as "no VFO"
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&v->ch, v->vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(&v->ch, v->channel_number, v->vfo);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}

@@ -1134,7 +1134,11 @@ static void copy_to_vfo(void)
 		break;
 	case VFO_COPY_NO_MODE:
 		ui_toast(view->ch.mode == RADIO_MODE_DMR ? TR(WHY_VFO_NO_DMR_IN_BUILD, "VFO: no DMR in this build") :
-			TR(WHY_VFO_NO_FM_IN_BUILD, "VFO: no FM in this build"));
+			view->ch.mode == RADIO_MODE_FM ? TR(WHY_VFO_NO_FM_IN_BUILD, "VFO: no FM in this build") :
+			TR(WHY_VFO_CHANNEL_KIND, "VFO: can't copy this channel"));
+		break;
+	case VFO_COPY_KIND:
+		ui_toast(TR(WHY_VFO_CHANNEL_KIND, "VFO: can't copy this channel"));
 		break;
 	case VFO_COPY_OUT_OF_BAND:
 		ui_toast(TR(VFO_WHY_OUTSIDE_BANDS, "VFO: frequency outside its bands"));
