@@ -42,7 +42,9 @@
 
 #define UHF_MIN_HZ		300000000u
 // The levels at Mic gain step 5 (hrc6000_mic_gain: 3 dB a step), as the init value 0xE4 = 0x27
-#define FM_MIC_GAIN		7
+// FM speech at 7 came out 16-18 dB over a commercial handheld's (SDR bench, two DM-1701s, UHF 12.5 kHz)
+#define FM_MIC_GAIN		3
+#define FM_INJECT_GAIN		7	// generated FM audio (uvf_fm_tx_inject): the PWM level is scaled for this gain
 #define DMR_MIC_GAIN		7
 #define I2C_TRIES		3
 #define I2C_TIMEOUT_MS		5
@@ -888,7 +890,7 @@ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	}
 	uvf_pwm_audio(pull);
 	count(hrc6000_codec_input(&r.modem, HRC6000_E0_MIC_P | HRC6000_E0_MIC_N));
-	count(hrc_set_mic_gain(&r.modem, FM_MIC_GAIN));	// the PWM level is scaled for this gain, not the user's Mic gain
+	count(hrc_set_mic_gain(&r.modem, FM_INJECT_GAIN));	// not the user's Mic gain
 	r.inject = true;
 	return true;
 }
