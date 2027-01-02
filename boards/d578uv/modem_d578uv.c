@@ -391,7 +391,7 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // calls is not known: a second call with the same LC could go unreported. The stack takes repeats as from a burst
 // modem. Bit 6 of bytes 1 and 3 and byte 4 are reserved in the Packet Interface document.
 // CARRIER_READY 2 (CR_READY below) goes out 40 ms after each transmission (rx_settle_ms). Chip 0's audio output, the
-// baseband's receive input, stays on in transmit (qa4818_tx_on), so its DC level has settled by then
+// baseband's receive input, stays on in transmit (fd6818_job_tx_on), so its DC level has settled by then
 #define CR_READY	2
 
 #if CONFIG_IMBE
@@ -532,7 +532,7 @@ void d578uv_modem_init(void)
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,
-// qa4818.h), that is the polarity the baseband gets on both bands. With 1, no call decodes
+// fd6818_job.h), that is the polarity the baseband gets on both bands. With 1, no call decodes
 void d578uv_modem_carrier(bool carrier)
 {
 	sct_board_carrier(carrier);

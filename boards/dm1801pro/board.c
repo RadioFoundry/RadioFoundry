@@ -66,15 +66,17 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2, KEY_SOS, KEY_AB, KEY_VFO_MR };
 static const char *const side_key_names[] = { "SK1", "SK2", "SOS", "A/B", "VFO/MR" };
 
-// The support info (docs/spec/support-info.md 2): the RF chip and the set-up this board drives it with; the HR_C7000
-// is the MCU line
+// The support info (docs/spec/support-info.md 2): the RF chip's ID and revision registers as start-up read
+// them; the HR_C7000 is the MCU line
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i != 0) {
 		return false;
 	}
 	*role = BOARD_HW_RF;
-	str_copy(buf, len, "FD6818 set-up B");
+	char t[BK48XX_ID_TEXT];
+	bk48xx_id_text(t, dm1801pro_rf_chip());
+	str_copy(buf, len, t);
 	return true;
 }
 

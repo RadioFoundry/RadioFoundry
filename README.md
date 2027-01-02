@@ -102,7 +102,7 @@ build switch ([build-config](docs/build-config.md)).
 
 **Across hardware.** One core runs on every radio, and never checks which radio it's on. A board file picks the chips
 and describes the bands, power levels, screen and keys. Today that's two MCUs (STM32F405, C-SKY CK803S), three DMR
-modems (HR_C5000, HR_C6000, HR_C7000) and four RF chips (AT1846S, BK4819, FD6818, SKY72310) under the same code.
+modems (HR_C5000, HR_C6000, HR_C7000) and five RF chips (AT1846S, BK4819, BK4829, FD6818, SKY72310) under the same code.
 
 **With the radios and software people already have.** We support the formats other radios use:
 
