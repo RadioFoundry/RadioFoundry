@@ -92,7 +92,7 @@ is `tools/bringup.py list --radio <id>`.
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ | ✕ | not written |
 | `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | pass, needs re-run | ✕ | off |
 | `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | not recorded | ✕ | not written |
-| `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | off | ✕ | not written |
+| `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | not recorded | ✕ | not written |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | not recorded | ✕ | off |
 | `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | fail | ✕ | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | ✕ | not recorded |
@@ -181,7 +181,7 @@ is `tools/bringup.py list --radio <id>`.
 | `air_raw` | off | off | off | off | off | off | off | off | off | off | off | off |
 | `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off | off | off | off | off |
-| `fota` | not written | not written | not written | not written | not written | not written | not written | not written | off | off | not written | not written |
+| `fota` | not written | not written | not written | not written | not written | not written | not written | not written | off | not recorded | not written | not written |
 | `fota_unsigned` | not written | not written | not written | not written | not written | not written | not written | not written | off | off | not written | not written |
 | `audio_probe` | off | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
@@ -292,8 +292,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ | ✕ | … |
 | `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ● | ✕ | ? |
 | `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | … | ● | ✕ | … |
-| `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ○ | ✕ | … |
-| `FOTA` | … | … | … | … | … | … | … | … | ○ | ○ | … | … |
+| `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ● | ✕ | … |
+| `FOTA` | … | … | … | … | … | … | … | … | ○ | ● | … | … |
 | `FOTA_UNSIGNED` | … | … | … | … | … | … | … | … | ○ | ○ | … | … |
 | `BT01` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ● | ✕ | ? |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ● | ✕ | ✕ |

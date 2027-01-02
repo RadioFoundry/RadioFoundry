@@ -23,7 +23,9 @@ BOARD_MODEM_PCM := y
 CONFIG_NAND_STORAGE ?= y
 # The Bluetooth module behind the option board, found by asking it at start (not every unit has it)
 CONFIG_BT ?= y
-BOARD_DEFAULT_OFF += BT_HOSTLINK	# Off by default: anyone paired over Bluetooth would get the debug link. Turn on in a custom build.
+# The computer link over Bluetooth (only a device the user allowed it to gets it) and updates over it or USB
+CONFIG_BT_HOSTLINK ?= y
+CONFIG_FOTA ?= y
 # Every language: the image with all of them uses about a fifth of the application's flash
 CONFIG_LANG_IT ?= y
 CONFIG_LANG_FR ?= y
