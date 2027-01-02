@@ -159,10 +159,12 @@ radio (2027-01-01):
   is pressed. That start reports `power`.
 - An install's restart and the debug link's reboot come back without a press. The reboot reports `software`,
   `debuglink` and `warm` 1, so the IAP loader left the restart cause's words alone.
+- Switched off, then the supply taken away and returned in under a second with the key up (2027-01-02): the radio
+  stays off.
 
 Unverified on the radio:
 
-- A watchdog restart, and a supply dip with the radio on or off.
+- A watchdog restart, and a supply dip with the radio on.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
   next press is a start with the key down.
 - That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
