@@ -36,6 +36,8 @@
 // Encoded frames waiting for the engine at most (320 ms), power of two; a mode takes fewer (imbeVoiceBegin). A YSF VW
 // transmission has 260 ms of air (preamble, header, the CSD3 in the first frame) ahead of the first block's speech
 #define IMBE_VOICE_TX_QUEUE	16
+#define IMBE_VOICE_SETTLE_MAX	10	// mic blocks (20 ms) at most sent as silence at key-up while the board's path settles
+#define IMBE_VOICE_SETTLE_STEP	300	// a block's two half means within this of each other: the path has settled
 
 typedef struct {
 	uint8_t seq;		// the call it belongs to
