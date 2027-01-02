@@ -227,6 +227,81 @@ static void test_encoder_idle(void)
 	CHECK(now - e.last_activity_ms == 0);	// holding a key counts as activity
 }
 
+// Every event since nev = 0 says dark (or not), and there is one
+static bool all_dark(bool dark)
+{
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].dark != dark) {
+			return false;
+		}
+	}
+	return nev > 0;
+}
+
+// The backlight is off when the key goes down and on two scans later, as the UI lights it while the key is held
+static void press_in_dark(uint8_t key, uint32_t ms)
+{
+	reset(0);
+	input_engine_set_dark(&e, true);
+	keys = 1u << key;
+	run(20, 0);
+	input_engine_set_dark(&e, false);
+	run(ms - 20, 0);
+}
+
+static void release(void)
+{
+	keys = 0;
+	run(30, 0);
+}
+
+// A key pressed with the backlight off (#2308): PRESS, LONG and REPEAT come once the light is on, and still say it
+static void test_dark(void)
+{
+	static const uint32_t held_ms[] = { 30, 80, 300, INPUT_LONG_MS + 100 };
+	for (unsigned i = 0; i < sizeof(held_ms) / sizeof(held_ms[0]); i++) {
+		press_in_dark(K_OK, held_ms[i]);
+		release();
+		CHECK(nev == 1 && all_dark(true));
+		nev = 0;			// the next press is an ordinary one
+		keys = 1u << K_OK;
+		run(100, 0);
+		release();
+		CHECK(nev == 1 && all_dark(false));
+	}
+	press_in_dark(K_UP, INPUT_LONG_MS + 5 * INPUT_REPEAT_MS);
+	CHECK(count(ACT_NAV_UP, GESTURE_REPEAT) >= 3 && all_dark(true));
+	// A second key pressed in the light while the first is still held
+	press_in_dark(K_OK, 100);
+	keys |= 1u << K_5;
+	run(50, 0);
+	release();
+	CHECK(nev == 2 && count(ACT_DIGIT_5, GESTURE_PRESS) == 1);
+	for (int i = 0; i < nev; i++) {
+		CHECK(evs[i].dark == (evs[i].action == ACT_SELECT));
+	}
+	// The backlight goes off while a key is down: pressed in the light
+	reset(0);
+	keys = 1u << K_OK;
+	run(50, 0);
+	input_engine_set_dark(&e, true);
+	release();
+	CHECK(nev == 1 && all_dark(false));
+	// The edges PTT and Monitor give the radio come as always
+	press_in_dark(K_PTT, 100);
+	release();
+	CHECK(nev == 2 && count(ACT_PTT, GESTURE_DOWN) == 1 && count(ACT_PTT, GESTURE_UP) == 1 && all_dark(true));
+	// The knob: the step that finds the backlight off, not the next
+	reset(0);
+	input_engine_set_dark(&e, true);
+	run(INPUT_SCAN_MS, 1);
+	CHECK(nev == 1 && all_dark(true));
+	nev = 0;
+	input_engine_set_dark(&e, false);
+	run(INPUT_SCAN_MS, 1);
+	CHECK(nev == 1 && all_dark(false));
+}
+
 // DTMF keys (radio-features.md 3.7): their edges go to the callback; a hold it takes sends no gestures
 static bool dtmf_take;
 static char dtmf_log[16];
@@ -355,6 +430,7 @@ int main(void)
 	test_chord();
 	test_held_at_start();
 	test_encoder_idle();
+	test_dark();
 	test_dtmf();
 	test_inject_late_scans();
 	printf("# inputTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

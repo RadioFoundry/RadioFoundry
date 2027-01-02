@@ -42,6 +42,8 @@ uint16_t input_long_ms(void);		// in effect now
 void input_set_ptt_block(bool blocked);
 // Keys locked: DTMF keys don't send during FM TX (radio-features.md 3.7)
 void input_set_dtmf_block(bool blocked);
+// The backlight is off (the UI task tells): a key pressed now has input_event_t.dark in all its events
+void input_set_dark(bool dark);
 // The key map in use (core/input/keyassign.c builds it): board.keymap_len entries, the board's keys in the board's
 // order with other actions. Copied; in effect once no key is held
 void input_set_keymap(const keymap_entry_t *map);

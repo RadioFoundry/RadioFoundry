@@ -2393,6 +2393,7 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
 static uint8_t sim_at = 0xFF;		// the pane the receiver is on
 static int8_t hop_next = -1;		// hop:a|b: the pane the receiver moves to just before the next key (-1: none)
+static bool pressed_dark;		// dark:<key>: the key events now sent say the backlight was off (input_event_t.dark)
 static void sim_tune(int pane);
 static radio_view_t sim_keep[2];
 static uint32_t sim_keep_target[2];
@@ -3116,7 +3117,7 @@ static void step(void)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
 		ptt_up_at = 0;
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, pressed_dark };
 		ui_app_key(&ev);
 		ptt(false);
 	}
@@ -3444,7 +3445,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			snprintf(err, len, "no encoder on this key map");
 			return false;
 		}
-		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1) };
+		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1), pressed_dark };
 		presses++;
 		ui_app_key(&ev);
 		advance(PRESS_MS);
@@ -3457,7 +3458,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			if (k->bit != K_SK2)
 				continue;
 			input_event_t ev = { lng ? k->long_action : k->short_action,
-					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, pressed_dark };
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
 			ui_app_key(&ev);
@@ -3479,7 +3480,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		if (a == ACT_MONITOR) {
 			// The radio gets the edge first, as on the radio (input_forward runs before the UI's queue, and the
 			// radio task outranks the UI): the UI reads the view the edge already changed
-			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0 };
+			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0, pressed_dark };
 			radio_req_monitor(true);
 			ui_app_key(&ev);
 			advance(lng ? LONG_MS : PRESS_MS);
@@ -3488,7 +3489,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			ui_app_key(&ev);
 			return true;
 		}
-		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, pressed_dark };
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
 			sim_tune(hop_next);
@@ -3736,6 +3737,12 @@ static bool run_token(char *t, char *err, size_t len)
 		*arg++ = 0;
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
+	if (strcmp(t, "dark") == 0 && arg != NULL) {	// a key pressed with the backlight off
+		pressed_dark = true;
+		bool ok = run_token(arg, err, len);
+		pressed_dark = false;
+		return ok;
+	}
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;
 		if (!on_map(ACT_PTT, false)) {
@@ -3743,7 +3750,7 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, pressed_dark };
 		ui_app_key(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -3753,7 +3760,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pttdown") == 0) {	// PTT held until pttup (for a look at the TX screen)
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, pressed_dark };
 		ui_app_key(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -3789,7 +3796,7 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "pttup") == 0) {
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, pressed_dark };
 		ui_app_key(&ev);
 		ptt(false);
 		advance(200);
@@ -3864,8 +3871,15 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[3] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0, pressed_dark };
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
+		ui_app_key(&ev);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "monhold") == 0) {	// a monitor key with Scan as its hold function: its long press (value 1)
+		input_event_t ev = { ACT_SCAN, GESTURE_LONG, 1, pressed_dark };
+		presses++;
 		ui_app_key(&ev);
 		advance(200);
 		return true;
@@ -4793,7 +4807,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "satdoneok") == 0) {
 		sim_satellite_predicting = false;
-		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
+		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0, pressed_dark };
 		presses++;
 		ui_app_key(&ev);
 		advance(200);

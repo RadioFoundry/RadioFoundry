@@ -258,6 +258,11 @@ void input_set_dtmf_block(bool blocked)
 	dtmf_blocked = blocked;
 }
 
+void input_set_dark(bool dark)
+{
+	input_engine_set_dark(&engine, dark);
+}
+
 uint16_t input_long_ms(void)
 {
 	return long_now;
@@ -371,7 +376,7 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 	}
 	taskEXIT_CRITICAL();
 	if (r == INPUT_INJ_OK) {
-		input_event_t ev = { .action = action, .gesture = gesture, .value = value };
+		input_event_t ev = { .action = action, .gesture = gesture, .value = value, .dark = engine.dark };
 		last_source = INPUT_SRC_HOST;
 		xQueueSend(events, &ev, 0);
 	}

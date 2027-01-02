@@ -44,12 +44,14 @@ typedef struct {
 	bool down;
 	bool long_done;		// LONG already sent for this hold
 	bool dtmf;		// this hold went to the DTMF callback (no gestures until it ends)
+	bool dark;		// the backlight was off when it went down
 } input_key_t;
 
 typedef struct {
 	const keymap_entry_t *keymap;
 	uint8_t keymap_len;
 	bool started;
+	volatile bool dark;	// input_engine_set_dark, from the UI task
 	uint32_t raw_prev;	// last raw sample (debounce: a bit counts once two samples agree)
 	uint32_t held;		// debounced mask
 	uint32_t ignore;	// keys held at start-up, ignored until released (no TX from a PTT held at power-on)
@@ -117,6 +119,9 @@ void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t 
 void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repeat_ms);
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
+// The backlight is off: the events of a key that goes down now say so (input_event_t.dark) until it is released, also
+// once the light is on
+void input_engine_set_dark(input_engine_t *e, bool dark);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
 
 #endif
