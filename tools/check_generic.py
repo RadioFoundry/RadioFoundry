@@ -59,6 +59,9 @@ FILE_REF = re.compile(r"[\w.+<>*-]*(?:/[\w.+<>*-]+)+/?|[\w+<>-]+\.(?:md|c|h|S|py
                       r"txt|html|map|log|csv|zip)\b")
 COPYRIGHT = re.compile(r"[ \t]*(?://|#)[ \t]+Copyright \(c\) [0-9]{4}(?:-[0-9]{4})? [^\r\n]+"
                        r"|[ \t]*<!--[ \t]+Copyright \(c\) [0-9]{4}(?:-[0-9]{4})? [^<>\r\n]+-->[ \t]*")
+DRIVER_BOARD_INC = re.compile(r'^\s*#\s*include\s+[<"](?:boards/|pins\.h"|platform\.h")')
+DRIVER_RF_PLAT_INC = re.compile(r'^\s*#\s*include\s+[<"](?:platform/|mcu_io\.h")')
+DRIVER_BOARD_IF = re.compile(r'^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*\bBOARD_')
 
 
 def name_pattern(name, strict_suffix=False, whole=False):
@@ -272,6 +275,12 @@ def check(root, radios, docs, part_of=None):
             if span:
                 exempt.update((n, g) for n in range(span[0], span[1] + 1))
         for n, line in enumerate(text.split("\n"), 1):
+            if path.startswith("drivers/") and os.path.splitext(path)[1] in (".c", ".h", ".inc"):
+                code = line.split("//", 1)[0]
+                if DRIVER_BOARD_INC.search(code) or DRIVER_BOARD_IF.search(code) or (
+                        path.startswith("drivers/rf/") and DRIVER_RF_PLAT_INC.search(code)):
+                    problems.append("%s:%d: driver depends on board or platform header/define (AGENTS.md rule 4)"
+                                    % (path, n))
             if COPYRIGHT.fullmatch(line):
                 continue
             # in docs a link names the radio whose page it is: a generic doc links feature-matrix.md, a radio's page
@@ -429,6 +438,20 @@ def self_test():
         put(ALLOW, "docs/spec/*.md#2-known-issues a glob\n")
         got = check(tmp, radios, docs, {"xr100b": "xr100"})
         ok(any("not a glob" in p for p in got), "a section entry with a glob fails: %s" % got)
+        os.remove(os.path.join(tmp, ALLOW))
+        os.remove(os.path.join(tmp, "docs/spec/audio.md"))
+        for bad_path, bad_line in (
+                ("drivers/rf/foo/foo.c", '#include "boards/xr100/pins.h"\n'),
+                ("drivers/rf/foo/foo.c", '#include "pins.h"\n'),
+                ("drivers/rf/foo/foo.c", '#include "mcu_io.h"\n'),
+                ("drivers/rf/foo/foo.c", '#ifdef BOARD_FOO\n#endif\n')):
+            put(bad_path, bad_line)
+            got = check(tmp, radios, docs, {"xr100b": "xr100"})
+            ok(any(p.startswith(bad_path + ":1: driver depends on board") for p in got),
+               "driver boundary rejects %r: %s" % (bad_line.strip(), got))
+        put("drivers/rf/foo/foo.c", '// comment mentioning BOARD_RF_CHIPS\n#include "rf/rfbus/rfbus.h"\n')
+        got = check(tmp, radios, docs, {"xr100b": "xr100"})
+        ok(got == [], "driver boundary allows clean rf driver: %s" % got)
     finally:
         shutil.rmtree(tmp)
     print("check_generic self-test %s (%d failure%s)" % ("PASSED" if not fails else "FAILED", len(fails),
