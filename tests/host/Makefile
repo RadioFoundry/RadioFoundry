@@ -1973,6 +1973,17 @@ hrc7000IrqStackTest: hrc7000IrqStackTest.c $(ROOT)/platform/hrc7000/irq_stack.h
 run: run-irqstack
 run-irqstack: hrc7000IrqStackTest
 	./hrc7000IrqStackTest
+
+TESTS += hrc7000GluePollTest
+# The modem task's poll against a task inside the engine (hrc7000GlueEngine.c: the slot engine)
+hrc7000GluePollTest: hrc7000GluePollTest.c hrc7000GlueHarness.h $(ROOT)/platform/hrc7000/dmr_glue.c hrc7000GlueEngine.c $(HRC7)/hrc7000_cach.c \
+		$(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CRC16) \
+		$(HRC7)/hrc7000_dmr.c $(CORE)/config.h $(wildcard $(HRC7)/*.h $(ROOT)/platform/hrc7000/*.h $(ROOT)/hal/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iwatchdog_stub -Wshadow -o $@ $(filter-out %/dmr_glue.c %/hrc7000_dmr.c,$(filter %.c,$^))
+run: run-hrc-gluepoll
+run-hrc-gluepoll: hrc7000GluePollTest
+	./hrc7000GluePollTest
+.PHONY: run-hrc-gluepoll
 .PHONY: run-irqstack
 
 # The host link's network personality: the IP gateway between a fake USB network interface and fake air ops (the
