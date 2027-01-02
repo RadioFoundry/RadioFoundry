@@ -947,6 +947,12 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, uint8_t *c)
 		    (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && !v->p25.tsys_ok)) {
 			sb_str(b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
 			*c = THEME_C_DIM;
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_LEAVING) {
+			sb_str(b, TR(HOME_STATE_P25T_LEAVING, "Leaving system"));
+			*c = THEME_C_DIM;
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_AFF) {
+			sb_str(b, TR(HOME_STATE_P25T_AFF, "Affiliating"));
+			*c = THEME_C_DIM;
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
 			sb_str(b, TR(HOME_STATE_P25T_WAIT, "Wait"));
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {

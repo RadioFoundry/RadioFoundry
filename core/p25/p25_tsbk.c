@@ -109,6 +109,12 @@ static int16_t offset(uint32_t sign, uint32_t mag)
 	return (int16_t)(sign ? (int32_t)mag : -(int32_t)mag);
 }
 
+// Read whole octets directly. Use arg for fields that cross octet boundaries.
+static uint16_t get16(const uint8_t *p)
+{
+	return (uint16_t)((p[0] << 8) | p[1]);
+}
+
 bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 {
 	memset(m, 0, sizeof *m);
@@ -128,30 +134,30 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	case P25_OP_GRP_V_GRANT:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.has_svc = true;
-		m->u.grant.svc = (uint8_t)arg(blk, 0, 8);
-		m->u.grant.ch = (uint16_t)arg(blk, 8, 16);
-		m->u.grant.tg = (uint16_t)arg(blk, 24, 16);
+		m->u.grant.svc = blk[2];
+		m->u.grant.ch = get16(blk + 3);
+		m->u.grant.tg = get16(blk + 5);
 		m->u.grant.src = arg(blk, 40, 24);
 		return true;
 	case P25_OP_GRP_V_UPDT:
 		m->kind = P25_TSBK_GRANT;
-		m->u.grant.ch = (uint16_t)arg(blk, 0, 16);
-		m->u.grant.tg = (uint16_t)arg(blk, 16, 16);
-		m->u.grant.ch2 = (uint16_t)arg(blk, 32, 16);
-		m->u.grant.tg2 = (uint16_t)arg(blk, 48, 16);
+		m->u.grant.ch = get16(blk + 2);
+		m->u.grant.tg = get16(blk + 4);
+		m->u.grant.ch2 = get16(blk + 6);
+		m->u.grant.tg2 = get16(blk + 8);
 		return true;
 	case P25_OP_GRP_V_UPDT_EXP:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.has_svc = true;
-		m->u.grant.svc = (uint8_t)arg(blk, 0, 8);
-		m->u.grant.ch = (uint16_t)arg(blk, 16, 16);	// channel (T): the site transmits there
-		m->u.grant.tg = (uint16_t)arg(blk, 48, 16);
+		m->u.grant.svc = blk[2];
+		m->u.grant.ch = get16(blk + 4);	// channel (T): the site transmits there
+		m->u.grant.tg = get16(blk + 8);
 		return true;
 	case P25_OP_UU_V_GRANT:
 	case P25_OP_UU_V_UPDT:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.unit = true;
-		m->u.grant.ch = (uint16_t)arg(blk, 0, 16);
+		m->u.grant.ch = get16(blk + 2);
 		m->u.grant.dst = arg(blk, 16, 24);
 		m->u.grant.src = arg(blk, 40, 24);
 		return true;
@@ -185,44 +191,50 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	}
 	case P25_OP_NET_STS_BCST:
 		m->kind = P25_TSBK_NET;
-		m->u.net.lra = (uint8_t)arg(blk, 0, 8);
+		m->u.net.lra = blk[2];
 		m->u.net.wacn = arg(blk, 8, 20);
 		m->u.net.sysid = (uint16_t)arg(blk, 28, 12);
-		m->u.net.ch = (uint16_t)arg(blk, 40, 16);
-		m->u.net.ssc = (uint8_t)arg(blk, 56, 8);
+		m->u.net.ch = get16(blk + 7);
+		m->u.net.ssc = blk[9];
 		return true;
 	case P25_OP_RFSS_STS_BCST:
 	case P25_OP_ADJ_STS_BCST:
 		m->kind = m->opcode == P25_OP_RFSS_STS_BCST ? P25_TSBK_RFSS : P25_TSBK_ADJ;
-		m->u.site.lra = (uint8_t)arg(blk, 0, 8);
+		m->u.site.lra = blk[2];
 		m->u.site.flags = (uint8_t)arg(blk, 8, 4);
 		m->u.site.sysid = (uint16_t)arg(blk, 12, 12);
-		m->u.site.rfss = (uint8_t)arg(blk, 24, 8);
-		m->u.site.site = (uint8_t)arg(blk, 32, 8);
-		m->u.site.ch = (uint16_t)arg(blk, 40, 16);
-		m->u.site.ssc = (uint8_t)arg(blk, 56, 8);
+		m->u.site.rfss = blk[5];
+		m->u.site.site = blk[6];
+		m->u.site.ch = get16(blk + 7);
+		m->u.site.ssc = blk[9];
 		return true;
 	case P25_OP_SCCB:
 		m->kind = P25_TSBK_SCCB;
-		m->u.sccb.rfss = (uint8_t)arg(blk, 0, 8);
-		m->u.sccb.site = (uint8_t)arg(blk, 8, 8);
-		m->u.sccb.ch[0] = (uint16_t)arg(blk, 16, 16);
-		m->u.sccb.ssc[0] = (uint8_t)arg(blk, 32, 8);
-		m->u.sccb.ch[1] = (uint16_t)arg(blk, 40, 16);
-		m->u.sccb.ssc[1] = (uint8_t)arg(blk, 56, 8);
+		m->u.sccb.rfss = blk[2];
+		m->u.sccb.site = blk[3];
+		m->u.sccb.ch[0] = get16(blk + 4);
+		m->u.sccb.ssc[0] = blk[6];
+		m->u.sccb.ch[1] = get16(blk + 7);
+		m->u.sccb.ssc[1] = blk[9];
 		return true;
 	case P25_OP_SCCB_EXP:
 		m->kind = P25_TSBK_SCCB;
-		m->u.sccb.rfss = (uint8_t)arg(blk, 0, 8);
-		m->u.sccb.site = (uint8_t)arg(blk, 8, 8);
-		m->u.sccb.ch[0] = (uint16_t)arg(blk, 16, 16);	// channel (T)
-		m->u.sccb.ssc[0] = (uint8_t)arg(blk, 48, 8);
+		m->u.sccb.rfss = blk[2];
+		m->u.sccb.site = blk[3];
+		m->u.sccb.ch[0] = get16(blk + 4);	// channel (T)
+		m->u.sccb.ssc[0] = blk[8];
 		return true;
 	case P25_OP_SYS_SRV_BCST:
 		m->kind = P25_TSBK_SYS_SRV;
 		m->u.svc.avail = arg(blk, 8, 24);
 		m->u.svc.supp = arg(blk, 32, 24);
-		m->u.svc.prio = (uint8_t)arg(blk, 56, 8);
+		m->u.svc.prio = blk[9];
+		return true;
+	case P25_OP_U_DE_REG_ACK:
+		m->kind = P25_TSBK_DEREG_ACK;
+		m->u.dereg.wacn = arg(blk, 8, 20);
+		m->u.dereg.sysid = (uint16_t)arg(blk, 28, 12);
+		m->u.dereg.id = arg(blk, 40, 24);
 		return true;
 	case P25_OP_U_REG_RSP:
 		m->kind = P25_TSBK_REG_RSP;
@@ -235,19 +247,25 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->kind = P25_TSBK_AFF_RSP;
 		m->u.aff.global = arg(blk, 0, 1) != 0;
 		m->u.aff.gav = (uint8_t)arg(blk, 6, 2);
-		m->u.aff.ann = (uint16_t)arg(blk, 8, 16);
-		m->u.aff.tg = (uint16_t)arg(blk, 24, 16);
+		m->u.aff.ann = get16(blk + 3);
+		m->u.aff.tg = get16(blk + 5);
 		m->u.aff.dst = arg(blk, 40, 24);
 		return true;
+	case P25_OP_ACK_RSP_FNE:
 	case P25_OP_DENY_RSP:
 	case P25_OP_QUE_RSP:
-		m->kind = m->opcode == P25_OP_DENY_RSP ? P25_TSBK_DENY : P25_TSBK_QUEUED;
-		m->u.rsp.aiv = arg(blk, 0, 1) != 0;
-		m->u.rsp.ex = arg(blk, 1, 1) != 0;
-		m->u.rsp.svc = (uint8_t)arg(blk, 2, 6);
-		m->u.rsp.reason = (uint8_t)arg(blk, 8, 8);
-		m->u.rsp.info = arg(blk, 16, 24);
+		m->u.rsp.aiv = (blk[2] & 0x80) != 0;
+		m->u.rsp.ex = (blk[2] & 0x40) != 0;
+		m->u.rsp.svc = blk[2] & 0x3F;
 		m->u.rsp.dst = arg(blk, 40, 24);
+		if (m->opcode == P25_OP_ACK_RSP_FNE) {
+			m->kind = P25_TSBK_ACK;
+			m->u.rsp.info = arg(blk, 8, 32);
+		} else {
+			m->kind = m->opcode == P25_OP_DENY_RSP ? P25_TSBK_DENY : P25_TSBK_QUEUED;
+			m->u.rsp.reason = blk[3];
+			m->u.rsp.info = arg(blk, 16, 24);
+		}
 		return true;
 	default:
 		m->kind = P25_TSBK_OTHER;
@@ -339,6 +357,12 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 32, 24, m->u.svc.supp);
 		arg_put(blk, 56, 8, m->u.svc.prio);
 		break;
+	case P25_TSBK_DEREG_ACK:
+		op = P25_OP_U_DE_REG_ACK;
+		arg_put(blk, 8, 20, m->u.dereg.wacn);
+		arg_put(blk, 28, 12, m->u.dereg.sysid);
+		arg_put(blk, 40, 24, m->u.dereg.id);
+		break;
 	case P25_TSBK_REG_RSP:
 		op = P25_OP_U_REG_RSP;
 		arg_put(blk, 2, 2, m->u.reg.rv);
@@ -353,6 +377,14 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 8, 16, m->u.aff.ann);
 		arg_put(blk, 24, 16, m->u.aff.tg);
 		arg_put(blk, 40, 24, m->u.aff.dst);
+		break;
+	case P25_TSBK_ACK:
+		op = P25_OP_ACK_RSP_FNE;
+		arg_put(blk, 0, 1, m->u.rsp.aiv);
+		arg_put(blk, 1, 1, m->u.rsp.ex);
+		arg_put(blk, 2, 6, m->u.rsp.svc);
+		arg_put(blk, 8, 32, m->u.rsp.info);
+		arg_put(blk, 40, 24, m->u.rsp.dst);
 		break;
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
@@ -389,6 +421,7 @@ void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 24, 16, m->tg);
 		arg_put(blk, 40, 24, m->src);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		arg_put(blk, 8, 20, m->wacn);
 		arg_put(blk, 28, 12, m->sysid);
@@ -418,6 +451,7 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 		m->tg = (uint16_t)arg(blk, 24, 16);
 		m->src = arg(blk, 40, 24);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		m->wacn = arg(blk, 8, 20);
 		m->sysid = (uint16_t)arg(blk, 28, 12);
@@ -432,7 +466,8 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 
 uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BYTES])
 {
-	uint16_t n = p25_blocks_syms(1);
+	// AABB-A 5, AABD-B 4.1.2.1: the rest of the slot is guard time for a standalone ISP.
+	uint16_t n = p25_block_end_sym(0);
 
 	p25_unit_begin(unit, n, nac, P25_DUID_TSDU, P25_SS_UNKNOWN);
 	p25_block_put(unit, 0, blk);
@@ -568,26 +603,27 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 		memcpy(normalized, b, sizeof b);
 		return true;
 	}
-	p25_tsbk_t m = { .opcode = h.opcode };
-	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
+	// Only the two status broadcasts reach here. Copy their outbound fields directly so the
+	// radio need not link the general TSBK generator used by the bench and host tests.
+	normalized[0] = h.opcode;
+	normalized[1] = 0;
+	normalized[2] = hdr[3];	// LRA
 	if (h.opcode == P25_OP_NET_STS_BCST) {
-		m.kind = P25_TSBK_NET;
-		m.u.net.lra = hdr[3];
-		m.u.net.sysid = sysid;
-		m.u.net.wacn = (uint32_t)data[0] << 12 | (uint32_t)data[1] << 4 | data[2] >> 4;
-		m.u.net.ch = (uint16_t)(data[3] << 8 | data[4]);
-		m.u.net.ssc = data[7];
+		// The 20-bit WACN and 12-bit system ID share an octet.
+		normalized[3] = data[0];
+		normalized[4] = data[1];
+		normalized[5] = (data[2] & 0xF0) | (hdr[4] & 0x0F);
+		normalized[6] = hdr[5];
+		normalized[7] = data[3];
+		normalized[8] = data[4];
+		normalized[9] = data[7];
 	} else {
-		m.kind = P25_TSBK_RFSS;
-		m.u.site.lra = hdr[3];
-		m.u.site.flags = (hdr[4] >> 4) & 1u;
-		m.u.site.sysid = sysid;
-		m.u.site.rfss = data[0];
-		m.u.site.site = data[1];
-		m.u.site.ch = (uint16_t)(data[2] << 8 | data[3]);
-		m.u.site.ssc = data[6];
+		normalized[3] = hdr[4] & 0x1F;	// active network flag and high system ID bits
+		normalized[4] = hdr[5];
+		memcpy(normalized + 5, data, 4);	// RFSS, site and outbound channel
+		normalized[9] = data[6];
 	}
-	p25_tsbk_make(&m, normalized);
+	p25_tsbk_seal(normalized);
 	return true;
 }
 

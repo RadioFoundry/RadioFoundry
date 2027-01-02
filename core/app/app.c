@@ -72,7 +72,7 @@ static void power_off(bool knob, bool switched)
 {
 	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
-	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
+	radio_req_power_off();		// then what has to go out before the supply drops (DMR or P25 deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
 	for (unsigned t = 0; t < RADIO_POWER_OFF_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);

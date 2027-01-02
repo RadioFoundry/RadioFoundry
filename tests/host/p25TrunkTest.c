@@ -542,15 +542,23 @@ static void testInbound(void)
 	// The unit: a one-block TSDU, status symbols "unknown"; through the receive side's decoder, clean and with errors
 	p25_isp_make(&m, b);
 	n = p25_isp_unit(unit, NAC, b);
-	CHECK(n == p25_blocks_syms(1) && n == 180, "inbound unit length %u", n);
+	CHECK(n == 158 && n == p25_block_end_sym(0), "inbound unit length %u", n);
 	CHECK(p25_nid_get(unit, &nac, &duid) == 0 && nac == NAC && duid == P25_DUID_TSDU, "inbound NID");
-	CHECK(p25_status_get(unit, 0) == P25_SS_UNKNOWN && p25_status_get(unit, 4) == P25_SS_UNKNOWN, "inbound status symbols");
+	CHECK(p25_status_get(unit, 0) == P25_SS_UNKNOWN && p25_status_get(unit, 3) == P25_SS_UNKNOWN, "inbound status symbols");
 	CHECK(p25_block_get(unit, 0, c) == 0 && memcmp(b, c, P25_TSBK_BYTES) == 0, "inbound block round trip");
 	for (unsigned k = 0; k < 4; k++)
 		p25_bits_put(unit, (uint16_t)(112 + 30 + 40 * k), 1, p25_bits_get(unit, (uint16_t)(112 + 30 + 40 * k), 1) ^ 1);
 	CHECK(p25_block_get(unit, 0, c) > 0 && memcmp(b, c, P25_TSBK_BYTES) == 0, "inbound block with 4 bit errors");
 	CHECK(p25_isp_parse(c, &g) && g.src == OUR_UNIT, "inbound block parsed after the errors");
 
+	// An independently assembled abbreviated ACK with extended target information (AABC-E 6.2.1.1).
+	blk_hand(b, 0x20, 0);
+	b[2] = 0xEC;
+	b[3] = 0xAB; b[4] = 0xCD; b[5] = 0xEF; b[6] = 0x01;
+	b[7] = 1; b[8] = 2; b[9] = 3;
+	p25_tsbk_seal(b);
+	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_ACK && q.u.rsp.svc == 0x2C && q.u.rsp.aiv && q.u.rsp.ex &&
+	      q.u.rsp.info == 0xABCDEF01u && q.u.rsp.dst == 0x010203, "extended address ACK");
 	// The answers
 	r = (p25_tsbk_t){ .kind = P25_TSBK_REG_RSP, .last = true, .u.reg = { .rv = P25_RV_DENY, .sysid = SYSID, .id = OUR_UNIT, .addr = 0x123456 } };
 	p25_tsbk_make(&r, b);
@@ -1061,6 +1069,23 @@ static void testFollowRxList(void)
 		p25_follow_tsbk(&f, b, NAC, now_ms);
 		CHECK((view(&f).state == P25_FOLLOW_VOICE) == want[i].followed, "group %u: state %u", want[i].tg,
 		      view(&f).state);
+		if (want[i].tg == 200) {
+			cfg.hold_ms = 3000;
+			cfg.ngroups = 1;
+			p25_follow_refilter(&f, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_VOICE, "group still listed stays on voice");
+			cfg.groups = groups + 1;
+			p25_follow_refilter(&f, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_CONTROL && !f.hold_tg && f.supergroup == 258,
+			      "removed group releases voice and hold but retains patch");
+			retune(&f);
+			mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 5555);
+			p25_follow_tsbk(&f, b, NAC, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 300, "replacement group heard immediately");
+			cfg.groups = groups;
+			cfg.ngroups = 2;
+			cfg.hold_ms = 0;
+		}
 		p25_follow_end(&f);
 	}
 }
@@ -1296,7 +1321,7 @@ static void testAccess(void)
 	CHECK(p25_follow_can_talk(&v, cfg.flags) == P25_TALK_NOT_REG, "not registered");
 	p25_follow_ptt(&f, false, now_ms);
 	// No answer: sent again twice, then a pause of P25_ACC_RETRY_MS, then a new round
-	run_ms(&f, 2 * (P25_ACC_ANSWER_MS + 4 * P25_ACC_GAP_MS));
+	run_ms(&f, 2 * (P25_ACC_ANSWER_MS + P25_ACC_RETRY_SPAN_MS + 20));
 	CHECK(nsends == 3 && view(&f).reg == P25_REG_WAIT, "two resends: %u", nsends);
 	run_ms(&f, P25_ACC_ANSWER_MS + 20);
 	v = view(&f);
@@ -1305,12 +1330,18 @@ static void testAccess(void)
 	CHECK(nsends == 3, "the pause");
 	run_ms(&f, 1600);
 	CHECK(nsends == 4 && view(&f).reg == P25_REG_WAIT, "the next round: %u", nsends);
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_U_REG_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 4 && view(&f).reg == P25_REG_WAIT, "registration ACK suppresses retry");
 	// Accepted: affiliation to the talk group, then ready
 	answer_reg(&f, P25_RV_ACCEPT);
 	run_ms(&f, 200);
 	m = last_isp();
 	CHECK(nsends == 5 && m.opcode == P25_ISP_GRP_AFF_REQ && m.tg == 100 && m.src == OUR_UNIT && m.sysid == SYSID &&
 	      view(&f).reg == P25_REG_AFF, "affiliation request");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_GRP_AFF_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 5 && view(&f).reg == P25_REG_AFF, "affiliation ACK suppresses retry");
 	answer_aff(&f, P25_RV_ACCEPT, 300);	// another group's answer: not ours
 	CHECK(view(&f).reg == P25_REG_AFF, "another group's affiliation ignored");
 	answer_aff(&f, P25_RV_ACCEPT, 100);
@@ -1326,6 +1357,11 @@ static void testAccess(void)
 	m = last_isp();
 	CHECK(nsends == 6 && m.opcode == P25_ISP_GRP_V_REQ && m.tg == 100 && m.src == OUR_UNIT && view(&f).req == P25_REQ_WAIT,
 	      "voice request");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_U_REG_REQ, 0);
+	CHECK(!f.acc.acked, "unrelated ACK ignored");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_GRP_V_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 6 && view(&f).req == P25_REQ_WAIT, "voice ACK is not a grant");
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4444);	// another unit's grant for our group: not ours
 	n = ntunes;
 	p25_follow_tsbk(&f, b, NAC, now_ms);
@@ -1432,6 +1468,9 @@ static void testAccess(void)
 		cc_unit_ss(&f, P25_SS_BUSY);
 	}
 	CHECK(nsends == n && view(&f).inb_busy > 0, "busy inbound: held back (%u)", view(&f).inb_busy);
+	cc_unit_ss(&f, P25_SS_UNKNOWN);
+	run_ms(&f, 100);
+	CHECK(nsends == n, "unknown does not release a busy channel");
 	cc_unit_ss(&f, P25_SS_IDLE);
 	run_ms(&f, 100);
 	CHECK(nsends == n + 1, "idle inbound: sent");
@@ -1463,6 +1502,55 @@ static void testAccess(void)
 	run_ms(&f, 15000);
 	CHECK(nsends == n && view(&f).req == P25_REQ_IDLE, "denied: silent");
 	p25_follow_ptt(&f, false, now_ms);
+	p25_follow_end(&f);
+
+	// Same registration, different groups. A stale reply for the previous selection cannot restore it.
+	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	run_ms(&f, 300);
+	answer_reg(&f, P25_RV_ACCEPT);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	n = nsends;
+	cfg.talk_group = 200;
+	p25_follow_reselect(&f, now_ms);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(nsends == n + 1 && last_isp().tg == 200 && !view(&f).aff_tg && view(&f).reg == P25_REG_AFF,
+	      "a different group replaces the old affiliation");
+	answer_aff(&f, P25_RV_REFUSED, 0);
+	CHECK(view(&f).reg == P25_REG_DENIED && !view(&f).aff_tg, "null-group refusal clears the prior affiliation");
+	cfg.talk_group = 100;
+	p25_follow_reselect(&f, now_ms);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(view(&f).reg == P25_REG_READY && nsends == n + 2, "new group after refusal");
+	uint8_t patch[12] = { 0, 0x90, 1, 2, 0, 100 };
+	p25_follow_tsbk(&f, patch, NAC, now_ms);
+	CHECK(f.supergroup == 258, "selected group joined a patch");
+	CHECK(p25_follow_deregister(&f, now_ms), "registered unit leaves");
+	run_ms(&f, 200);
+	m = last_isp();
+	CHECK(m.opcode == 0x2B && m.src == OUR_UNIT && m.sysid == SYSID && m.wacn == WACN, "deregistration identity");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 42);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "ignore a member grant during deregistration");
+	p25_follow_tsbk(&f, patch, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 258, 42);
+	b[0] = 2;
+	b[1] = 0x90;
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "ignore a regroup grant during deregistration");
+	answer_rsp(&f, P25_TSBK_ACK, 0x2B, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == n + 3 && view(&f).reg == P25_REG_LEAVING, "interim ACK stops retries");
+	p25_tsbk_t done = { .kind = P25_TSBK_DEREG_ACK, .u.dereg = { .wacn = WACN, .sysid = SYSID, .id = OUR_UNIT + 1 } };
+	answer(&f, &done);
+	CHECK(view(&f).reg == P25_REG_LEAVING, "ignore another unit's departure");
+	done.u.dereg.id = OUR_UNIT;
+	answer(&f, &done);
+	CHECK(view(&f).reg == P25_REG_OFF && !view(&f).aff_tg, "matching final ACK ends registration");
 	p25_follow_end(&f);
 
 	// Requests without registration (P25_FOLLOW_NO_REG); a send the caller refuses counts and is retried
@@ -2675,6 +2763,15 @@ static void testRegroup(void)
 	cmd[2] = 1;
 	p25_follow_tsbk(f, cmd, NAC, now_ms);
 	CHECK(!f->supergroup, "matching sequence removed");
+	// A receive-only group change never starts an affiliation, but the old patch still ends.
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	CHECK(f->supergroup == 258, "receive-only member joined a patch");
+	cfg.talk_group = 101;
+	p25_follow_reselect(f, now_ms);
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "new group ignores the old patch");
+	cfg.talk_group = 100;
+	p25_follow_reselect(f, now_ms);
 	cmd[2] = 0x61;
 	p25_follow_tsbk(f, cmd, NAC, now_ms);
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 42);
@@ -2721,8 +2818,8 @@ static void testExplicitStatus(void)
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
 	static p25_follow_t f;
 	p25_follow_cfg_t cfg = { .wacn = 0xABCDE, .sysid = 0x234, .nac = 0x123, .ncc = 1, .cc = cc, .unit_id = 0 };
-	uint8_t unit[512], norm[12];
-	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0x02, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
+	uint8_t unit[512], norm[12], expected[12];
+	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0xF2, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
 	// Synthetic payloads with precomputed, complemented MSB-first CRC-32 (seed zero).
 	uint8_t data[12] = { 0xAB, 0xCD, 0xE0, 0x12, 0x34, 0x56, 0x78, 0x90, 0x81, 0x14, 0x04, 0xEB };
 	uint8_t site[12] = { 0x02, 0x09, 0x12, 0x34, 0x56, 0x78, 0x90, 0, 0x7E, 0xC4, 0x8E, 0xB2 };
@@ -2736,6 +2833,9 @@ static void testExplicitStatus(void)
 	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit network status");
 	CHECK(m.kind == P25_TSBK_NET && m.u.net.wacn == 0xABCDE && m.u.net.sysid == 0x234 &&
 	      m.u.net.ch == 0x1234 && m.u.net.ssc == 0x90, "explicit network fields");
+	p25_tsbk_make(&(p25_tsbk_t){ .kind = P25_TSBK_NET, .u.net = { .lra = 7, .wacn = 0xABCDE,
+			.sysid = 0x234, .ch = 0x1234, .ssc = 0x90 } }, expected);
+	CHECK(!memcmp(norm, expected, sizeof norm), "explicit network status matches the standard block including CRC");
 	now_ms = 1000;
 	ntunes = nsends = 0;
 	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
@@ -2765,6 +2865,9 @@ static void testExplicitStatus(void)
 	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit RFSS status");
 	CHECK(m.kind == P25_TSBK_RFSS && m.u.site.rfss == 2 && m.u.site.site == 9 && m.u.site.sysid == 0x234 &&
 	      m.u.site.ch == 0x1234 && m.u.site.ssc == 0x90, "explicit site fields");
+	p25_tsbk_make(&(p25_tsbk_t){ .kind = P25_TSBK_RFSS, .u.site = { .lra = 7, .flags = 1,
+			.sysid = 0x234, .rfss = 2, .site = 9, .ch = 0x1234, .ssc = 0x90 } }, expected);
+	CHECK(!memcmp(norm, expected, sizeof norm), "explicit RFSS status matches the standard block including CRC");
 	p25_follow_unit(&f, &u, now_ms);
 	CHECK(view(&f).rfss == 2 && view(&f).site == 9, "explicit site reaches follower");
 

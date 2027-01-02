@@ -185,7 +185,7 @@ typedef enum {
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
 	RREQ_SETTINGS,		// radio_task.c: a pending value changed (arg: its bit, 0 the settings); never radio_sm_request
-	RREQ_POWER_OFF,		// switching off: ARS, Tier III deregistration (radio_power_off_busy until done); arg 1 = canceled
+	RREQ_POWER_OFF,		// switching off: deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)
 	RREQ_DMR_CC,		// DMR: arg = color code 0..15 (temporary)
@@ -432,6 +432,10 @@ typedef struct {
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
+	bool p25_keep, p25_pending, p25_power_off;
+	uint8_t p25_next_type;
+	uint16_t p25_next_index;
+	uint32_t p25_depart_ms;
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
 	bool p25_talk;			// the transmission runs on the voice channel granted to us
 #endif
@@ -743,8 +747,8 @@ extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its br
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
-// Switching off (RREQ_POWER_OFF): something still has to go out before the supply drops (the ARS deregistration, the
-// Tier III de-registration)
+// Switching off (RREQ_POWER_OFF): something still has to go out before the supply drops (ARS, Tier III
+// or P25 deregistration)
 bool radio_sm_power_off_busy(const radio_sm_t *sm);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
