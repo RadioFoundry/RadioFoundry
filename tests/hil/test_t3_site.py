@@ -88,8 +88,8 @@ Pass criteria:
   talkgroup (t3.state follow, t3.call_group 1, t3.call_dst not --t3-tg). A site with no such call meanwhile skips.
   The key again turns it off (dmr.hear_all_latch 0).
 - test_t3_cp_channel (radio_tx): the system from the codeplug instead (dmr-trunking-codeplug.md): a system record in
-  slot CP_SYS with --t3-system's identity, its control channel and a tag on the channel in use. Selecting the channel
-  starts the system (t3.sys CP_SYS + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
+  the last free slot (from CP_SYS down) with --t3-system's identity, its control channel and a tag on the channel in
+  use. Selecting the channel starts the system (t3.sys the slot + 1): within CAMP_S + REG_S it camps on --t3-rx-mhz and registers (t3.reg ok).
   Another channel of the zone (not of the system) de-registers first and then stops it within DEREG_S: t3.sys 0,
   t3.on 0, and the engine's last access t3.ax_svc deregister with t3.ax_result done (the site's Reg_Accepted). The
   channel's talkgroup is its contact's, so the channel in use must be a DMR channel whose contact the site serves.
@@ -185,7 +185,7 @@ HIB_HUNT_S = 45.0   # what is left of HIB_S idle, the site's Gen_Site_Params wit
 HIB_IDLE_S = 5.0    # hunting from the sleeping control channel: nothing sent, no fallback
 HIB_WAKE_S = 10.0   # entering with the site asleep: a listen pass, the wake's tries and its Aloha
 MODELS = ("tiny", "small", "large", "huge")
-CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
+CP_SYS = 7          # the last codeplug system slot: the cp tests write the last free one (the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
 
 
@@ -850,7 +850,7 @@ def test_t3_reg_list(trunk_tx, pytestconfig):
 
 @pytest.fixture
 def cp_system(trunk_tx, pytestconfig):
-    """A system in codeplug slot CP_SYS for the rig's site, and a tag making the channel in use one of its channels.
+    """A system in the last free codeplug slot (cp_system.sys) for the rig's site, and a tag making the channel in use one of its channels.
     Yields write(opts, needs_key): (re)writes the system with those options and selects the channel again. Everything written
     is removed after and the channel selected again"""
     radio, L = trunk_tx, trunk_tx.link
@@ -871,7 +871,10 @@ def cp_system(trunk_tx, pytestconfig):
             break
     else:
         skip("state", "no DMR channel in the zone in use: select a zone that has one")
-    keys = (CPKV_SYSTEM + CP_SYS, CPKV_SYS_CHAN + CP_CHAN, CPKV_CH_TAG + c - 1)
+    n = next((n for n in range(CP_SYS, -1, -1) if L.cpkv_get(CPKV_SYSTEM + n) is None), None)
+    if n is None:
+        skip("state", "every codeplug system slot is in use: the test won't write over the user's set-up")
+    keys = (CPKV_SYSTEM + n, CPKV_SYS_CHAN + CP_CHAN, CPKV_CH_TAG + c - 1)
     for k in keys:
         if L.cpkv_get(k) is not None:
             skip("state", f"codeplug key {k:#06x} is in use: the test won't write over the user's set-up")
@@ -886,13 +889,14 @@ def cp_system(trunk_tx, pytestconfig):
         L.cpkv_set(keys[0], DebugLink.t3_system_record("HIL site", s["model"], s["net"], par="a", cc=s["cc"],
                                                        opts=opts, own_id=s["own_id"], sites=(s["site"],),
                                                        needs_key=needs_key))
-        L.cpkv_set(keys[1], DebugLink.t3_chan_record(CP_SYS, s["lcn"], s["rx"], s["tx"], ctrl=True, hib=hib))
+        L.cpkv_set(keys[1], DebugLink.t3_chan_record(n, s["lcn"], s["rx"], s["tx"], ctrl=True, hib=hib))
         # base_own: the tag goes on the user's channel as it is, so removing the tag leaves it as it was
-        L.cpkv_set(keys[2], DebugLink.t3_tag_record(CP_SYS, ch.get("ch.name", ""), base_own=True))
+        L.cpkv_set(keys[2], DebugLink.t3_tag_record(n, ch.get("ch.name", ""), base_own=True))
         select()
         return s, other
 
     write.select = select       # back on the trunked channel, from the other
+    write.sys = n               # the slot written
     try:
         yield write
     finally:
@@ -909,7 +913,7 @@ def test_t3_cp_channel(trunk_tx, cp_system):
     s, other = cp_system(OPT_PRIVATE)
     try:
         v = wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok", CAMP_S + REG_S, "camped and registered")
-        assert num(v, "t3.sys") == CP_SYS + 1, f"t3.sys {v.get('t3.sys')}: not the codeplug's system"
+        assert num(v, "t3.sys") == cp_system.sys + 1, f"t3.sys {v.get('t3.sys')}: not the codeplug's system"
         assert v.get("t3.unavail") == "0", "a system with a control channel and no authentication is unavailable"
         assert num(v, "t3.rx_hz") == s["rx"], f"on {v.get('t3.rx_hz')} Hz, not the control channel"
         print(f"camped and registered from the codeplug: reason {num(v, 't3.ax_reason'):#04x}")
@@ -957,7 +961,7 @@ def test_t3_cp_unavailable(trunk_tx, cp_system):
     cp_system(OPT_PRIVATE, needs_key=True)
     L = trunk_tx.link
     try:
-        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == str(CP_SYS + 1), 3.0, "the channel's system")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.sys") == str(cp_system.sys + 1), 3.0, "the channel's system")
         assert v.get("t3.unavail") == "1", "authenticates without a key, yet available"
         assert v.get("t3.on") == "0", "an unavailable system started"
         sent0 = num(v, "t3.sent")
