@@ -577,14 +577,12 @@ transmit inhibited, or on a receive-only channel or system, the radio never wake
 A site that is already asleep when you turn the radio on, or pick one of its channels, sends nothing the radio could
 find. Mark its control channels **Hibernates** in the editor's system page: the radio then listens first, and when it
 hears nothing it wakes the marked control channels one after another and registers. If none answers, it goes to the
-fallback channel at once. In the system's **Hibernation** section you can choose:
+fallback channel at once. There it only listens for the site, every 10 seconds: it comes back when another radio
+wakes the site, or when you pick the system again (another channel and back, or the radio off and on). **PTT** on the
+fallback channel is a call on that channel; it doesn't wake the site.
 
-- **Wake on PTT only**: the radio never wakes the site by itself. It shows **Site asleep** until you press **PTT**,
-  and doesn't go to the fallback channel meanwhile.
-- **Retry**: when no marked control channel answered, wake them all again every so many minutes, also from the
-  fallback channel. Off, the radio on the fallback channel only listens for the site, every 10 seconds: it comes back
-  when another radio wakes the site, or when you pick the system again (another channel and back, or the radio off and
-  on). **PTT** on the fallback channel is a call on that channel; it doesn't wake the site.
+In the system's **Hibernation** section, **Wake on PTT only** keeps the radio from waking the site by itself. It
+shows **Site asleep** until you press **PTT**, and doesn't go to the fallback channel meanwhile.
 
 The radio can't tell a sleeping site from one out of range. If you carry it out of range while the site sleeps, it
 keeps searching and doesn't go to the fallback channel until you press **PTT**: the wake fails, and the fallback

@@ -43,7 +43,6 @@ The type's block:
 | 21 | 1 | Power save asked for at registration: 0 off, 1-7 = 1:2 to 1:128 |
 | 22 | 1 | Sites the radio may use: how many, 0 = any |
 | 23 | 16 | Those site values, u16 each, 8 at most (all 16 octets written when anything follows) |
-| 39 | 1 | Hibernation retry in minutes: no marked control channel (2) answered its wake, all are woken again this often; 0 = only when the system is entered again or on PTT ([dmr-trunking.md](dmr-trunking.md) 7.19). Absent: 0 |
 
 A system is **usable** when its block holds at least the 23 octets up to the site count, it has a control channel
 and, if flag bit 0 is set, a key. A block that ends inside the site values names the sites it holds. Option bits a

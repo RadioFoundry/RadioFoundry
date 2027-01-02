@@ -2108,8 +2108,6 @@
  "editor.t3.intro.hibernation": "Per i siti che spengono il canale di controllo quando nessuno lo usa. Segna quei canali di controllo come Iberna nell'elenco dei canali: una radio che non sente nulla li risveglia.",
  "editor.t3.opt.wakePttOnly": "Risveglia solo con PTT",
  "editor.t3.opt.wakePttOnly_help": "La radio risveglia un sito a riposo solo quando premi PTT, mai da sola quando scegli il sistema.",
- "editor.t3.hib_retry": "Riprova (minuti)",
- "editor.t3.hib_retry_help": "Se nessun canale di controllo segnato ha risposto, risvegliali tutti di nuovo con questa cadenza, anche dal canale di riserva. 0: solo quando scegli di nuovo il sistema o premi PTT.",
  "editor.t3.hibernates": "Iberna",
  "editor.t3.opt.noRoaming": "Resta su un sito",
  "editor.t3.opt.acceptStun": "Consenti lo stordimento remoto (stun)",

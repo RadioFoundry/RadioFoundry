@@ -4972,7 +4972,6 @@ static void t3_off(radio_sm_t *sm)
 	sm->t3_pending = false;
 	sm->t3_tagged = false;
 	sm->t3_fb = 0;
-	sm->t3_wake_retry_ms = 0;
 	sm->t3_fb_number = 0;
 	radio_t3v.sys = 0;
 	radio_t3v.unavail = false;
@@ -5043,7 +5042,6 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		return false;
 	}
 	sm->t3_fb = 0;
-	sm->t3_wake_retry_ms = 0;
 	radio_t3v.fallback = 0;
 	radio_t3v.unavail = false;
 	sm->t3_tagged = true;
@@ -5100,10 +5098,6 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 // To the fallback channel (12.5): the engine stops, the radio works the channel as any conventional one
 static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 {
-	uint32_t retry = t3_ms_wake_retry(&t3m, now_ms);
-	if (retry != 0) {
-		sm->t3_wake_retry_ms = retry;	// the engine stops: its retry goes on from here
-	}
 	t3_leave(sm);
 	if (sm->t3_fb == 0) {
 		radio_t3v.fallbacks++;
@@ -5132,10 +5126,6 @@ static void t3_fallback_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.fallback = 2;
 	t3_begin(sm, now_ms);
 	sm->t3_probe_ms = now_ms + RADIO_T3_PROBE_HUNT_MS;
-	if (sm->t3_wake_retry_ms != 0 && (int32_t)(now_ms - sm->t3_wake_retry_ms) >= 0) {
-		sm->t3_wake_retry_ms = 0;
-		(void)t3_ms_wake_all(&t3m, now_ms);	// the marked control channels woken again: the probe waits for them
-	}
 }
 
 static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
@@ -5898,7 +5888,6 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			load_trunked(sm, &ch);
 		}
 		sm->t3_fb = 0;
-	sm->t3_wake_retry_ms = 0;
 		dmr_reconfigure(sm);	// off a call again: the probe's listening ends
 		radio_t3v.fallback = 0;
 		radio_t3v.backs++;

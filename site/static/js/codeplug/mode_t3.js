@@ -7,7 +7,7 @@
 import { u8, u16, u32, s8, put16, put32, grow, hex, unhex } from "./modebytes.js";
 import { ID_MAX } from "./kv.js";
 
-export const T3_BLOCK = 40, T3_SITES = 8, T3_LCN = 4094, T3_CTRL = 4;
+export const T3_BLOCK = 39, T3_SITES = 8, T3_LCN = 4094, T3_CTRL = 4;
 
 // The network model's NET and site bits: tiny, small, large, huge
 export const NET_BITS = [9, 7, 4, 2];
@@ -26,7 +26,7 @@ export function newT3System() {
 	return {
 		model: 0, net: 0, category: "a", colorCode: 1, ...Object.fromEntries(Object.keys(OPTS).map((k) => [k, k === "privateCalls"])),
 		fallbackHold: 0, planBaseHz: 0, planFirstLcn: 0, planSep: 0, planTxLow: false, planNoLearn: false, planSplitHz: 0,
-		leaveDbm: 0, powerSave: 0, hibRetry: 0, sites: [],
+		leaveDbm: 0, powerSave: 0, sites: [],
 	};
 }
 
@@ -36,7 +36,7 @@ function decodeBlock(v) {
 		model: u8(v, 0) & 3, net: u16(v, 1), category: u8(v, 3) === 2 ? "b" : "a", colorCode: u8(v, 4) & 0x0F,
 		fallbackHold: u8(v, 7), planBaseHz: u32(v, 8), planFirstLcn: u16(v, 12), planSep: u8(v, 14) & 7,
 		planTxLow: (u8(v, 15) & 1) !== 0, planNoLearn: (u8(v, 15) & 2) !== 0, planSplitHz: u32(v, 16), leaveDbm: s8(v, 20),
-		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, hibRetry: v.length > 39 ? u8(v, 39) : 0, sites: [],
+		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, sites: [],
 	};
 	for (const [k, bit] of Object.entries(OPTS)) s[k] = (opts & bit) !== 0;
 	for (let i = 0; i < Math.min(u8(v, 22), T3_SITES); i++) s.sites.push(u16(v, 23 + 2 * i));
@@ -62,7 +62,6 @@ function encodeBlock(s, prev) {
 	v[22] = sites.length;
 	v.fill(0, 23, 39);
 	sites.forEach((x, i) => put16(v, 23 + 2 * i, x));
-	v[39] = s.hibRetry & 0xFF;
 	return v;
 }
 
@@ -141,7 +140,6 @@ export const t3System = {
 		{ key: "leaveDbm", label: "editor.t3.leave_dbm", help: "editor.t3.leave_dbm_help", ...range(-128, 127), section: "roaming" },
 		{ key: "fallbackHold", label: "editor.t3.fallback_hold", help: "editor.t3.fallback_hold_help", ...range(0, 255), section: "fallback" },
 		...optionFields("hibernation"),
-		{ key: "hibRetry", label: "editor.t3.hib_retry", help: "editor.t3.hib_retry_help", ...range(0, 255), section: "hibernation" },
 		...optionFields("commands"),
 		{ key: "planBaseHz", label: "editor.t3.plan_base", type: "freq", zero: true, section: "plan", help: "editor.t3.plan_base_help" },
 		{ key: "planFirstLcn", label: "editor.t3.plan_first", ...range(0, T3_LCN), section: "plan" },

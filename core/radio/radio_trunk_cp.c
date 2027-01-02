@@ -94,7 +94,6 @@ static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s,
 	s->allcall = (opts & T3_OPT_ALLCALL) != 0;
 	c->own_id = h.own_id <= CODEPLUG_DMR_ID_MAX ? h.own_id : 0;
 	s->fb_hold_s = v[7];
-	c->hib_retry_min = len > (int)BLOCK_SITES ? v[BLOCK_SITES] : 0u;
 	s->fb_chan = h.fb_chan;
 	s->fb_check = h.fb_check;
 	c->plan.fixed.base_hz = rd32(&v[8]);

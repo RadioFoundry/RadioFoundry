@@ -149,8 +149,8 @@ static bool hib_asleep(const t3_ms_t *ms, uint32_t now);
 static void set_tscc(t3_ms_t *ms, const t3_chan_t *c);
 
 // No TSCC heard (dmr-trunking.md 7.19): entering, a first pass listens (LISTEN); then the hunt walks the marked
-// control channels, each woken in turn (WAKE) until one answers; none did (FAILED): hunting as usual, woken again after
-// hib_retry_min. PARKED: on a marked one, not woken unasked (T3_OPT_HIB_PTT, or the radio may not send) until PTT
+// control channels, each woken in turn (WAKE) until one answers; none did (FAILED): hunting as usual, the fallback
+// channel at once. PARKED: on a marked one, not woken unasked (T3_OPT_HIB_PTT, or the radio may not send) until PTT
 enum { T3_COLD_NONE, T3_COLD_LISTEN, T3_COLD_WAKE, T3_COLD_FAILED, T3_COLD_PARKED };
 
 static bool hib_on(const t3_ms_t *ms)
@@ -326,8 +326,6 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 				continue;
 			}
 			ms->cold = T3_COLD_FAILED;	// none answered: the hunt, and the fallback channel, as for any lost
-			ms->cold_retry_ms = ms->cfg->hib_retry_min != 0 && !(ms->cfg->opts & T3_OPT_HIB_PTT) ?
-					    (now + ms->cfg->hib_retry_min * 60000u) | 1u : 0u;
 		}
 		if (ok) {
 			tune(ms, now, &c, 0, false);
@@ -3169,7 +3167,7 @@ bool t3_ms_hib(const t3_ms_t *ms)
 	return hib_on(ms);
 }
 
-// No TSCC heard: on entering (after the first pass), for PTT or the retry. From the first control channel the hunt
+// No TSCC heard: on entering (after the first pass), or for PTT. From the first control channel the hunt
 // walks the marked ones, each woken in turn (WAKE), until one answers; where the radio may not wake them unasked, it
 // parks on the first instead (PARKED, PTT walks them from it). A refused registration carries no wake: FAILED
 static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
@@ -3181,7 +3179,6 @@ static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
 	ms->cold = !may_wake(ms) || ms->deregistered || (!ask && (ms->cfg->opts & T3_OPT_HIB_PTT)) ? T3_COLD_PARKED :
 		   ms->reg == T3_REG_DENIED ? T3_COLD_FAILED : T3_COLD_WAKE;
 	ms->cold_left = ms->cfg->nctrl_all != 0 ? ms->cfg->nctrl_all : ms->cfg->nctrl;
-	ms->cold_retry_ms = 0;
 	ms->hib_known = false;
 	ms->ctrl_due = false;
 	ms->hunt_idx = 0;
@@ -3216,30 +3213,9 @@ bool t3_ms_unanswered(const t3_ms_t *ms)
 	return ms->cold == T3_COLD_FAILED;
 }
 
-bool t3_ms_wake_all(t3_ms_t *ms, uint32_t now)
-{
-	if (ms->state != T3_HUNT || hib_hunt(ms)) {
-		return false;
-	}
-	cold_begin(ms, now, false);
-	return ms->cold == T3_COLD_WAKE;
-}
-
 bool t3_ms_waking(const t3_ms_t *ms)
 {
 	return ms->cold == T3_COLD_WAKE;
-}
-
-uint32_t t3_ms_wake_retry(const t3_ms_t *ms, uint32_t now)
-{
-	if (ms->cold == T3_COLD_FAILED) {
-		return ms->cold_retry_ms;
-	}
-	if ((ms->cold == T3_COLD_WAKE || ms->cold == T3_COLD_PARKED) && ms->cfg->hib_retry_min != 0 &&
-	    !(ms->cfg->opts & T3_OPT_HIB_PTT)) {
-		return (now + ms->cfg->hib_retry_min * 60000u) | 1u;	// cut short (PTT, a refused wake): the next
-	}
-	return 0;
 }
 
 bool t3_ms_listening(const t3_ms_t *ms)
@@ -3363,10 +3339,6 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 	case T3_HUNT:
 		if (may_wake(ms) && hib_wake(ms, now)) {
 			break;	// waking the TSCC hunted from: it holds the hunt
-		}
-		if (ms->cold == T3_COLD_FAILED && ms->cold_retry_ms != 0 && !before(now, ms->cold_retry_ms) &&
-		    ms->ax.state == T3_AX_IDLE) {
-			cold_begin(ms, now, false);	// hib_retry_min: woken again
 		}
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
 			if (ms->cold == T3_COLD_LISTEN && ms->cold_left == 0) {

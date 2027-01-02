@@ -970,18 +970,14 @@ channels (`t3.cold`):
   one the radio doesn't tune, never is. A radio whose registration was refused has none to carry the wakes: none is
   woken, as if none answered. The fallback channel's hold time doesn't run during the first pass or the wakes.
 - **None answers:** the radio hunts as for a lost TSCC and goes to the fallback channel at once, not after its hold
-  time: the wakes showed there is no site to wait for. The system's retry (`hib_retry_min`, minutes, 0 never) wakes
-  them all again after that long: hunting, or from the fallback channel at its first probe after it (12.5), the probe
-  lasting until the wakes end. Wakes cut short (PTT on the fallback channel, a wake refused) are tried again after the
-  same time. Otherwise selecting the system again wakes them, or PTT while hunting (below). On the fallback channel
-  PTT is a call there (12.5) and its probes only listen (`t3_ms_look`), so without the retry only another radio's
-  wake, or selecting the system again, brings the radio back.
-- **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due, the
-  retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
-  until PTT. A radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX
-  inhibit, a critical battery) parks it on that control channel too: the registration's retry, every 30 s
-  (`T3_REG_RETRY_MS`), wakes it once it may, or, with Wake on PTT only, PTT does. On a probe from the fallback channel
-  the radio goes back to it instead, and the retry above wakes them again.
+  time: the wakes showed there is no site to wait for. Selecting the system again wakes them again, or PTT while
+  hunting (below). On the fallback channel PTT is a call there (12.5) and its probes only listen (`t3_ms_look`), so
+  only another radio's wake, or selecting the system again, brings the radio back.
+- **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due). The
+  radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel, until PTT. A
+  radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX inhibit, a
+  critical battery) parks it on that control channel too: the registration's retry, every 30 s (`T3_REG_RETRY_MS`),
+  wakes it once it may, or, with Wake on PTT only, PTT does.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
   with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
@@ -1276,7 +1272,7 @@ says "Fallback".
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
 | When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s); at once when no marked control channel answered its wake on entering (7.19); never while it hunts from a hibernating TSCC or wakes the marked ones |
-| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`). The first look after the system's wake retry (7.19) wakes the marked control channels too, and lasts until they answer or all fail |
+| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`). It only listens: it wakes no hibernating site (7.19) |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |
 | PTT while looking | back to the fallback channel at once: PTT talks there |

@@ -17916,10 +17916,9 @@ static void t3_cold_chan(uint8_t n, uint8_t marks)
 	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
 }
 
-static void t3_cold_enter(uint8_t marks, uint8_t marks2, uint16_t opts, uint8_t hold_s, uint8_t retry_min)
+static void t3_cold_enter(uint8_t marks, uint8_t marks2, uint16_t opts, uint8_t hold_s)
 {
 	t3_cp_zone(T3_OPT_PRIVATE | opts, hold_s, 6, "Other");
-	kv_t3_patch((uint16_t)(CODEPLUG_KEY_SYSTEM + 0), CODEPLUG_SYS_HDR + 39, retry_min, CODEPLUG_SYS_HDR + 40);
 	kv_t3_patch(CODEPLUG_KEY_SYS_CHAN + 0, 3, (uint8_t)(marks << 4), 0);
 	if (marks2 != 0xFF) {
 		t3_cold_chan(1, marks2);
@@ -17938,7 +17937,7 @@ static void test_t3_hibernate_cold(void)
 {
 	// Marked (the user's): woken after the first pass, then registered once its Aloha is back
 	t3_site_reg = true;
-	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	t3_cold_enter(1, 0xFF, 0, 30);
 	sim.wake_repeater_on_csbk = true;	// (after the zone's start, which resets the modem)
 	run(300);
 	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 1);	// the first pass first: nothing sent
@@ -17955,7 +17954,7 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// Two marked, neither answers: each woken in turn, then the fallback channel at once, not after its hold time
-	t3_cold_enter(1, 1, 0, 30, 0);
+	t3_cold_enter(1, 1, 0, 30);
 	uint32_t first = 0, second = 0;
 	unsigned fb = radio_t3v.fallbacks;
 	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
@@ -17971,10 +17970,12 @@ static void test_t3_hibernate_cold(void)
 	}
 	CHECK(first == T3_RX_HZ && second == T3_HIB_CC2_HZ && t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS);
 	CHECK(radio_t3v.fallback == 1 && radio_t3v.fallbacks == fb + 1);
+	run(200000);	// and the fallback channel's probes only listen: nothing woken again
+	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback != 0);
 	t3_cp_done();
 
 	// Marked, and awake when entered: found on the first pass, nothing woken
-	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	t3_cold_enter(1, 0xFF, 0, 30);
 	sim.repeater = true;
 	sim.ticks_only = true;
 	t3_site_run(1500);
@@ -17982,13 +17983,13 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// Not marked: nothing woken on entering, and the fallback channel after its hold time as before
-	t3_cold_enter(0, 0xFF, 0, 3, 0);
+	t3_cold_enter(0, 0xFF, 0, 3);
 	run(5000);
 	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 0 && radio_t3v.fallback == 1);
 	t3_cp_done();
 
 	// Woken only by PTT (system option): parked on the marked one showing it asleep, no fallback channel; PTT wakes it
-	t3_cold_enter(1, 0xFF, T3_OPT_HIB_PTT, 3, 0);
+	t3_cold_enter(1, 0xFF, T3_OPT_HIB_PTT, 3);
 	run(6000);
 	CHECK(t3_bs_act() == 0 && radio_t3v.fallback == 0 && radio_t3v.hib && sm.view.t3.asleep);
 	sim.wake_repeater_on_csbk = true;
@@ -18005,9 +18006,9 @@ static void test_t3_hibernate_cold(void)
 	sim.wake_repeater_on_csbk = false;
 	t3_cp_done();
 
-	// Woken only by PTT, and neither marked one answers the press: the fallback channel at once, and the retry never
-	// wakes them unasked
-	t3_cold_enter(1, 1, T3_OPT_HIB_PTT, 30, 1);
+	// Woken only by PTT, and neither marked one answers the press: the fallback channel at once, and nothing wakes them
+	// unasked after
+	t3_cold_enter(1, 1, T3_OPT_HIB_PTT, 30);
 	run(6000);
 	req(RREQ_PTT, 1);
 	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
@@ -18021,7 +18022,7 @@ static void test_t3_hibernate_cold(void)
 
 	// Registered on an unmarked control channel that goes quiet: PTT wakes the marked one, with the call; unanswered,
 	// the fallback channel at once
-	t3_cold_enter(0, 1, 0, 30, 0);
+	t3_cold_enter(0, 1, 0, 30);
 	sim.repeater = true;
 	sim.ticks_only = true;
 	t3_site_run(900);
@@ -18052,7 +18053,7 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// TX inhibited: nothing sent; parked on it, shown asleep and not wakeable
-	t3_cold_enter(1, 0xFF, 0, 3, 0);
+	t3_cold_enter(1, 0xFF, 0, 3);
 	radio_settings_t set = sm.set;
 	set.tx_inhibit = true;
 	radio_sm_set_settings(&sm, &set, now);
@@ -18062,20 +18063,8 @@ static void test_t3_hibernate_cold(void)
 	radio_sm_set_settings(&sm, &set, now);
 	t3_cp_done();
 
-	// Retry (block byte 39, minutes): from the fallback channel, the first probe after it wakes them again
-	t3_cold_enter(1, 0xFF, 0, 30, 1);
-	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
-		run(10);
-	}
-	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);
-	run(50000);
-	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);	// not before the minute
-	run(RADIO_T3_PROBE_MS + 20000);		// the first probe after it
-	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS);
-	t3_cp_done();
-
 	// Nothing marked: PTT while searching wakes nothing and doesn't take the fallback channel before its hold time
-	t3_cold_enter(0, 0, 0, 30, 0);
+	t3_cold_enter(0, 0, 0, 30);
 	run(2000);
 	req(RREQ_PTT, 1);
 	run(3000);
@@ -18086,7 +18075,7 @@ static void test_t3_hibernate_cold(void)
 
 	// Camped on a marked control channel that goes quiet without saying it would hibernate: lost, as any, the
 	// fallback channel after its hold time (only the entry's wakes and PTT use the marks)
-	t3_cold_enter(1, 0xFF, 0, 3, 0);
+	t3_cold_enter(1, 0xFF, 0, 3);
 	sim.repeater = true;
 	sim.ticks_only = true;
 	t3_site_run(900);
@@ -18101,7 +18090,7 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// A hold shorter than the first pass: the marked one is still woken before the fallback channel
-	t3_cold_enter(0, 1, 0, 1, 0);
+	t3_cold_enter(0, 1, 0, 1);
 	for (int i = 0; i < 800 && radio_t3v.fallback == 0 && t3_bs_act() == 0; i++) {
 		run(10);
 	}
@@ -18111,7 +18100,7 @@ static void test_t3_hibernate_cold(void)
 	// More control channels than one list holds (T3_CTRL_MAX), only the sixth marked: the pass listens to all, then
 	// that one is woken
 	memcpy(t3_cold_more, (const uint8_t[]){ 0, 0, 0, 1, T3_COLD_NONE }, 5);
-	t3_cold_enter(0, 0, 0, 30, 0);
+	t3_cold_enter(0, 0, 0, 30);
 	uint32_t at = now;
 	for (int i = 0; i < 1500 && t3_bs_act() == 0; i++) {
 		run(10);
@@ -18127,7 +18116,7 @@ static void test_t3_hibernate_cold(void)
 	// Registered on an unmarked one; two marked, neither answers PTT: each woken with the registration it carries,
 	// then the fallback channel
 	memcpy(t3_cold_more, (const uint8_t[]){ 1, T3_COLD_NONE }, 2);
-	t3_cold_enter(0, 1, 0, 30, 0);
+	t3_cold_enter(0, 1, 0, 30);
 	sim.repeater = true;
 	sim.ticks_only = true;
 	t3_site_run(900);
@@ -18158,7 +18147,7 @@ static void test_t3_hibernate_cold(void)
 
 	// Woken on entering, later the site says it will hibernate and goes quiet: PTT's wake there that goes unanswered
 	// is refused and the hunt goes on, as for any hibernating TSCC (no entry wakes again, no fallback channel at once)
-	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	t3_cold_enter(1, 0xFF, 0, 30);
 	sim.wake_repeater_on_csbk = true;
 	for (int i = 0; i < 500 && !sim.repeater; i++) {
 		run(10);
@@ -18188,7 +18177,7 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// Two marked; the first one's carrier comes up but no Aloha follows: the second is woken too, not skipped
-	t3_cold_enter(1, 1, 0, 30, 0);
+	t3_cold_enter(1, 1, 0, 30);
 	sim.wake_repeater_on_csbk = true;	// the outbound up, idle bursts only
 	uint32_t woke_at[4] = { 0 };
 	unsigned nwoke = 0;
@@ -18206,7 +18195,7 @@ static void test_t3_hibernate_cold(void)
 
 	// Registration refused earlier; PTT while hunting finds no registration to carry the wakes: none answered, the
 	// fallback channel at once, not stuck shown asleep
-	t3_cold_enter(0, 1, 0, 30, 0);
+	t3_cold_enter(0, 1, 0, 30);
 	sim.repeater = true;
 	sim.ticks_only = true;
 	t3_site_run(900);
@@ -18230,7 +18219,7 @@ static void test_t3_hibernate_cold(void)
 	t3_cp_done();
 
 	// TX inhibited on entering, then allowed: the park is tried again, the marked one woken, then the fallback channel
-	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	t3_cold_enter(1, 0xFF, 0, 30);
 	set = sm.set;
 	set.tx_inhibit = true;
 	radio_sm_set_settings(&sm, &set, now);
@@ -18242,42 +18231,6 @@ static void test_t3_hibernate_cold(void)
 		run(10);
 	}
 	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback == 1);
-	t3_cp_done();
-
-	// Retry: PTT on the fallback channel while a probe's wakes run cuts them short, and a later probe wakes them again
-	t3_cold_enter(1, 0xFF, 0, 30, 1);
-	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
-		run(10);
-	}
-	run(50000);
-	for (int i = 0; i < 4000 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS; i++) {
-		run(10);
-	}
-	CHECK(t3_bs_act() > DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.cold == 2);
-	req(RREQ_PTT, 1);
-	run(500);
-	req(RREQ_PTT, 0);
-	CHECK(radio_t3v.fallback == 1);
-	acts = t3_bs_act();
-	run(60000 + RADIO_T3_PROBE_MS + 20000);
-	CHECK(t3_bs_act() > acts);
-	t3_cp_done();
-
-	// Retry: a probe's wake refused (TX inhibit) keeps the retries: once allowed, a later probe wakes them
-	t3_cold_enter(1, 0xFF, 0, 30, 1);
-	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
-		run(10);
-	}
-	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);
-	set = sm.set;
-	set.tx_inhibit = true;
-	radio_sm_set_settings(&sm, &set, now);
-	run(60000 + RADIO_T3_PROBE_MS + 20000);
-	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback == 1);	// refused: nothing sent
-	set.tx_inhibit = false;
-	radio_sm_set_settings(&sm, &set, now);
-	run(60000 + RADIO_T3_PROBE_MS + 20000);
-	CHECK(t3_bs_act() > DMR_CALL_WAKEUP_ATTEMPTS);
 	t3_cp_done();
 
 	t3_site_reg = false;
