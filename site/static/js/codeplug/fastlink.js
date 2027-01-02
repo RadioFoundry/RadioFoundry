@@ -4,7 +4,7 @@
 // CRC-32 and moved as LZ4 streams. transport.js uses it when the radio lists CPS_FAST; the open-firmware CPS stays the
 // way for everything else. Addresses are image addresses, as in transport.js: the radio adds its base.
 
-import { frame, parseFrames } from "../flasher/link.js";
+import { LinkError, frame, parseFrames } from "../flasher/link.js";
 import { decodeBlock, encodeBlock } from "../flasher/lz4.js";
 import { concat, crc32, le32, sleep, u16le, u32le } from "../flasher/bytes.js";
 import { note } from "../diag.js";
@@ -18,6 +18,12 @@ export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAG
 const WINDOW = 8;		// DATA requests in flight (3.6)
 const FORMAT_LZ4 = 1, FORMAT_BLANK = 2, FORMAT_PATCH = 3;
 export const BLANK_CRC = 0xF154670A;
+const STATE = { OPEN: 1, BLOCK: 2, COMMITTING: 3 };	// STATUS (3.5)
+const SESSION_MS = 10000;	// the radio ends a session this long after its last request (3.4)
+const SAME_MS = 1500;		// an answer to which radio this is: short, so that a session outlives the question
+const inSession = (st) => st.state === STATE.OPEN || st.state === STATE.BLOCK;
+// Write sessions this page may have left open: chip UID -> when the last request the radio answered went out
+const left = new Map();
 
 export class FastError extends Error {
 	constructor(what, status, reason = 0) {
@@ -40,6 +46,64 @@ export class FastLink {
 		this.requests = 0;
 		this.patched = 0;	// blocks sent as patches
 		this.encoded = new WeakMap();	// block bytes -> { base, out }: the plan's encode, used again by the write
+		this.radio = null;	// { board, uid } of the radio this link was made for (settle)
+		this.sent = 0;		// when the last request that was answered went out
+	}
+
+	// Whether the radio on the line is still this.radio, by its board and chip UID. False too when it doesn't answer or
+	// has no UID to tell it by
+	async same() {
+		if (!this.radio?.uid) return false;
+		const { link } = this, timeout = link.timeout;
+		link.timeout = Math.min(timeout, SAME_MS);
+		try {
+			for (let n = 0; n < 3; n++) {
+				try {
+					return (await link.version()).board === this.radio.board && (await link.chip())?.uid === this.radio.uid;
+				} catch (e) {
+					if (!(e instanceof LinkError)) throw e;
+				}
+			}
+			return false;
+		} finally {
+			link.timeout = timeout;
+		}
+	}
+
+	// Before anything else on a new connection to radio: a write cut off earlier may have left its session open or its
+	// commit running (3.8). A session is ended only when this page opened it. Any other may be another host's work:
+	// nothing is sent for as long as the radio keeps an abandoned one. waiting() is called when this takes more than a
+	// moment, and what it returns once it is over. False when the commit didn't end in its time: the codeplug isn't whole
+	async settle(radio, waiting = () => () => {}) {
+		this.radio = radio;
+		let over = null, st = null;
+		const mine = Date.now() - (left.get(radio.uid) ?? -Infinity) < SESSION_MS;
+		try {
+			st = await this.status();
+			if (inSession(st) && mine) {
+				await this.abort();
+				st = await this.status();
+			}
+			if (inSession(st)) {
+				note("a write session is open on the radio: waiting for its end");
+				over = waiting();
+				await sleep(SESSION_MS + 500);
+				st = await this.status();
+			}
+			if (!inSession(st)) left.delete(radio.uid);	// ours is over: the next one is another host's
+			const until = Date.now() + 5000 + st.blocks * 2000;
+			while (st.state === STATE.COMMITTING && Date.now() < until) {
+				over ??= waiting();
+				await sleep(100);
+				st = await this.status();
+			}
+		} catch (e) {
+			if (!(e instanceof FastError)) throw e;
+			note("the radio's write session is unknown", { error: e.message });
+		} finally {
+			over?.();
+		}
+		return st?.state !== STATE.COMMITTING;
 	}
 
 	next() {
@@ -73,8 +137,10 @@ export class FastLink {
 			const f = frame(CMD, seq, Uint8Array.from(payload));
 			this.wire += f.length;
 			this.requests++;
+			const at = Date.now();
 			await this.s.write(f);
 			const [r] = await this.answers([seq], timeout);
+			if (r) this.sent = at;
 			// a radio that went away while it was asked (unplugged, restarted) is a lost connection, as a write to it
 			// would say (link.js SerialStream.write), not a radio that won't answer
 			if (!r && this.s.lost) throw new DOMException("The device has been lost.", "NetworkError");
@@ -143,15 +209,16 @@ export class FastLink {
 		throw new FastError("read", "changing", 0);
 	}
 
-	// A lost answer may mean the session opened, and a second BEGIN would be refused: end it and open it again
+	// A lost answer may mean the session opened, and a second BEGIN would be refused: end it and open it again. Not on
+	// another radio, swapped in since: the write planned for the first one would go to it
 	async begin(staged) {
 		let d;
 		try {
 			d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
 		} catch (e) {
 			if (!lostAnswer(e)) throw e;
+			if (!(await this.abort())) throw e;
 			note("fast write: BEGIN answer lost, session ended and opened again");
-			await this.abort();
 			d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
 		}
 		return u16le(d, 0);
@@ -228,8 +295,10 @@ export class FastLink {
 			const all = concat(...frames);
 			this.wire += all.length;
 			this.requests += frames.length;
+			const at = Date.now();
 			await this.s.write(all);
 			const got = await this.answers(seqs);
+			if (got.some(Boolean)) this.sent = at;
 			if (got.some((r) => !r || r.status !== 0)) return false;
 		}
 		return true;
@@ -257,11 +326,21 @@ export class FastLink {
 		return { state: d[0], mode: d[1], blocks: u16le(d, 2), copied: u16le(d, 4), reason: d[6] };
 	}
 
+	// End the session this link opened. Only on a radio that is still the same one: after a swap, a session there is
+	// someone else's. One that may still be open is kept in mind for the next connection (settle). False when the radio
+	// is gone, is another one or has no chip UID to tell it by
 	async abort() {
+		const uid = this.radio?.uid, at = this.sent;
+		let same = false;
 		try {
+			same = await this.same();
+			if (!same) throw new FastError("abort", "not the same radio");
 			await this.op("abort", [OP.ABORT]);
+			left.delete(uid);
 		} catch {
-			// nothing open, or the radio gone: the session times out by itself
+			// the radio gone, or a commit running: a session left open times out by itself
+			if (uid) left.set(uid, at);
 		}
+		return same;
 	}
 }
