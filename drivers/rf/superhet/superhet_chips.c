@@ -8,10 +8,8 @@
 #include "rf/bk48xx/bk48xx_io.h"
 
 #define ID_TRIES	3u
-#define ID_RESET_MS	100u		// soft reset, this long, release, this long, read again
 #define REG_ID		0x00
-#define ID_RESET	0x8000u
-#define REG_PAGE	0x7F		// the FD6818 family's page select: page 0 before the reset
+#define REG_PAGE	BK48XX_ID_PAGE	// the FD6818 family's page select
 
 superhet_chip_t superhet_chip_kind(uint16_t id, bool lo)
 {
@@ -36,11 +34,7 @@ uint16_t superhet_chip_identify(rfbus_t *bus, bool lo, superhet_chip_t *kind)
 		if (*kind != SUPERHET_CHIP_NONE || i + 1u == ID_TRIES) {
 			break;	// no reset after the last read: nothing reads after it
 		}
-		rfbus_write(bus, REG_PAGE, 0);
-		rfbus_write(bus, REG_ID, ID_RESET);
-		rfbus_delay_ms(bus, ID_RESET_MS);
-		rfbus_write(bus, REG_ID, 0x0000);
-		rfbus_delay_ms(bus, ID_RESET_MS);
+		bk48xx_id_reset(bus);
 	}
 	return id;
 }

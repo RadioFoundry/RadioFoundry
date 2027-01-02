@@ -16,6 +16,7 @@ typedef enum { LOCK_ALWAYS, LOCK_B_ONLY, LOCK_NEVER } lock_t;	// classic section
 
 static lock_t lock;
 static uint16_t first_id;
+static bool settle;
 static rfbus_fake_t rf;
 
 // 0x0C bit 9, the synthesizer lock: set-up B writes 0x37 with bit 15 set, set-up A without
@@ -39,6 +40,10 @@ static uint8_t detect(uint16_t id, uint16_t rev, lock_t l, bk48xx_t *fd)
 	rf.regs[0x34] = 0x00F0;
 	rf.read_hook = lock_hook;
 	rf.id_after_resets = first_id != 0 ? 1 : 0;
+	if (settle) {
+		rf.settle_ms = 10;
+		rf.settle_id = first_id;
+	}
 	lock = l;
 	bk48xx_id_t chip;
 	return rfchip_detect(fd, &rf.bus, &dm32_bk4829_setup, &chip);
@@ -53,6 +58,10 @@ int main(void)
 	first_id = 0x4809;
 	CHECK(detect(0x4819, 0x0006, LOCK_ALWAYS, &fd) == RFCHIP_A);
 	CHECK(detect(0x4829, 0x238B, LOCK_B_ONLY, &fd) == RFCHIP_B);
+	settle = true;		// the chip answers garbled for 10 ms after the reset's release: the read after it waits
+	CHECK(detect(0x4819, 0x0006, LOCK_ALWAYS, &fd) == RFCHIP_A);
+	CHECK(detect(0x4829, 0x238B, LOCK_B_ONLY, &fd) == RFCHIP_B);
+	settle = false;
 	first_id = 0;
 	CHECK(detect(0x0000, 0x0000, LOCK_ALWAYS, &fd) == RFCHIP_A);
 	CHECK(detect(0xFFFF, 0xFFFF, LOCK_B_ONLY, &fd) == RFCHIP_B);
