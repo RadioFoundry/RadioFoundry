@@ -34,7 +34,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rfchip_db25d.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "rf/bk4819/bk4819.h"
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
@@ -56,7 +56,7 @@
 #endif
 // FM TX tone level, the tone generator's gain (0..127): the stock single tone's 0x30 (48)
 #ifndef DB25D_TX_TONE_GAIN
-#define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
+#define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_DEFAULT
 #endif
 // Speaker volume steps 1..RADIO_VOLUME_MAX -> the AF DAC gain nibble (register 0x48 bits 3:0): the nibble rises with
 // the step, step 1 = 0 up to DB25D_VOL_GAIN_TOP at the top step; with 16 steps and TOP 15 that is nibble = step - 1.
@@ -878,7 +878,7 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 	// FM only: in DMR the noise reading doesn't follow the signal (gotchas 17.3), and the hotspot's listen-before-talk
 	// reads this squelch
 	bool carrier = mode != RADIO_MODE_FM
-		       || (fd ? fd6818_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
+		       || (fd ? bk48xx_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
 			      : (last_css_raw & BK4819_CSS_SQ_LINK) != 0u);
 	return carrier ? n : RADIO_SQL_NO_CARRIER;	// no carrier: over every level's close line, level 1's too
 }
@@ -903,7 +903,7 @@ static void status(radio_status_t *st)
 	db25d_main_status(&last_rssi_raw, &last_noise_raw, &last_css_raw);
 	// Both chip kinds read RSSI at their input as half dB with a 160 dB offset. The squelch compares that reading with
 	// the page's thresholds, which are at the main chip too; the radio reports it at the antenna
-	int16_t chip_dbm = bk4819_rssi_dbm(last_rssi_raw);
+	int16_t chip_dbm = bk48xx_rssi_dbm(last_rssi_raw);
 	st->rssi_dbm = db25d_rssi_antenna_dbm(rx_hz, chip_dbm);
 	st->noise = sql_noise(chip_dbm);
 	st->carrier = false;

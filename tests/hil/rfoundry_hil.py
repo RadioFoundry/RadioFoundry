@@ -1061,6 +1061,8 @@ class Radio:
             current = self.view(["channel"])
             if any(current.get(key, "none:0") != tones[which]
                    for which, key in ((1, "ch.tx_tone"), (2, "ch.rx_tone"))):
+                if self.core().get("mode") != "fm":     # the radio takes a tone only in FM; the mode goes back below
+                    self._req_until(lambda: self.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "FM VFO")
                 set_tones(tones)
             want = (str(hz), tx)
             if (self.core().get("rx_hz"), self.core().get("tx_hz")) != want:

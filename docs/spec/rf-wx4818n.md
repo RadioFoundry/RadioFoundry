@@ -3,7 +3,7 @@
 
 # WX4818N-class RF transceiver
 
-The WX4818N class is a VHF/UHF FM transceiver on the same 3-wire bus as the QA4818N class (`drivers/rf/qa4818`), with
+The WX4818N class is a VHF/UHF FM transceiver on the same 3-wire bus as the QA4818N class (the FD6818 family's 0x7813 part, [rf-fd6818.md](rf-fd6818.md)), with
 a different address format and register set. The driver is `drivers/rf/wx4818n`. A radio uses each chip as a
 transceiver (receives at an IF, transmits on the channel) or as a local oscillator (LO) for one, as with the QA4818N.
 Which radios carry the chip: [feature matrix](../feature-matrix.md).
@@ -36,7 +36,7 @@ A board whose slots may hold either class probes each chip alone, the QA4818N cl
 
 | Step | Writes and reads | Answer |
 |---|---|---|
-| QA4818N (`qa4818_probe`) | 0x7F = 0, then up to 101 times: read 0x00, 1 ms | 0x7813 |
+| QA4818N (`fd6818_job_probe`) | 0x7F = 0, then up to 101 times: read 0x00, 1 ms | 0x7813 |
 | WX4818N (`wx4818n_probe`) | 0x50 = 1, 0x58 = 0xF1F0, then up to 101 times: 0x57 = 0xA888, 1 ms, read 0x57, 1 ms | 0xA888 read back |
 
 A chip that answers the first probe answers at once (one read). The worst case, an empty slot, costs about 300 ms.

@@ -4,18 +4,18 @@
 #include "bk4819.h"
 #include "bk4819_superhet.h"
 
-static bk4819_tone_t tone(superhet_tone_t t)
+static bk48xx_tone_t tone(superhet_tone_t t)
 {
 	switch (t) {
-	case SUPERHET_TONE_CTCSS: return BK4819_TONE_CTCSS;
-	case SUPERHET_TONE_DCS: return BK4819_TONE_DCS;
-	case SUPERHET_TONE_DCS_INV: return BK4819_TONE_DCS_INV;
-	default: return BK4819_TONE_NONE;
+	case SUPERHET_TONE_CTCSS: return BK48XX_TONE_CTCSS;
+	case SUPERHET_TONE_DCS: return BK48XX_TONE_DCS;
+	case SUPERHET_TONE_DCS_INV: return BK48XX_TONE_DCS_INV;
+	default: return BK48XX_TONE_NONE;
 	}
 }
 
-static void idle(void *c) { bk4819_set_state(c, BK4819_STATE_IDLE); }
-static void rx(void *c) { bk4819_set_state(c, BK4819_STATE_RX); }
+static void idle(void *c) { bk4819_set_state(c, BK48XX_STATE_IDLE); }
+static void rx(void *c) { bk4819_set_state(c, BK48XX_STATE_RX); }
 static void to_if(void *c, uint32_t if_hz) { bk4819_set_freq(c, if_hz); }	// idles first
 static void bandwidth(void *c, bool wide) { bk4819_set_bandwidth(c, wide ? BK4819_BW_25K : BK4819_BW_12K5); }
 static void rx_tone(void *c, superhet_tone_t t, uint16_t v) { bk4819_set_rx_tone(c, tone(t), v); }
@@ -27,7 +27,7 @@ static void af(void *c, superhet_af_t a)
 
 static void af_gain(void *c, uint8_t g) { bk4819_set_af_gain(c, g); }
 
-// The stock deviation and sub-audio words; the PA gain register stays at the value set at start-up
+// The deviation and sub-audio words (BK4819_TX_DEV_*, BK4819_SUBAUDIO_TX_*); the PA gain keeps its start-up value
 static void tx_prepare(void *c, superhet_tone_t t, uint16_t v, uint32_t hz, uint8_t pa_gain)
 {
 	(void)hz;
@@ -68,7 +68,7 @@ static void dmr_tx_prepare(void *c, uint8_t pa_gain)
 	bk4819_dmr_tx_prepare(c);
 }
 
-static void burst(void *c, uint32_t hz, bool tx) { bk4819_burst_tune(c, hz, tx ? BK4819_STATE_TX_MAIN : BK4819_STATE_RX); }
+static void burst(void *c, uint32_t hz, bool tx) { bk4819_burst_tune(c, hz, tx); }
 static void gpio(void *c, uint8_t pin, bool high) { bk4819_gpio(c, pin, high); }
 
 const superhet_main_ops_t bk4819_superhet_main = {

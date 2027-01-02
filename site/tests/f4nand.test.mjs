@@ -12,8 +12,10 @@ import { randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, GFX, MEM_SPI, OP, SCREEN_FACTORY } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
 import { FrameError, Stub, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
-import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
-import { BackupError, readRadio } from "../static/js/flasher/backup.js";
+import { FakeGd32Radio, FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
+import { BackupError, makeBundle, openBundle, readRadio } from "../static/js/flasher/backup.js";
+import { f4LoaderReader } from "../static/js/flasher/readers.js";
+import { Link } from "../static/js/flasher/link.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const fb = JSON.parse(readFileSync(join(DIR, "flash-boards.json"), "utf8"));
@@ -135,6 +137,87 @@ test("nand: the backup saves the whole NAND the loader reports as nand.bin", asy
 	const p = parts.find((x) => x.what === "nand");
 	assert.ok(p && p.file === "nand.bin" && p.complete && equal(p.data, nand));
 	assert.deepEqual(calls, [["spi", 0, nand.length]]);
+});
+
+test("nand: a backup through the loader names in backup.json what it couldn't read", async () => {
+	const f4b = fb.f4stub.boards[NAND[0]], json = JSON.parse(readFileSync(join(DIR, "f4-stub.json"), "utf8"));
+	const sim = new FakeGd32Stub({ flash: randomBytes(rng(1), 0x100000), nandSize: 0x40000 });
+	for (let a = 0; a < sim.nandSize; a += 4096) sim.nand[a] = randomBytes(rng(a + 5), 4096);
+	const port = new FakeGd32Radio({ stub: sim, running: true, ram: 0x8000 });
+	const make = () => f4LoaderReader(new Link(port), { stubJson: async () => json, reopen: async () => port, board: f4b, nandParts: fb.nand_parts });
+	const what = { internal: false, spi: "none", security: false, nand: true };
+	const whole = (await readRadio(link, board, radio, { what, readers: [make()] })).find((x) => x.what === "nand");
+	assert.ok(whole.complete && whole.doubtful === 0);
+	for (let a = 0; a < sim.nandSize; a += 4096) assert.ok(equal(whole.data.subarray(a, a + 4096), sim.nand[a]));
+
+	port.mode = "firmware";
+	sim.busyAt.add(0x5000);
+	const reader = make();
+	const parts = await readRadio(link, board, radio, { what, readers: [reader] });
+	assert.equal(parts.find((x) => x.what === "nand").doubtful, 4096);
+	assert.match(reader.log("v1"), /blocks not read: 0x00005000/);
+	const { meta } = await openBundle(await makeBundle({ radio: { board: NAND[0], name: "x" }, firmware_now: { kind: "rfoundry" } }, parts));
+	const p = meta.parts.find((x) => x.what === "nand");
+	assert.equal(p.complete, false);
+	assert.deepEqual(p.unread, ["0x00005000"]);
+});
+
+test("nand: a backup whose radio went away and didn't come back says so, and the page has nothing to wait for", async () => {
+	const f4b = fb.f4stub.boards[NAND[0]], json = JSON.parse(readFileSync(join(DIR, "f4-stub.json"), "utf8"));
+	const what = { internal: false, spi: "none", security: false, nand: true };
+	const backup = async (progress, opts = {}) => {
+		const sim = new FakeGd32Stub({ flash: randomBytes(rng(1), 0x100000), nandSize: 0x40000 });
+		const port = new FakeGd32Radio({ stub: sim, running: true, ram: 0x8000 });
+		const write = port.write.bind(port);
+		port.write = async (b) => {
+			if (port.lost) throw new DOMException("The device has been lost.", "NetworkError");
+			return write(b);
+		};
+		const reader = f4LoaderReader(new Link(port), { stubJson: async () => json, reopen: async () => { if (port.lost) throw new Error("no port"); return port; },
+			board: f4b, nandParts: fb.nand_parts, reconnectMs: 50, ...opts });
+		const away = [];
+		reader.onAway = (x) => away.push(x);
+		let resets = 0;	// stub frames once the progress hook acted (port.acted): the debug link's before don't count
+		const sent = port.write;
+		port.write = async (b) => {
+			if (port.acted && b[0] === 0x02 && b[1] === OP.RESET) resets++;
+			return sent(b);
+		};
+		const failed = await readRadio(link, board, radio, { what, readers: [reader], progress: (part, d) => progress(port, sim, d) }).then(() => null, (e) => e);
+		return { reader, away, failed, resets };
+	};
+	const lost = await backup((port, sim, d) => { if (d >= 0x10000) port.acted = port.lost = true; });
+	assert.match(lost.failed?.message || "", /stopped answering at 0x[0-9A-F]{8} and didn't come back/);
+	assert.deepEqual([lost.away, lost.reader.used, lost.reader.returning], [[true], true, false]);
+	// an error with the radio still there: it is restarted into RadioFoundry, and the page waits for that
+	const other = await backup((port, sim, d) => {
+		if (d < 0x10000) return;
+		port.acted = true;
+		throw new Error("the page failed");
+	});
+	assert.match(other.failed?.message || "", /the page failed/);
+	assert.deepEqual([other.reader.used, other.reader.returning], [true, true]);
+	assert.ok(other.resets > 0, "restarted into RadioFoundry");
+	// another radio answers after the line came back: it isn't restarted, and the page waits for nothing
+	let swapped = false;
+	const swap = await backup((port, sim, d) => {
+		if (d < 0x10000 || swapped) return;
+		swapped = port.acted = port.lost = true;
+		sim.uid = sim.uid.map((x) => x ^ 1);
+		setTimeout(() => { port.lost = false; }, 100);
+	});
+	assert.match(swap.failed?.message || "", /another radio answers/);
+	assert.deepEqual([swap.reader.returning, swap.resets], [false, 0]);
+});
+
+test("nand: the loader's reader reads an SPI NAND whole, never a part of it", async () => {
+	const f4b = fb.f4stub.boards[NAND[0]], json = JSON.parse(readFileSync(join(DIR, "f4-stub.json"), "utf8"));
+	const sim = new FakeGd32Stub({ flash: randomBytes(rng(1), 0x100000), nandSize: 0x40000 });
+	const port = new FakeGd32Radio({ stub: sim, running: true, ram: 0x8000 });
+	const reader = f4LoaderReader(new Link(port), { stubJson: async () => json, reopen: async () => port, board: f4b, nandParts: fb.nand_parts });
+	assert.equal(await reader.open(), true);
+	await assert.rejects(reader.read("spi", 0x1000, 0x1000), /an SPI NAND is read whole/);
+	await reader.close();
 });
 
 test("nand: without the loader the backup of the NAND fails, it doesn't save a partial one", async () => {
