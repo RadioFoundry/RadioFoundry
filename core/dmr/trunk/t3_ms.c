@@ -3260,9 +3260,11 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		    ms->ax.svc == T3_SVC_DEREGISTER || ms->killed) {
 			return false;
 		}
-		bool alarm = ms->ax.emergency || (ms->ax.svc == T3_SVC_STATUS && (ms->ax.status == T3_STATUS_EMERGENCY ||
-										  ms->ax.status == T3_STATUS_EMERGENCY_CANCEL));
-		if ((ms->cfg->opts & T3_OPT_HIB_PTT) && ms->cold != T3_COLD_WAKE && !is_voice(ms->ax.svc) && !alarm) {
+		// (a registration here is PTT's, t3_ms_register_now: the unasked ones are held back before they start)
+		bool asked = is_voice(ms->ax.svc) || ms->ax.svc == T3_SVC_REGISTER || ms->ax.emergency ||
+			     (ms->ax.svc == T3_SVC_STATUS && (ms->ax.status == T3_STATUS_EMERGENCY ||
+							      ms->ax.status == T3_STATUS_EMERGENCY_CANCEL));
+		if ((ms->cfg->opts & T3_OPT_HIB_PTT) && ms->cold != T3_COLD_WAKE && !asked) {
 			finish(ms, now, T3_RES_NOT_ALLOWED);	// Wake on PTT only: data, a status or ARS wakes nothing
 			return false;
 		}
@@ -3276,8 +3278,9 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		}
 	}
 	if (!before(now, ms->ax.tc_deadline)) {
-		if (ms->cold == T3_COLD_WAKE) {
-			wake_failed(ms, now);	// walking the marked ones, this one's channel busy throughout: the next
+		if (ms->cold == T3_COLD_WAKE || ms->wake == T3_HIB_SENT || ms->wake == T3_HIB_UP) {
+			// Sent and unanswered by now; or walking the marked ones, this one's channel busy throughout: the next
+			wake_failed(ms, now);
 			return false;
 		}
 		ms->wake = T3_HIB_NONE;

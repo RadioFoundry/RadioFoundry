@@ -942,13 +942,13 @@ def test_t3_cp_hibernate(trunk_tx, cp_system, hib_site):
         wait_t3(trunk_tx, lambda x: x.get("t3.on") == "0", DEREG_S, "the system stopped on another channel")
         time.sleep(HIB_S + 5)   # idle: the site asleep
         cp_system.select()
-        v = wait_t3(trunk_tx, lambda x: x.get("t3.on") == "1", 3.0, "the system started again")
-        wakes0 = num(v, "t3.wakes")
+        wait_t3(trunk_tx, lambda x: x.get("t3.on") == "1", 3.0, "the system started again")
         r = wait_t3(trunk_tx, lambda x: x.get("t3.reg") == "ok" and x.get("t3.state") == "camped",
                     CAMP_S + HIB_WAKE_S + REG_S, "woken and registered on entering")
-        assert num(r, "t3.wakes") > wakes0 and r.get("t3.fallback") == "0" and r.get("t3.cold") == "0", \
-            f"wakes {r.get('t3.wakes')} (from {wakes0}), fallback {r.get('t3.fallback')}, cold {r.get('t3.cold')}"
-        print(f"woken on entering: {num(r, 't3.wakes') - wakes0} wake(s)")
+        # (the count starts at 0 with the system, and the wake may begin before the start is seen)
+        assert num(r, "t3.wakes") >= 1 and r.get("t3.fallback") == "0" and r.get("t3.cold") == "0", \
+            f"wakes {r.get('t3.wakes')}, fallback {r.get('t3.fallback')}, cold {r.get('t3.cold')}"
+        print(f"woken on entering: {num(r, 't3.wakes')} wake(s)")
     except AssertionError:
         print("t3 view:", L.view(list(secs)))
         raise

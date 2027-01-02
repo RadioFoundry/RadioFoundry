@@ -1841,6 +1841,20 @@ static void test_hib_wake_fails(void)
 		CHECK(nwake == (k == 0 ? 0u : 1u) && (k != 0 || ms.ax.result == T3_RES_NOT_ALLOWED),
 		      "PTT only %d: wakes %u", k == 0, nwake);
 	}
+	// ... nor does PTT's registration, with no channel marked (the flag only)
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	CHECK(t3_ms_register_now(&ms, T), "PTT's registration");
+	quiet(&ms, 100);
+	CHECK(nwake == 1 && ms.ax.svc == T3_SVC_REGISTER && ms.ax.state != T3_AX_IDLE, "woken for it (%u)", nwake);
+	// TRand_TC running out after the wake went, no Aloha yet: a wake failed
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	ms.ax.tc_deadline = T + 20;
+	quiet(&ms, 60);
+	CHECK(ms.st.wake_fails == 1 && !ms.hib, "failed (%u)", ms.st.wake_fails);
 	// ... but an emergency alarm, or its cancel, always does
 	for (int k = 0; k < 2; k++) {
 		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);

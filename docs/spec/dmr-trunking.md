@@ -945,7 +945,8 @@ to tell a sleeping TSCC from one out of range, so the engine:
   outbound. A retune asked while the wake's bursts are with the stack waits for them, wake-up tries included, so
   none goes out on another channel. TRand_TC running out before the wake went (the channel busy throughout) ends
   the access with the TSCC still taken as asleep: nothing said it was lost. Walking the marked control channels
-  (below), it counts as that one failed, and the walk goes on.
+  (below), it counts as that one failed, and the walk goes on. Running out after the wake went, unanswered: the wake
+  failed (below).
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only, killed): no
