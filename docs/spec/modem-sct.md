@@ -319,6 +319,23 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    channel change. With it, 1 call of 180 in a run against a repeater in its hang time still took the other slot,
    after a hunt that verified at its 5th report (section 10). On a simplex channel a direct mode sender with base
    station sync has no CACH, never verifies, and a restart cut its call.
+   A verified report is also in doubt, and starts the hunt over, when the last four reports all have LCSS 3 (bits 1-0)
+   and it doesn't have bit 6, such as `83 87 83 A7`. The CACHs of a Short LC step LCSS through 1, 3, 3, 2, so four 3s
+   in a row mean that the chip isn't following the CACH (inferred). It then starts with the slots swapped, and
+   normally says so with bit 6 when it verifies (`87 83 87 E7`), which is taken at once. Without bit 6 the call goes
+   out on the other slot. A hunt with LCSS stuck at 3 that was started over had a normal LCSS again within about 50 ms
+   and verified 0.1 to 0.2 s after the restart. The report in doubt still counts as hearing the repeater, and silence
+   after the restart is a stalled hunt.
+   - It happens at most once (`doubted`) until a verified report is accepted, the engine starts, a transmission returns
+     to receive, or the carrier is lost (`SCT_EV_CARRIER_LOST` or `CARRIER_READY 0`), whatever the chip reports in
+     between (including `SCT_EV_SYNC_LOST` after the restart). A doubtful verified report after a long hunt is still
+     hunted again once, and a long hunt does not start over again once `doubted` is set. The next verified report is
+     accepted as it comes, so a repeater that always sends LCSS 3 costs a key-up one more hunt and still gets its
+     call. The key-up's own limit is unchanged (`DMR_CALL_SLOT_VERIFY_MS`, 1 s).
+   - It is left out while a call is played, which the restart would cut, on a simplex channel, and on a port with
+     `rx_rehunt`, whose chip hunts again only after a carrier loss.
+   - A lower `SCT_DMR_HUNT_LONG` can't do this job: hunts with LCSS stuck at 3 verify after about 7 to 11 unverified
+     reports whether they end right or wrong, and some with a normal LCSS come close to that.
    Voice burst F's embedded field (the ALG and key ID of the PI header sent, for late entry) goes once the headers are
    answered, before the voice's slot, as `43 1F 02 info`: its 11 information bits, big endian. The chip encodes them
    and sends them in every superframe. It is no burst of its own: no slot is counted for it, and the voice starts when
@@ -374,7 +391,7 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | Report | Engine |
 | --- | --- |
 | DMR_CC | the burst's color code |
-| DMR_SLOT_FOUND | sync family and slot: base station sync gives the slot from the TC bit, mobile sync from TDMA slot 1 or 2. Under base station sync it comes only now and then: each frame's slot is its PROP bit 7 Bit 5 is slot verified, bit 6 that earlier reports had the slots swapped: the Packet Interface's table has the two the other way round, its example and the chip have them so. Unverified reports come per CACH, then one verified after DMR_CALL_OPTION's count |
+| DMR_SLOT_FOUND | sync family and slot: base station sync gives the slot from the TC bit, mobile sync from TDMA slot 1 or 2. Under base station sync it comes only now and then: each frame's slot is its PROP bit 7 Bit 5 is slot verified, bit 6 that earlier reports had the slots swapped, bits 1-0 the CACH's LCSS: the Packet Interface's table has the two the other way round, its example and the chip have them so. Unverified reports come per CACH, then one verified after DMR_CALL_OPTION's count |
 | Slot numbers, base station sync | from the TC bit and PROP bit 7 on a repeater channel only. On a simplex channel each burst goes up with `ts` 0 ([dmr-modem.md](dmr-modem.md) 2.3). A direct mode sender framed with base station sync (one burst every other slot, no CACH; a simplex hotspot may send this) gives junk in both: numbered from them, its bursts landed on the other slot and the stack dropped them. The verified flag does not tell a CACH is on air: it came once or twice a call from such a sender |
 | Color code of a played call | the one reported at the call's start (its header's slot type, or the LC's that started it), kept for every voice burst the engine reports for that call. The chip reports a junk data burst now and then during a call (an idle or MBC frame, with base station sync about one a call), and its slot type carries a junk color code: taken for the call, every later burst went to the stack as another color code's and was dropped |
 | DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report. The tick carries `DMR_TICK_CC_OTHER` once two DMR_CC or DMR_SLOT_TYPE reads in a row gave the same other color code (one alone can be a misread as a signal comes up; a burst can report both, so the reads between two burst marks, DMR_SLOT_FOUND or NEW_EVENT 1, 4 or 5, count as one), until the channel's is read twice with the board's carrier present (a lone read of another code between them doesn't count, two of the same do). A sync or carrier loss, or a receive restart, starts that count again, because the chip reads color codes from the noise as an outbound ends. A move to another frequency (`rx_moved`) forgets the other outbound. The board's carrier back `SCT_DMR_CR_LATE_MS` or more after a loss is a new outbound, and its ticks count until another color code is read in it, since the chip's first read can come 300 ms late. A carrier back after this radio's transmission is the outbound that was there before, unless the carrier had been lost `SCT_DMR_CR_LATE_MS` or more when the transmission began (a wake-up) |
@@ -783,6 +800,8 @@ stalls during a play.
 - A long hunt is started over (section 5), but 1 aligned start of 180 still went out on the other slot after a hunt
   that verified at its 5th report. No report value told it apart from the calls that were right: the verified flag and
   bit 6 looked the same. The cause is unknown.
+- Whether the chip or the repeater causes the swapped slots with LCSS at 3 (section 5) is open, and so is whether
+  every chip hunts again when the receive mode is sent after a verified report (unverified).
 - Whether the SCT3288 boot ROM starts the application by itself after reset, or always waits for the start command
   (both are handled) (unverified).
 - DMR_CALL_OPTION byte 3 with bits 1 and 0 clear reports identical LC headers and terminators once. Whether the

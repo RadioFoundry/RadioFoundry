@@ -4996,6 +4996,201 @@ static void test_dmr_hunt_stall(void)
 	m->stop();
 }
 
+// DMR_SLOT_FOUND reports as a repeater's CACH gives them, one each 30 ms
+static void slot_reports(const uint8_t *v, int n, uint32_t *t)
+{
+	for (int i = 0; i < n; i++) {
+		uint8_t r[2] = { SCT_F_DMR_SLOT_FOUND, v[i] };
+
+		chip_packet(r, sizeof(r), SCT_TYPE_READ, *t += 30);
+		sct_dmr_poll(*t);
+	}
+}
+
+#define SLOT_REPORTS(t, ...) \
+	slot_reports((const uint8_t[]){ __VA_ARGS__ }, (int)sizeof((const uint8_t[]){ __VA_ARGS__ }), t)
+
+static uint32_t rehunts(void)
+{
+	sct_dmr_stats_t st;
+
+	sct_dmr_get_stats(&st);
+	return st.rehunts;
+}
+
+// A verified slot after four reports with LCSS 3 and no word that the slots were swapped: calls keyed on it went out on
+// the other slot. It is hunted again, once, and the next verified slot is taken as it comes
+static void test_dmr_slot_doubt(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	dmr_config_t direct = rmo;
+	sct_dmr_port_t steady = port_settle;
+	static const uint8_t lost[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	static const uint8_t cr_lost[] = { SCT_F_NEW_EVENT, SCT_EV_CARRIER_LOST };
+	uint32_t t = 2000;
+
+	direct.repeater = false;
+	steady.rx_ready = 0;		// the other kind of port: the chip squelches itself, and reports sync lost per slot
+	steady.cr_steady = true;
+	steady.slot_sync = true;
+	for (int k = 0; k < 2; k++) {
+		sct_dmr_init(k ? &steady : &port_settle);
+		sct_dmr_poll(t += 10);
+		CHECK(m->start(&rmo, on_event, NULL));
+		sct_dmr_carrier(2);
+		sct_dmr_poll(t += 10);
+
+		// The start of a repeater's outbound as the chip reported it before two calls on the wrong slot
+		uint32_t n0 = rehunts();
+		SLOT_REPORTS(&t, 0x84, 0x83, 0x87, 0x83, 0x87, 0x83, 0x87, 0x83);
+		nsent = nev = 0;
+		keep_ticks = true;
+		SLOT_REPORTS(&t, 0xA7);
+		keep_ticks = false;
+		CHECK(!m->slot_verified() && rehunts() == n0 + 1);
+		CHECK(nsent >= 2 && sent_field(0, SCT_F_WORK_MODE, NULL) != NULL && sent_field(1, SCT_F_DMR_CALL_SLOT, NULL) != NULL);
+		CHECK(count_ev(DMR_EV_SLOT_TICK) == 1);		// the repeater still counts as heard
+		SLOT_REPORTS(&t, 0x8F, 0x83, 0x86, 0x81, 0x87, 0x83, 0xA6);
+		CHECK(m->slot_verified() && rehunts() == n0 + 1);
+
+		// Four reports are enough, three are not
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 2);
+		SLOT_REPORTS(&t, 0x82, 0x85, 0x83, 0xA7);
+		CHECK(m->slot_verified());
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x87, 0x83, 0xA7);		// the reports before the restart don't count
+		CHECK(m->slot_verified() && rehunts() == n0 + 2);
+
+		// Taken at once: the chip says it had the slots swapped, or the LCSS steps through a Short LC
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x87, 0x83, 0x87, 0xE7);
+		CHECK(m->slot_verified());
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x82, 0x85, 0x83, 0xA7);
+		CHECK(m->slot_verified() && rehunts() == n0 + 2);
+
+		// A repeater that always sends LCSS 3: one more hunt for each, also when the restart gives a sync loss
+		for (int i = 0; i < 3; i++) {
+			m->rx_restart();
+			SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+			CHECK(!m->slot_verified() && rehunts() == n0 + 3 + (uint32_t)i);
+			if (i == 1)
+				chip_packet(lost, sizeof(lost), SCT_TYPE_READ, t += 5);
+			SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+			CHECK(m->slot_verified() && rehunts() == n0 + 3 + (uint32_t)i);
+		}
+
+		// A doubtful verified slot after a long hunt is still hunted again, once; the next verified report is
+		// accepted as it comes
+		n0 = rehunts();
+		m->rx_restart();
+		for (int i = 0; i < SCT_DMR_HUNT_LONG / 2; i++)
+			SLOT_REPORTS(&t, 0x83, 0x87);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 1);
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 2);
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(m->slot_verified() && rehunts() == n0 + 2);
+
+		// Returning to receive after a transmission clears doubted so the next acquisition checks again
+		n0 = rehunts();
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 1);
+		CHECK(tx_begin_answered(DMR_TIMING_ASAP, 1, DMR_ACCESS_IMPOLITE));
+		m->tx_abort();
+		sct_dmr_poll(t += port_settle.rx_settle_ms + 10);
+		if (k) {
+			sct_dmr_carrier(2);
+			sct_dmr_poll(t += 10);
+		}
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 2);
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(m->slot_verified() && rehunts() == n0 + 2);
+
+		// Carrier loss clears doubted so the next acquisition checks again
+		n0 = rehunts();
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 1);
+		chip_packet(cr_lost, sizeof(cr_lost), SCT_TYPE_READ, t += 5);
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(!m->slot_verified() && rehunts() == n0 + 2);
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(m->slot_verified() && rehunts() == n0 + 2);
+		if (k == 0) {
+			n0 = rehunts();
+			m->rx_restart();
+			SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+			CHECK(!m->slot_verified() && rehunts() == n0 + 1);
+			sct_dmr_carrier(2);
+			sct_dmr_carrier(0);
+			sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 10);
+			sct_dmr_carrier(2);
+			sct_dmr_poll(t += 10);
+			SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+			CHECK(!m->slot_verified() && rehunts() == n0 + 2);
+			SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+			CHECK(m->slot_verified() && rehunts() == n0 + 2);
+		}
+
+		// A received call isn't cut
+		n0 = rehunts();
+		uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+		m->rx_restart();
+		SLOT_REPORTS(&t, 0x83, 0x87);
+		chip_packet(hdr, 12, 0x30, t += 5);
+		nsent = 0;
+		SLOT_REPORTS(&t, 0x83, 0xA7);
+		CHECK(m->slot_verified() && rehunts() == n0 && sent_field(0, SCT_F_WORK_MODE, NULL) == NULL);
+		m->stop();
+
+		// Direct mode has no CACH: a sender with base station sync is never hunted again (issue 910)
+		CHECK(m->start(&direct, on_event, NULL));
+		sct_dmr_carrier(2);
+		sct_dmr_poll(t += 10);
+		n0 = rehunts();
+		nsent = 0;
+		SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7, 0x83, 0x87, 0x83, 0xA7);
+		CHECK(rehunts() == n0 && sent_field(0, SCT_F_WORK_MODE, NULL) == NULL);
+		m->stop();
+	}
+
+	// Silent after that restart: lost, then ready, as for any hunt that stalls
+	sct_dmr_stats_t st;
+	sct_dmr_init(&port_settle);
+	sct_dmr_poll(t += 10);
+	CHECK(m->start(&rmo, on_event, NULL));
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+	sct_dmr_carrier(2);
+	int n = nsent;
+	sct_dmr_poll(t += SCT_DMR_HUNT_STALL_MS - 10);
+	CHECK(cr_sent_since(n) == 0);
+	sct_dmr_poll(t += 10);
+	const uint8_t *d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+	sct_dmr_get_stats(&st);
+	CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0 && st.hunt_stalls == 1);
+	sct_dmr_poll(t += 2);
+	SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+	CHECK(m->slot_verified());
+	m->stop();
+
+	// A chip that keeps its verified slot until a carrier loss would never report one again: taken as it comes
+	sct_dmr_init(&port_rehunt);
+	sct_dmr_poll(t += 10);
+	CHECK(m->start(&rmo, on_event, NULL));
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	SLOT_REPORTS(&t, 0x83, 0x87, 0x83, 0xA7);
+	CHECK(m->slot_verified());
+	m->stop();
+}
+
 // A repeater's outbound back and the chip silent on it SCT_DMR_CR_DEAF_MS: lost, then ready, once per return; a
 // report before then leaves it alone
 static void test_dmr_carrier_deaf(void)
@@ -6405,8 +6600,8 @@ static void test_chip_answers(void)
 
 	// A hunt that goes on: the receive mode is sent again at the limit, once, and a verified report after that counts.
 	// A repeater channel only: on a simplex one the hunt never restarts (test_dmr_rx_bs_direct)
-	static const uint8_t hunting[] = { SCT_F_DMR_SLOT_FOUND, 0x8B };
-	static const uint8_t verified[] = { SCT_F_DMR_SLOT_FOUND, 0xAB };
+	static const uint8_t hunting[] = { SCT_F_DMR_SLOT_FOUND, 0x8A };
+	static const uint8_t verified[] = { SCT_F_DMR_SLOT_FOUND, 0xAA };
 	dmr_config_t rmo = cfg;
 
 	rmo.repeater = true;
@@ -8571,6 +8766,7 @@ int main(void)
 	test_dmr_carrier_gap();
 	test_dmr_rx_acquiring();
 	test_dmr_hunt_stall();
+	test_dmr_slot_doubt();
 	test_dmr_carrier_deaf();
 	test_dmr_voice_frames();
 	test_dmr_voice_frames_pi();
