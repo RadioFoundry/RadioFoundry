@@ -180,12 +180,27 @@ static void isr_pa_timer(void)
 	}
 }
 
+// A modem source on or off. lock() doesn't keep a task of higher priority out: while another task is inside it, the
+// sources stay masked and this changes the mask the last unlock() puts back, which would undo a change to the PIC. As
+// in hrc_modem_irqs_mask, a set bit masks a source and source 32 is bit 0
+static void modem_irq(uint8_t source, bool on)
+{
+	uint32_t s = hrc_irq_save();
+	if (lock_depth > 0) {
+		uint32_t bit = 1u << (source & 31u);
+		lock_saved = on ? lock_saved & ~bit : lock_saved | bit;
+	} else {
+		hrc_irq_enable(source, on);
+	}
+	hrc_irq_restore(s);
+}
+
 static void irqs_enable(bool on)
 {
-	hrc_irq_enable(IRQ_MODEM_SYS, on || eng.fm_rx != NULL);	// FM receive audio uses it outside DMR too
-	hrc_irq_enable(IRQ_MODEM_TS_TX, on);
-	hrc_irq_enable(IRQ_MODEM_TS_RX, on);
-	hrc_irq_enable(IRQ_MODEM_RF_TX, on);
+	modem_irq(IRQ_MODEM_SYS, on || eng.fm_rx != NULL);	// FM receive audio uses it outside DMR too
+	modem_irq(IRQ_MODEM_TS_TX, on);
+	modem_irq(IRQ_MODEM_TS_RX, on);
+	modem_irq(IRQ_MODEM_RF_TX, on);
 	if (!on) {
 		hrc_timer_stop(TIMER_PA);
 	}
@@ -367,7 +382,7 @@ bool hrc_dmr_fm_rx_hook(void (*fn)(void))
 	uint32_t s = hrc_irq_save();
 	eng.fm_rx = fn;
 	hrc_irq_restore(s);
-	hrc_irq_enable(IRQ_MODEM_SYS, active || fn != NULL);
+	modem_irq(IRQ_MODEM_SYS, active || fn != NULL);
 	return true;
 }
 

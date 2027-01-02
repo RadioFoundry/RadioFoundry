@@ -603,7 +603,9 @@ grid and how much earlier than its interrupt the first burst was timed (`hrc_rfb
 ### 3.2 Masking the modem interrupts
 
 PIC_MASK bits 29, 30, 31 and PIC_MASK_1 bit 0 (vectors 61–64) (datasheet mapping). Mask them around multi-register updates
-from task level.
+from task level. The masking doesn't stop a task of higher priority from running in between. While a task has the
+sources masked, another task that turns one on or off changes the mask to be restored, not the PIC, so a source turned
+on then stays masked until the last unlock.
 
 ### 3.3 Lost requests
 

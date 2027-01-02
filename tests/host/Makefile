@@ -2693,6 +2693,17 @@ run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
 
+TESTS += hrc7000GlueTest
+# The modem glue's lock against a task that preempts it, on the real slot engine
+hrc7000GlueTest: hrc7000GlueTest.c hrc7000GlueHarness.h $(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7)/hrc7000_cach.c \
+		$(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CRC16) \
+		$(HRC7)/hrc7000_dmr.c $(CORE)/config.h $(wildcard $(HRC7)/*.h $(ROOT)/platform/hrc7000/*.h $(ROOT)/hal/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iwatchdog_stub -Wshadow -o $@ $(filter-out %/dmr_glue.c,$(filter %.c,$^))
+run: run-hrc-glue
+run-hrc-glue: hrc7000GlueTest
+	./hrc7000GlueTest
+.PHONY: run-hrc-glue
+
 # The theme interpreter alone (core/ui/theme/theme.c): a small test theme fitted by tools/theme.py, drawn with the real
 # fonts, each field in a color of its own so the test finds where it landed
 THEME_ENGINE := out/gen-engine/theme_pack.inc
