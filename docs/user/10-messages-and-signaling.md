@@ -51,9 +51,9 @@ sent to you, to the channel's talkgroup or its listen list, and to a talkgroup y
 
 ## Sending a message
 
-1. Open the actions for the person or talkgroup. Press **#** on Home for the last caller, or **#** on a contact.
-2. Press **3** (Message).
-3. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now"), or choose **Write...** to type your own text.
+1. Open **Messages > New DMR message** and pick a contact with **OK**. Or open the actions for the person or talkgroup
+   and press **3** (Message): press **#** on Home for the last caller, or **#** on a contact.
+2. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now"), or choose **Write...** to type your own text.
    Press **OK** to send. Presets are sent in the radio's language (Settings > Display > Language).
 
 <img src="../ux/screens/160x120i5/compose.png" width="200" alt="The message composer">

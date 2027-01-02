@@ -2245,6 +2245,11 @@ msgid "New contact"
 msgstr "新建联系人"
 
 #: core/ui/ui_menus.c
+msgctxt "CONTACT_HINT_PICK_MESSAGE"
+msgid "OK write  # more  Back"
+msgstr "OK 编写  # 更多  返回"
+
+#: core/ui/ui_menus.c
 msgctxt "CONTACT_HINT_LIST"
 msgid "{0-9 find  OK talk  # more|0-9  OK talk  # more}"
 msgstr "{0-9 查找  OK 通话  # 更多|0-9  OK 通话  # 更多}"
@@ -2263,6 +2268,11 @@ msgstr "无联系人：请在 qdmr 添加"
 msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
 msgid "Contacts: not in this build"
 msgstr "联系人：本版本无"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_NEW_DMR"
+msgid "New DMR message"
+msgstr "新 DMR 消息"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"

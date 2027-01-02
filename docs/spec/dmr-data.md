@@ -146,7 +146,8 @@ the UI, Settings > Connections > Message format). Automatic selects UTF-16BE Tie
 for up to 23 characters on a clear trunked channel when the UDT sender is available. It uses ETSI IP text otherwise.
 Canned replies use the received message's format (`dmrDataMessage_t.format`) where available; a UDT reply that exceeds
 the short-data limit or is sent on a conventional channel uses ETSI IP text. The message composer uses the selected
-format setting. A per-contact format is not stored yet (the codeplug's contact has no field for it).
+format setting. It opens from a person's or talkgroup's actions (Message), or from Messages > New DMR message, which
+first picks a contact (the Contacts list, where OK opens the composer in place of a call). A per-contact format is not stored yet (the codeplug's contact has no field for it).
 All three are read whatever the setting.
 
 | Format | `dmr_sms_format_t` | Carried as | Delivery confirmed by |
