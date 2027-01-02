@@ -189,4 +189,8 @@ static inline __attribute__((always_inline)) void mcu_delay_ns(uint32_t ns)
 	dwt_delay_ns(ns);
 }
 
+// "Switched off", kept across a supply cut on the clock's own supply (kept_at32.c). A radio without it keeps nothing
+bool mcu_off_kept(void);
+void mcu_off_keep(bool off);
+
 #endif

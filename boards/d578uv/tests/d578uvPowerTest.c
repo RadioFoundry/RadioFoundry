@@ -52,6 +52,12 @@ uint32_t hal_watchdog_timeout_ms(void) { return TIMEOUT_MS; }
 void crash_alive(uint32_t now_ms) { }
 static uint8_t why;
 void crash_why(uint8_t w) { why = w; }
+static crash_reset_t start;		// why this start happened
+const crash_reset_t *crash_reset(void) { return &start; }
+// The word the clock's supply keeps: "switched off"
+static bool kept_off;
+bool mcu_off_kept(void) { return kept_off; }
+void mcu_off_keep(bool off) { kept_off = off; }
 // The check's record and restart
 void hal_crash_hang(uint8_t kind, uint32_t ms) { longjmp(left, kind == CRASH_KIND_STALL ? LEFT_STALLED : LEFT_HUNG); }
 void hal_watchdog_feed(void) { last_hw_feed_ms = hal_millis(); }
@@ -178,12 +184,47 @@ static void test_start_muted(void)
 	CHECK(muted && mute_first);
 }
 
+// The supply comes back on a radio that was switched off: to the standby at once, the rail never up, until the power
+// key. Any other start goes on, and forgets
+static int start_up(uint8_t cause, bool off, uint32_t press_at)
+{
+	now_us = 0;
+	down_ms[0] = up_ms[0] = 0;
+	down_ms[1] = press_at;
+	up_ms[1] = press_at + 1500u;
+	end_ms = 20000;
+	start.cause = cause;
+	kept_off = off;
+	suspended = outputs_off = rail_on = released_early = false;
+	last_hw_feed_ms = 0;
+	d578uv_power.init();
+	int how = setjmp(left);
+	if (how == 0) {
+		d578uv_off_check();
+	}
+	return how;
+}
+
+static void test_supply_returns(void)
+{
+	static const uint8_t unasked[] = { CRASH_RESET_POWER, CRASH_RESET_BROWNOUT, CRASH_RESET_PIN, CRASH_RESET_WATCHDOG };
+	for (unsigned i = 0; i < sizeof(unasked); i++) {
+		CHECK(start_up(unasked[i], true, 100000u) == LEFT_END);
+		CHECK(suspended && outputs_off && !rail_on && muted && !released_early && kept_off);
+		CHECK(start_up(unasked[i], true, 5000u) == LEFT_RESET && kept_off);	// the key: a software restart, next
+		CHECK(start_up(unasked[i], false, 100000u) == 0 && !suspended && !kept_off);
+	}
+	CHECK(start_up(CRASH_RESET_SOFTWARE, true, 100000u) == 0 && !suspended && !kept_off);
+	CHECK(standby(0, 0, 20000u) == LEFT_END && kept_off);	// switched off: kept
+}
+
 int main(void)
 {
 	test_start_muted();
 	test_stays_off();
 	test_chips_off();
 	test_wake();
+	test_supply_returns();
 	if (failures) {
 		printf("%d failures\n", failures);
 		return 1;
