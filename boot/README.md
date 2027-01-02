@@ -31,11 +31,13 @@ What the stage does at every start:
    ([crash-log.md](../docs/spec/crash-log.md) 8).
 3. Decides whether the radio starts. The supply stays connected on a mobile, so a start with the power key up is the
    supply being connected, not the radio being switched on. The stage drives the power latch (PTB13) high, so the
-   radio stays on once the power key is let go, when the power key (PTB12) is down or the start is a restart: the
-   restart cause's words ([crash-log.md](../docs/spec/crash-log.md) 1.3) still hold the start-up's magic, or the
-   mark of a reset software asked for. The words are in the modem's SRAM, so the stage turns every clock gate on
-   before it reads them, as the application does. Otherwise it drives the latch low and waits, feeding the watchdog,
-   until the key is pressed. The handshake below starts only after that, not when the supply is connected.
+   radio stays on once the power key is let go, when the power key (PTB12) is down or the start is a restart. It
+   reads the key first, so a press starts the radio whatever the kept memory holds. With the key up it reads the
+   restart cause's words ([crash-log.md](../docs/spec/crash-log.md) 1.3): a restart if they still hold the
+   start-up's magic, or the mark of a reset software asked for. The words are in the modem's SRAM, so the stage
+   turns every clock gate on before it reads them, as the application does. Otherwise it drives the latch low and
+   waits, feeding the watchdog, until the key is pressed. The handshake below starts only after that, not when the
+   supply is connected.
 4. Sets UART1 up as the loader does in its update mode (pins, clocks, 115200 8N1 at the loader's 36 MHz APB), unless
    the loader already did.
 5. Offers the HR_C7000 boot ROM's handshake (`02 24 00 03`) ten times, about 50 ms apart. If `stub/stubtool.py`

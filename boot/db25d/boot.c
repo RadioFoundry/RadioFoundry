@@ -33,12 +33,12 @@ static int restarted(void)
 	return rd(KEPT_BOOT) == CRASH_BOOT_MAGIC || crash_soft_tagged(rd(KEPT_BOOT + 4u));
 }
 
-// A mobile's supply stays connected, so a start with the key up is the supply being connected, not the radio being
-// switched on: off, until the key is pressed. A key already down never sees the latch low. The loader may have left
-// the watchdog running, and nothing else feeds it here; a knock does nothing while it is off
-static void wait_power_key(void)
+// The power key pressed: PTB12 low KEY_SETTLE reads in a row. Without wait, false at the first high read. With it,
+// this is a mobile whose supply was connected with the key up, which is not the radio being switched on: the latch
+// goes low, and the stage stays here until the key is pressed. A key already down never sees the latch low. The loader
+// may have left the watchdog running, and nothing else feeds it here; a knock does nothing while it is off
+static int power_key(int wait)
 {
-	wr(GPIOB + 4, rd(GPIOB + 4) & ~KEY);
 	for (uint32_t low = 0; low < KEY_SETTLE;) {
 		wr(WDT + 0x00, 0x5ADA7200u);
 		wr(WDT + 0x14, 0x55AADD22u);
@@ -47,10 +47,14 @@ static void wait_power_key(void)
 			low++;
 			continue;
 		}
+		if (!wait) {
+			return 0;
+		}
 		low = 0;
 		wr(GPIOB, rd(GPIOB) & ~LATCH);	// level first, then output
 		wr(GPIOB + 4, rd(GPIOB + 4) | LATCH);
 	}
+	return 1;
 }
 
 void boot_main(void)
@@ -59,12 +63,16 @@ void boot_main(void)
 	wr(GPIOA + 4, rd(GPIOA + 4) | TX_OFF_A | RX_ON_A);
 	wr(GPIOB, rd(GPIOB) & ~TX_OFF_B);
 	wr(GPIOB + 4, rd(GPIOB + 4) | TX_OFF_B);
-	// The restart cause's words are in the modem's SRAM. Every clock gate on before they are read, as the application
-	// has them when it reads the same words: what the loader leaves on isn't known (uart_setup() turns them on only
-	// when the loader left the UART alone)
-	wr(CLK_GATES, 0xFFFFFFFFu);
-	if (!restarted()) {
-		wait_power_key();
+	wr(GPIOB + 4, rd(GPIOB + 4) & ~KEY);
+	// The key first: a press starts the radio whatever the kept memory holds, and without reading it. With the key up,
+	// the restart cause's words, which are in the modem's SRAM. Every clock gate on before they are read, as the
+	// application has them when it reads the same words: what the loader leaves on isn't known (uart_setup() turns
+	// them on only when the loader left the UART alone)
+	if (!power_key(0)) {
+		wr(CLK_GATES, 0xFFFFFFFFu);
+		if (!restarted()) {
+			(void)power_key(1);
+		}
 	}
 	wr(GPIOB, rd(GPIOB) | LATCH);		// the same for the latch: it never goes low on the way
 	wr(GPIOB + 4, rd(GPIOB + 4) | LATCH);

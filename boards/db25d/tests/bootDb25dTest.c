@@ -34,6 +34,8 @@ static uint32_t at_key[4];		// GPIOA DR and DDR, GPIOB DR and DDR at the first r
 static uint32_t knocks;			// watchdog feeds
 static int latch_low;			// the power latch was driven low at some point
 static int kept_unclocked;		// the restart cause's words were read with a clock gate off
+static uint32_t kept_reads;		// reads of those words
+static uint32_t key_reads_at_kept;	// reads of the key before the first of them
 
 static uint32_t key_level(uint32_t n)
 {
@@ -78,6 +80,9 @@ static uint32_t rd(uint32_t a)
 	case 0x18007EF0u:
 	case 0x18007EF4u:
 		kept_unclocked |= gates != 0xFFFFFFFFu;
+		if (kept_reads++ == 0) {
+			key_reads_at_kept = key_reads;
+		}
 		return a == 0x18007EF0u ? kept_magic : kept_soft;
 	default:
 		return 0;
@@ -175,6 +180,7 @@ static void reset(uint32_t lcr0)
 	memset(key_runs, 0, sizeof key_runs);	// the power key down from the start
 	key_reads = key_reads_at_tx = knocks = 0;
 	latch_low = kept_unclocked = 0;
+	kept_reads = key_reads_at_kept = 0;
 }
 
 static void push(const void *p, size_t n)
@@ -335,16 +341,19 @@ static void test_tx_off(void)
 #define LATCH_HIGH()	((gpiob_dr & (1u << 13)) && (gpiob_ddr & (1u << 13)))
 
 // The power key down when the stage starts (the radio was switched on): the latch goes high once the key has read low
-// KEY_SETTLE times in a row, and is never driven low on the way
+// KEY_SETTLE times in a row, and is never driven low on the way. The kept memory isn't read: a press starts the radio
+// whatever it holds
 static void test_key_down(void)
 {
 	reset(3);
+	kept_magic = kept_soft = 0xFFFFFFFFu;
 	run();
 	CHECK(resumed, "the application was not started");
 	CHECK(!latch_low, "power latch driven low with the key down");
 	CHECK(LATCH_HIGH(), "power latch not driven high");
 	CHECK(key_reads_at_tx == KEY_SETTLE, "handshake after %u reads of the key, want %u", (unsigned)key_reads_at_tx,
 	      (unsigned)KEY_SETTLE);
+	CHECK(kept_reads == 0, "the restart cause's words read with the key down");
 }
 
 // The supply connected with the key up (the radio used to start here): the latch is driven low and nothing goes out
@@ -396,6 +405,7 @@ static void restart(uint32_t magic, uint32_t soft)
 	CHECK(resumed, "the application was not started (magic 0x%08X soft 0x%08X)", (unsigned)magic, (unsigned)soft);
 	CHECK(!latch_low, "power latch driven low on a restart (magic 0x%08X soft 0x%08X)", (unsigned)magic, (unsigned)soft);
 	CHECK(!kept_unclocked, "the restart cause's words read before the clock gates were on");
+	CHECK(kept_reads != 0 && key_reads_at_kept != 0, "the restart cause's words read before the power key");
 	CHECK(LATCH_HIGH(), "power latch not driven high");
 	CHECK(count("\x02\x24\x00\x03") == BOOT_WINDOW, "%zu handshakes, want %d", count("\x02\x24\x00\x03"), BOOT_WINDOW);
 }
