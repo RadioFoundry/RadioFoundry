@@ -565,7 +565,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   available.
 - The GPS module is checked at start-up (it must answer within 5 s) and is then powered only while **Settings >
   Location > GPS** is on, which takes effect at once. Outdoors, the first fix took 17 to 51 seconds in three tests.
-- While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
+- While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different. The
+  receiver's low cut is off there for the decoder, so a station's sub-audible tone can be heard.
 - Air band AM receive is not implemented on the GD-88. FM broadcast receive works on the radio and covers 65 to
   108 MHz ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)).
 - No VOX yet: the board code that reads the microphone level isn't written.
@@ -748,6 +749,9 @@ calls play clearly from the speaker but more quietly than with the stock firmwar
 If RadioFoundry finds data there it didn't write, it leaves it alone and keeps no settings (the diagnostics page shows `nst
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
+
+While APRS listens, the receiver's low cut is off on the APRS frequency for the decoder, so a station's sub-audible
+tone can be heard.
 
 Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
 PPP link as ADPCM, with DMR and FM in both directions, checked on the radio. The standard installation leaves audio

@@ -913,6 +913,14 @@ static void aprs_listen(bool on)
 	pcm_gain();
 	speaker();
 }
+
+// The APRS decoder reads (not a host stream): aprs.md 5.3, its audio without the voice high-pass
+static void aprs_rx(bool on)
+{
+	if (supported) {
+		superhet_main_rx_hpf_off(rf_main, on);
+	}
+}
 #endif
 
 #if CONFIG_APRS_AFSK && GD88_TX
@@ -925,13 +933,14 @@ static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route,
 #if CONFIG_APRS_RX && CONFIG_DMR
 	.listen = aprs_listen,
+	.aprs_rx = aprs_rx,
 #endif
 	.amp_per_level = GD88_AFSK_AMP,
 	.modem_tx = true,
 	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 1709 Hz rms at level 99
 };
 #elif GD88_APRS_BOARD
-static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen };	// receive only
+static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen, .aprs_rx = aprs_rx };	// receive only
 #endif
 
 #if CONFIG_DTMF
