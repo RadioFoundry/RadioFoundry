@@ -386,6 +386,19 @@ bool radio_p25_in_force(radio_p25_settings_t *out)
 	return true;
 }
 
+void radio_p25_vfo_copy(const channel_t *ch, uint16_t number)
+{
+	p25_conv_cfg_t cc;
+	p25_engine_cfg_t c;
+	uint32_t unit_id = set.unit_id;
+
+	if (number == 0 || !p25_conv_load(number, ch, &cc))
+		return;		// a plain channel runs on the settings already: talkaround Auto stays Auto
+	radio_p25_params(ch, number, 0, &c);
+	cfg_settings(&c, &set);
+	set.unit_id = unit_id;	// a session override, or 0: the VFO keeps its own ID
+}
+
 bool radio_p25_fits(void)
 {
 	return board.air != NULL && (p25_engine_fit(board.air) & AIR_FIT_RX) != 0;
