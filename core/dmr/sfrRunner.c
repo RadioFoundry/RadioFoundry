@@ -70,14 +70,26 @@ static uint8_t remember_sent(sfrRunner_t *r, const sfrBurst_t *b)
 	return idx;
 }
 
-// A burst queued in the modem (idle or a placeholder: b NULL)
-static void remember_queued(sfrRunner_t *r, const sfrBurst_t *b, bool placeholder)
+static void fifo_append(sfrRunner_t *r, uint8_t idx)
 {
-	uint8_t idx = (b != NULL) ? remember_sent(r, b) : (placeholder ? FIFO_EMPTY : FIFO_IDLE);
-
 	if (r->fifo_count < sizeof(r->fifo)) {
 		r->fifo[(r->fifo_head + r->fifo_count) % sizeof(r->fifo)] = idx;
 		r->fifo_count++;
+	}
+}
+
+// Only the network stream can wait for a retry. A repeated voice burst has a fixed slot.
+static void remember_queued(sfrRunner_t *r, const sfrBurst_t *b, const dmr_tx_burst_t *tx)
+{
+	uint8_t idx = (b != NULL) ? remember_sent(r, b) : (tx->kind == DMR_BURST_EMPTY ? FIFO_EMPTY : FIFO_IDLE);
+
+	fifo_append(r, idx);
+	if (b && (b->flags & SFR_BURST_FLAG_NET) && r->net_count < SFR_RUNNER_IN_MODEM) {
+		sfrRunnerRetry_t *q = &r->net[(r->net_head + r->net_count) % SFR_RUNNER_IN_MODEM];
+
+		q->tx = *tx;
+		q->sent = idx;
+		r->net_count++;
 	}
 }
 
@@ -90,6 +102,10 @@ static void aired(sfrRunner_t *r, uint32_t now_ms)
 
 	r->fifo_head = (uint8_t)((r->fifo_head + 1) % sizeof(r->fifo));
 	r->fifo_count--;
+	if (r->net_count && r->net[r->net_head].sent == idx) {
+		r->net_head = (uint8_t)((r->net_head + 1u) % SFR_RUNNER_IN_MODEM);
+		r->net_count--;
+	}
 	if (idx < SFR_RUNNER_ECHO_NUM) {
 		r->sent[idx].ms = (now_ms != 0) ? now_ms : 1;
 	}
@@ -143,6 +159,7 @@ void sfrRunnerStop(sfrRunner_t *r)
 	r->in_modem = 0;
 	r->fifo_count = 0;
 	r->pending = false;
+	r->net_count = r->retry_count = 0;
 	sfrEngineFlush(&r->eng);
 }
 
@@ -174,20 +191,18 @@ void sfrRunnerSetNoDataHold(sfrRunner_t *r, bool on)
 
 // ---- Outbound ----
 
-static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst_t *out)
+static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst_t *t)
 {
-	dmr_tx_burst_t t;
-
-	memset(&t, 0, sizeof(t));
-	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
+	memset(t, 0, sizeof(*t));
+	t->sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
 	if (idle && sfrEngineRfBusy(&r->eng)) {
-		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
+		t->kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
 		r->stats.tx_gaps++;
 	} else if (idle) {
-		t.kind = DMR_BURST_IDLE;
-		t.host_crc = false;	// the idle message has no CRC (gotchas 14.4)
-		t.len = sizeof(SFR_IDLE_INFO);
-		memcpy(t.payload, SFR_IDLE_INFO, sizeof(SFR_IDLE_INFO));
+		t->kind = DMR_BURST_IDLE;
+		t->host_crc = false;	// the idle message has no CRC (gotchas 14.4)
+		t->len = sizeof(SFR_IDLE_INFO);
+		memcpy(t->payload, SFR_IDLE_INFO, sizeof(SFR_IDLE_INFO));
 		r->stats.tx_idle++;
 	} else if (b->kind == SFR_BURST_VOICE) {
 		const uint8_t *lc = sfrEngineTxLc(&r->eng);
@@ -197,19 +212,18 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 			memcpy(r->emb_lc, lc, SFR_LC_LENGTH);
 			r->modem->set_embedded_lc(lc);
 		}
-		t.kind = DMR_BURST_VOICE;
-		t.voice_index = b->type;
-		t.len = DMR_VOICE_BYTES;
-		memcpy(t.payload, b->payload, DMR_VOICE_BYTES);
+		t->kind = DMR_BURST_VOICE;
+		t->voice_index = b->type;
+		t->len = DMR_VOICE_BYTES;
+		memcpy(t->payload, b->payload, DMR_VOICE_BYTES);
 		r->stats.tx_bursts++;
 	} else {
-		t.kind = b->type;
-		t.host_crc = (b->flags & SFR_BURST_FLAG_MCU_CRC) != 0;
-		t.len = (b->length <= DMR_PAYLOAD_MAX) ? b->length : DMR_PAYLOAD_MAX;
-		memcpy(t.payload, b->payload, t.len);
+		t->kind = b->type;
+		t->host_crc = (b->flags & SFR_BURST_FLAG_MCU_CRC) != 0;
+		t->len = (b->length <= DMR_PAYLOAD_MAX) ? b->length : DMR_PAYLOAD_MAX;
+		memcpy(t->payload, b->payload, t->len);
 		r->stats.tx_bursts++;
 	}
-	*out = t;
 }
 
 static void queue_burst(sfrRunner_t *r, const sfrBurst_t *b, bool idle, uint32_t now_ms)
@@ -220,7 +234,23 @@ static void queue_burst(sfrRunner_t *r, const sfrBurst_t *b, bool idle, uint32_t
 	make_tx(r, b, idle, &t);
 	if (r->modem->tx_queue(&t)) {
 		r->in_modem++;
-		remember_queued(r, idle ? NULL : b, t.kind == DMR_BURST_EMPTY);
+		remember_queued(r, idle ? NULL : b, &t);
+	}
+}
+
+static void queue_retry(sfrRunner_t *r)
+{
+	uint8_t at = (uint8_t)((r->net_head + r->net_count - r->retry_count) % SFR_RUNNER_IN_MODEM);
+	const sfrRunnerRetry_t *q = &r->net[at];
+
+	// At most two bursts wait in the modem. Only one can be A, so its LC is still the one last set.
+	if (q->tx.kind == DMR_BURST_VOICE && q->tx.voice_index == 0) {
+		r->modem->set_embedded_lc(r->emb_lc);
+	}
+	if (r->modem->tx_queue(&q->tx)) {
+		r->in_modem++;
+		fifo_append(r, q->sent);
+		r->retry_count--;
 	}
 }
 
@@ -254,7 +284,7 @@ static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 			// The placeholders went on air meanwhile: queued as usual
 			if (r->modem->tx_queue(&t)) {
 				r->in_modem++;
-				remember_queued(r, &b, false);
+				remember_queued(r, &b, &t);
 			}
 			return;
 		}
@@ -267,6 +297,11 @@ static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 static void next_slot(sfrRunner_t *r, uint32_t now_ms)
 {
 	sfrBurst_t b;
+
+	if (r->retry_count) {
+		queue_retry(r);
+		return;
+	}
 
 	switch (sfrEngineOutboundSlot(&r->eng, now_ms, &b)) {
 	case SFR_TX_BURST:
@@ -295,7 +330,12 @@ static void next_slot(sfrRunner_t *r, uint32_t now_ms)
 // else on our own slot clock (a stream from the host, nothing heard)
 static void try_key(sfrRunner_t *r, uint32_t now_ms)
 {
-	if (!r->pending) {
+	bool retrying = r->retry_count > 0;
+
+	if ((r->retryAtMs != 0) && !due(now_ms, r->retryAtMs)) {
+		return;
+	}
+	if (!retrying && !r->pending) {
 		sfrTxAction_t a = sfrEngineOutboundSlot(&r->eng, now_ms, &r->pending_burst);
 
 		if ((a != SFR_TX_BURST) && (a != SFR_TX_IDLE)) {
@@ -329,10 +369,15 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 	}
 	r->stats.tx_starts++;
 	r->state = SFR_RUN_KEYED;
+	r->retryAtMs = 0;
 	r->in_modem = 0;
 	r->fifo_count = 0;
-	r->pending = false;
-	queue_burst(r, &r->pending_burst, r->pending_burst.kind == 0xFF, now_ms);
+	if (retrying) {
+		queue_retry(r);
+	} else {
+		r->pending = false;
+		queue_burst(r, &r->pending_burst, r->pending_burst.kind == 0xFF, now_ms);
+	}
 }
 
 // The repeat goes out on the second transmitter now. A split given up meanwhile (the other SoC never ready, a send
@@ -585,6 +630,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > SFR_RF_LOSS_MS))) {
 		if (!sfrLateEntryVoice(&r->late, s.type, now_ms)) {
 			r->stats.rx_late_held++;
+			if (r->has_up) {
+				sfrUplinkTouch(&r->up, now_ms);
+			}
 			return;
 		}
 	}
@@ -610,10 +658,8 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.last_ignored = (uint8_t)((cc << 4) | (s.type & 0x0F));
 		return;
 	case SFR_RX_DUPLICATE:
-		r->stats.rx_duplicate++;
-		return;
 	case SFR_RX_COPY:
-		r->stats.rx_duplicate++;	// the host still gets it
+		r->stats.rx_duplicate++;	// the uplink tracks its own sequence and loss timer
 		break;
 	case SFR_RX_TOT:
 		r->stats.rx_tot++;
@@ -633,11 +679,18 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	}
 
 	if (r->has_up) {
-		uint8_t a = sfrUplinkBurst(&r->up, &s, sfrLcKnown(r->eng.rfLc), now_ms);
+		uint8_t fill = 0;
+		const uint8_t *lc = sfrLcKnown(r->eng.rfLc) ? r->eng.rfLc : NULL;
+		uint8_t a = sfrUplinkBurst(&r->up, &s, lc, now_ms, &fill);
+
+		if ((a & SFR_UP_LOST_FIRST) && (r->up_ops.lost != NULL)) {
+			r->stats.up_lost++;
+			r->up_ops.lost(r->up_ops.ctx);
+		}
 
 		if (a & SFR_UP_SEND) {
 			r->stats.up_bursts++;
-			r->up_ops.burst(r->up_ops.ctx, &s, (a & SFR_UP_HEADER_FIRST) ? r->eng.rfLc : NULL, b->rssi_dbm);
+			r->up_ops.burst(r->up_ops.ctx, &s, sfrUplinkLc(&r->up), a, fill, b->rssi_dbm);
 		}
 	}
 }
@@ -667,6 +720,7 @@ void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t
 		// again for the rest of the hang. With the modem sending it's an earlier one's, aborted
 		if ((r->state == SFR_RUN_ENDING) || ((r->state == SFR_RUN_KEYED) && !r->modem->is_transmitting())) {
 			header_again(r);
+			r->net_count = r->retry_count = 0;
 			r->state = SFR_RUN_IDLE;
 			r->in_modem = 0;
 		}
@@ -675,6 +729,11 @@ void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t
 		r->stats.tx_rejected++;
 		if ((r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING)) {
 			header_again(r);
+			if (r->eng.rfCall) {
+				r->net_count = 0;	// RF took the stream's slot
+			}
+			r->retry_count = r->net_count;
+			r->retryAtMs = now_ms + SFR_RUNNER_HALF_SLOT_MS;
 			r->modem->tx_abort();
 			r->state = SFR_RUN_IDLE;
 			r->in_modem = 0;
@@ -698,6 +757,7 @@ uint8_t sfrRunnerNetBurst(sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 
 void sfrRunnerNetAbort(sfrRunner_t *r)
 {
+	r->net_count = r->retry_count = 0;
 	sfrEngineNetAbort(&r->eng);
 }
 
