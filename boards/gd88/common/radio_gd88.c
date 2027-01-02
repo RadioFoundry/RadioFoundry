@@ -906,13 +906,20 @@ static bool afsk_tx_route(bool on)
 static void aprs_listen(bool on)
 {
 	aprs_on = on && mode == RADIO_MODE_FM;
-	superhet_main_rx_hpf_off(rf_main, aprs_on);	// aprs.md 5.3: the decoder's audio without the voice high-pass
 	hrc_fm_rx_copy(aprs_on, rx_bw == RADIO_BW_25K);
 	if (supported && !transmitting) {
 		volume_apply();	// the chip's fixed level and AF on, the modem's playback at the squelch
 	}
 	pcm_gain();
 	speaker();
+}
+
+// The APRS decoder reads (not a host stream): aprs.md 5.3, its audio without the voice high-pass
+static void aprs_rx(bool on)
+{
+	if (supported) {
+		superhet_main_rx_hpf_off(rf_main, on);
+	}
 }
 #endif
 
@@ -926,13 +933,14 @@ static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route,
 #if CONFIG_APRS_RX && CONFIG_DMR
 	.listen = aprs_listen,
+	.aprs_rx = aprs_rx,
 #endif
 	.amp_per_level = GD88_AFSK_AMP,
 	.modem_tx = true,
 	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 1709 Hz rms at level 99
 };
 #elif GD88_APRS_BOARD
-static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen };	// receive only
+static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen, .aprs_rx = aprs_rx };	// receive only
 #endif
 
 #if CONFIG_DTMF

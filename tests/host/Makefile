@@ -2662,6 +2662,16 @@ run-hrc-lcdc: hrc7000LcdcTest
 	./hrc7000LcdcTest
 .PHONY: run-hrc-lcdc
 
+TESTS += fmRxHooksTest
+# The FM receive readers' board hooks: a host stream runs the listen route but never the APRS set (the test includes
+# fm_rx_audio.c)
+fmRxHooksTest: fmRxHooksTest.c $(ROOT)/platform/hrc7000/fm_rx_audio.c $(ROOT)/platform/hrc7000/fm_rx_audio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -Iwatchdog_stub -Wshadow -o $@ $<
+run: run-fm-rx-hooks
+run-fm-rx-hooks: fmRxHooksTest
+	./fmRxHooksTest
+.PHONY: run-fm-rx-hooks
+
 TESTS += hrc7000PcmTest
 # The harness supplies the RTOS calls; existing empty headers keep it independent of target submodules.
 hrc7000PcmTest: hrc7000PcmTest.c $(ROOT)/platform/hrc7000/audio_pcm.c $(ROOT)/platform/hrc7000/audio_pcm.h \

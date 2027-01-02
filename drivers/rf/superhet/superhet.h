@@ -77,7 +77,7 @@ static inline void superhet_main_gpio(const superhet_main_t *m, uint8_t pin, boo
 
 static inline void superhet_main_rx_hpf_off(const superhet_main_t *m, bool off)
 {
-	if (m->ops->rx_hpf_off != NULL) {
+	if (m->ops != NULL && m->ops->rx_hpf_off != NULL) {	// no ops: the chips weren't found
 		m->ops->rx_hpf_off(m->chip, off);
 	}
 }

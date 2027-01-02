@@ -207,9 +207,10 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
    level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
    the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
-   muted. The hook also turns off the RF chip's 300 Hz receive high-pass where the chip has one to turn off
-   (`superhet_main_ops_t.rx_hpf_off`), so the speaker then hears sub-audible tones on the APRS frequency. The filter's
-   skirt is steep (the decoder's audio about 40 dB down under 250 Hz, measured), and a steep high-pass delays 1200 Hz
+   muted. A second hook (`hrc_afsk_board_t.aprs_rx`) runs only while the APRS decoder reads, never for a host audio
+   stream that opens the same path, and turns off the RF chip's 300 Hz receive high-pass where the chip has one to
+   turn off (`superhet_main_ops_t.rx_hpf_off`), so the speaker then hears sub-audible tones on the APRS frequency.
+   The filter's skirt is steep (the decoder's audio about 40 dB down under 250 Hz, measured), and a steep high-pass delays 1200 Hz
    more than 2200 Hz, which moves the tone edges the one-bit correlators decide on. With it on, a radio decoded 13 of 20
    third-party messages from the SDR bench, 18 of them with FCS errors on a path; with it off, 22 of 22, 3 with FCS
    errors (measured). The demodulator's high passed path (below) keeps audio under the tones out of its

@@ -147,6 +147,7 @@ static void modem_fm(void);
 #if CONFIG_APRS_RX
 static bool aprs_listen;	// APRS takes the main chip's FM audio through the modem (aprs_listen_route)
 static void aprs_listen_route(bool on);
+static void aprs_rx_route(bool on);
 #endif
 
 // PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope at the
@@ -158,6 +159,7 @@ static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route,
 #if CONFIG_APRS_RX
 	.listen = aprs_listen_route,
+	.aprs_rx = aprs_rx_route,
 #endif
 	.amp_per_level = DB25D_AFSK_AMP,
 	.modem_tx = true,
@@ -842,10 +844,17 @@ static void modem_fm(void)
 static void aprs_listen_route(bool on)
 {
 	aprs_listen = on;
-	db25d_main_rx_hpf_off(on);	// aprs.md 5.3: the decoder's audio without the voice high-pass
 	modem_fm();
 	volume_apply();		// the chip's gain: the decoder's level while listening, the volume's after
 	speaker_pins();		// the speaker's source: the modem's line out while listening
+}
+
+// The APRS decoder reads (not a host stream): aprs.md 5.3, its audio without the voice high-pass
+static void aprs_rx_route(bool on)
+{
+	if (supported) {
+		db25d_main_rx_hpf_off(on);
+	}
 }
 #endif
 #endif
