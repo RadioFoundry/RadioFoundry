@@ -269,7 +269,7 @@ bool nand_store_dev_block_bad(void *ctx, uint16_t block, bool *bad)
 void nand_store_dev_mark_bad(void *ctx, uint16_t block)
 {
 	const range_t *rg = ctx;
-	if (ready && block < rg->blocks) {
+	if (ready && !bbt_failed && block < rg->blocks) {
 		nand_store_lock();
 		spi_nand_mark_bad(cfg->nand, (uint32_t)rg->first + block);
 		nand_store_unlock();
@@ -564,6 +564,7 @@ bool nand_store_mount(void)
 			layer.mounted = false;
 #if NAND_STORE_BLOCKS
 			ext_up = false;
+			ext.stats.status = NAND_BLOCKS_UNMOUNTED;
 #endif
 		}
 	}
