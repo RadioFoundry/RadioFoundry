@@ -35,6 +35,8 @@ int main(void)
 	hrc_modem_irqs_mask();
 	modem_task_pass();
 	CHECK(modem_masked() == 0, "in DMR: not recovered, masked %08X", (unsigned)modem_masked());
+	hrc_dmr_leave();
+	modem_task_pass();	// gives back the soft combiner the pass took, which the next glue_reset would leak
 
 	for (fire_at = 1; ; fire_at++) {
 		stalled_transmission();
