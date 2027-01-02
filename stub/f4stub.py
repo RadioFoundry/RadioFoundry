@@ -736,8 +736,9 @@ def load_segments(path, board_id, data=None):
     if codec is None or base + len(data) <= codec[0]:
         return [(base, data)]
     if base + len(data) != codec[1]:
-        raise F4Error("%s runs to 0x%08X: a build merged with the codec runs to 0x%08X, a plain build ends before "
-                      "0x%08X" % (path, base + len(data), codec[1], codec[0]))
+        raise F4Refusal("%s runs to 0x%08X: an image for this radio ends before 0x%08X (the codec's start) or at "
+                        "0x%08X (the end of flash, codec included). Nothing was written"
+                        % (path, base + len(data), codec[0], codec[1]))
     cut = codec[0] - base
     return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
 
@@ -1819,18 +1820,20 @@ def run(a, port, reopen, log=print):
     if a.write_app:
         if board is None:
             raise F4Error("which radio? pass --board (%s)" % ", ".join(sorted(BOARDS)))
+        raw = open(a.write_app, "rb").read()
+        replace = stubtool.replaces_stage(raw, getattr(a, "replace_stage", False))    # the manufacturer's, as given
         try:
-            data = stubtool.with_bl2(open(a.write_app, "rb").read(), BOARDS[board].get("bl2"),
-                                     stubtool.sibling_install(a.write_app), name=BOARDS[board]["name"], board_id=board,
-                                     log=log)
+            data = stubtool.with_bl2(raw, BOARDS[board].get("bl2"), stubtool.sibling_install(a.write_app),
+                                     name=BOARDS[board]["name"], board_id=board, log=log, replace=replace)
+            segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log))
         except stubtool.Refusal:
             leave_stub(radio, a, board, log)   # nothing written: back into the firmware as it was
             raise
-        segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log))
         t0 = time.monotonic()
         try:
             nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
+                replace_stage=replace,
                 progress=lambda d, t: d * 100 // t % 10 or log("written %d%%" % (d * 100 // t))), log=log)
         except stubtool.Refusal as e:
             if not radio.may_be_incomplete():
@@ -3447,6 +3450,42 @@ def self_test():
                     check(False, "%s: the application alone over the BL2 is refused" % gb)
                 except F4Error:
                     check(gf.erased == [], "%s: the application alone refused before any erase" % gb)
+                # the manufacturer's firmware put back (stubtool --replace-stage): no BL2 at the base, written as given,
+                # the BL2's sectors too; refused through run() without the option, before any erase
+                orig = app(300000, 9)
+                opath = os.path.join(tmp, "factory.bin")
+                open(opath, "wb").write(orig)
+                for replace in (False, True):
+                    of = FakeF4(gstock(), flash_kb=gkb, target=gt.key)
+                    oa = argparse.Namespace(port="/dev/x", board=gb, rfoundry_enter=False, write_app=opath, retries=3,
+                                            backup_dir=tmp, kept=None, peek=None, verify_progmem=None, progmem=None,
+                                            q128=None, verify_q128=None, write_q128=None, secreg=None,
+                                            write_secreg=None, boot="reset", rfoundry_stub=None,
+                                            replace_stage=replace)
+                    try:
+                        rc = run(oa, of, None, log=quiet)
+                    except stubtool.Refusal:
+                        rc = None
+                    oo = base - FLASH_BASE
+                    if replace:
+                        check(rc == 0 and bytes(of.flash[oo:oo + len(orig)]) == orig
+                              and bytes(of.flash[:oo]) == gboot,
+                              "%s: --replace-stage writes the manufacturer's firmware over the BL2, bootloader kept" % gb)
+                    else:
+                        check(rc is None and of.erased == [],
+                              "%s: the manufacturer's firmware without --replace-stage refused before any erase" % gb)
+                # RadioFoundry's application alone stays refused with --replace-stage: linked for the application
+                # base, it would start at the BL2's and crash
+                rpath = os.path.join(tmp, "rfoundry_app.bin")
+                tag = b"RadioFoundry\0" + stubtool.rfoundryboards.BOARDS[gb].debuglink_names[0].encode() + b"\0"
+                open(rpath, "wb").write(orig[:0x200] + tag + orig[0x200 + len(tag):])
+                rf = FakeF4(gstock(), flash_kb=gkb, target=gt.key)
+                try:
+                    rc = run(argparse.Namespace(**{**vars(oa), "write_app": rpath, "replace_stage": True}), rf, None, log=quiet)
+                except stubtool.Refusal:
+                    rc = None
+                check(rc is None and rf.erased == [],
+                      "%s: RadioFoundry's application alone refused with --replace-stage too, before any erase" % gb)
             image = with_stage(gb, app(300000, 3))
             nw, nk = r.write_image(gb, [(base, image)], backup_dir=tmp)
             first = sector_of(gt.sectors(gkb), base)[0]

@@ -71,6 +71,9 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_DMR
+static radio_caller_t shared_caller;	// the last caller's whole text (radio_caller_text), under view_lock
+#endif
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
 // A static, not pvPortMalloc: held for as long as the radio runs, so a build that can't hold it fails to link. Zeroed at
@@ -185,6 +188,9 @@ static void publish(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_DMR
+	shared_caller = sm.caller;
+#endif
 #if CONFIG_SATELLITE_TLE
 	shared_satellite_view.tracking = sm.satellite_view;
 	shared_satellite_view.valid = sm.satellite_view.tracking && satellite_live.pass_valid;
@@ -219,7 +225,7 @@ static void publish(void)
 	power_off_wanted = sm.view.power_off;
 	transmitting = sm.view.state == RS_TX;
 	if (sm.power_off_req) {
-		power_off_busy = sm.power_off_busy;
+		power_off_busy = radio_sm_power_off_busy(&sm);
 	}
 #if CONFIG_HOTSPOT
 	radio_hs_publish(&sm);
@@ -564,6 +570,25 @@ void radio_get_view(radio_view_t *v)
 	xSemaphoreGive(view_lock);
 }
 
+#if CONFIG_DMR
+bool radio_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	bool ok = id != 0 && shared_caller.id == id && len > 0;
+	if (ok) {
+		size_t n = strnlen(shared_caller.text, sizeof shared_caller.text);
+		n = n < len ? n : len - 1;
+		memcpy(out, shared_caller.text, n);
+		out[n] = '\0';
+	}
+	xSemaphoreGive(view_lock);
+	return ok;
+}
+#endif
+
 bool radio_battery_low(void)
 {
 	if (view_lock == NULL) {
@@ -808,9 +833,13 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 {
 	radio_vfo_copy_t r = VFO_COPY_NO_VFO;
 	if (view_lock != NULL) {
+		// The check may read the channel's tag from storage: not under the lock the radio task publishes with
 		xSemaphoreTake(view_lock, portMAX_DELAY);
-		r = radio_vfo_copy_check(&shared_view.ch, shared_view.vfo);
+		channel_t ch = shared_view.ch;
+		uint16_t number = shared_view.channel_number;
+		bool vfo = shared_view.vfo;
 		xSemaphoreGive(view_lock);
+		r = radio_vfo_copy_check(&ch, number, vfo);
 	}
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
@@ -856,6 +885,9 @@ void radio_req_dmr_timeslot(uint8_t ts) { post(RREQ_DMR_TS, ts, 0); }
 void radio_req_dmr_color_code(uint8_t cc) { post(RREQ_DMR_CC, cc, 0); }
 void radio_req_vfo_sfr(uint8_t a) { post(RREQ_VFO_SFR, a, 0); }
 void radio_req_dmr_hear_all(bool on) { post(RREQ_DMR_HEAR_ALL, on, 0); }
+#if RFOUNDRY_PACKET_MODEM
+void radio_req_voice_copy(bool on) { post(RREQ_VOICE_COPY, on, pdMS_TO_TICKS(50)); }
+#endif
 // A lost focus change would send the next PTT to the wrong target: wait a little for room in the queue
 void radio_req_dmr_focus(uint32_t id, bool private_call)
 {

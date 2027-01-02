@@ -275,18 +275,17 @@ static void deliver(air_framer_t *fr, uint8_t flags)
 
 static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search);
 
-// The head hook said no: the sync was a chance match. What came in behind it is in the buffer; a real sync may be
-// in there, so search it again before going on with the stream
-static void replay(air_framer_t *fr, uint16_t from)
+// The head hook said no (progress): the sync was a chance match. What came in behind it is in the buffer; a real sync
+// may be in there, so search it again before going on with the stream. Called by air_framer_rx after the symbol, not
+// under it: a frame's receive hooks go deep, and the search again must not add its frames to theirs
+static void replay(air_framer_t *fr)
 {
-	uint16_t n = fr->bpos;
+	uint16_t n = fr->bpos, from = fr->ring_at;	// symbols after the pattern that locked us (need: lock_syms)
 	bool soft_in = fr->soft_in;
 	uint32_t t = fr->t_sym;
 
-	fr->stats.rejects++;
+	fr->rejected = false;
 	drop(fr);
-	if (fr->ring || fr->relock)
-		return;			// the ring lives in the same buffer; and never a replay inside a replay
 	fr->relock = true;
 	fr->soft_in = false;		// the buffer holds symbols as sliced and scaled: no second fit
 	fr->run = 0;
@@ -308,8 +307,11 @@ static void progress(air_framer_t *fr)
 	while (fr->head_at && fr->upos >= fr->head_at) {
 		deliver(fr, AIR_FRAME_HEAD);
 		if (fr->unit == UINT16_MAX) {
-			// Symbols after the pattern that locked us are searched again (need: lock_syms kept in ring_at)
-			replay(fr, fr->ring_at);
+			fr->stats.rejects++;
+			if (fr->ring || fr->relock)
+				drop(fr);	// the ring lives in the same buffer; and never a replay inside a replay
+			else
+				fr->rejected = true;
 			return;
 		}
 	}
@@ -576,6 +578,7 @@ void air_framer_rx_reset(air_framer_t *fr)
 	fr->run = 0;
 	fr->reg = 0;
 	fr->relock = false;
+	fr->rejected = false;
 }
 
 void air_framer_rx_end(air_framer_t *fr)
@@ -598,6 +601,8 @@ __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 	for (uint16_t i = 0; i < c->nsyms; i++) {
 		fr->t_sym = c->t_us + syms_us(fr, i);
 		rx_sym(fr, air_sym_get(c->hard, i), c->soft ? c->soft[i] : 0, true);
+		if (fr->rejected)
+			replay(fr);
 	}
 }
 

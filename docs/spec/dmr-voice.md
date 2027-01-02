@@ -145,6 +145,9 @@ so it is not temporary either. The requests are the ones a channel uses and the 
 chosen target is the VFO's from then on (`dmr.target_manual` stays 0); "call back" is for now as on a channel and
 `radio_req_dmr_target_clear` returns to the VFO's target. All are refused while transmitting.
 
+On a new frequency the call being heard ends, and bursts still queued from the last one are dropped: one of them could
+start that call again or claim its timeslot for the next.
+
 A mode change retunes the same frequency. FM to DMR starts the call stack and sets the board to DMR; DMR to FM stops
 it, and the VFO's FM bandwidth and tones come back. No sub-audio squelch is set while in DMR, whatever tone the VFO
 holds. DMR, P25, NXDN and YSF always receive and transmit with the 12.5 kHz filter, on both receivers. The stored
@@ -154,7 +157,7 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 ### 2.2 Copy to VFO
 
-From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
+From a channel (FM, DMR, or a conventional P25, NXDN or YSF one), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
 own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
 VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO`.
 
@@ -167,9 +170,10 @@ back the channel as it was, without the temporary changes, as any channel change
 | RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). Direct-mode channels (DMO) copy RX only |
 | Mode, bandwidth | Both |
 | Power | The level in effect; a channel on "default" stays on the radio's default |
-| CTCSS / DCS, RX and TX (FM) | Both. A DMR channel has none: the VFO keeps its own for its FM mode |
+| CTCSS / DCS, RX and TX (FM) | Both. A digital channel has none: the VFO keeps its own for its FM mode |
 | Color code, timeslot (DMR) | Both. The slot is the one in use: a timeslot chosen for now, else the talk contact's override, else the channel's |
 | Talk target (DMR) | The ID and the group / private flag of what the channel would send now: a target chosen for now, else its contact, else the first talkgroup of its RX group list, else talkgroup 9 (the channel default). A one-shot or reply target is not copied |
+| P25, NXDN, YSF | The mode's settings, which the VFO runs on (RAM only, as the VFO's P25, NXDN and YSF settings are): P25 the NACs, talk group, selective squelch and talkaround; NXDN the rate, RANs, group and selective squelch; YSF the DG-IDs and DN / VW, those set on the channel for now where there are. The unit ID stays the VFO's, and so does NXDN's emergency bit |
 | FM channel into a VFO that has DMR values | Color code, timeslot and talk target stay as the VFO had them |
 
 Not copied, because the VFO has nothing to hold them: the RX group list, the privacy key, roaming, the data and
@@ -183,6 +187,7 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 |---|---|---|
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_DMR`, or an FM channel without `CONFIG_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
+| A channel of a kind the VFO can't be (trunked, AES, an NXDN channel that scrambles or enciphers), or one of a kind not running in its mode (parked: the board or the band can't carry it) | "VFO: can't copy this channel" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 
@@ -237,8 +242,8 @@ header, LC, block 1, LC, block 2, LC, GPS, ... with an alias, or LC, LC, LC, GPS
 `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
-A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
-(debug link `dmr.tx_gps=0`); receive is unchanged.
+A modem that can't send the LC mid-call says so in `hal_dmr_modem_t.tx_no_gps_lc` (asked as each over starts), and
+its overs carry no GPS Info (debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -247,8 +252,9 @@ The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c
 A call heard without its header is acquired from the embedded LC once two consecutive voice bursts were seen (a lone
 burst is noise) and the LC differs from the previous call's (the modem's stale LC, gotcha 1.4), or the same LC came
 in two superframes. Playback starts at the burst that completed the LC. A new talker on a running call (a repeater
-passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
-the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
+passing overs without a header) switches the caller from the embedded LC. An all-zero embedded LC passes its checksum
+but names nobody: it neither starts a call nor switches the caller. The host tests cover joining at burst C, the lone
+burst, the stale LC needing confirmation, a fresh LC taken at once, a talker change and the all-zero LC.
 
 On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
 consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
@@ -266,6 +272,11 @@ last heard waits for the burst F of a superframe heard whole from its burst B, w
 target whose checksum failed is enough to mark the call encrypted. Nor for 1.5 s after a PI header that could be this
 call's (section 5: not on the other slot, no terminator since), as the call it begins is encrypted, nor while our own
 over may be coming back from a repeater.
+
+With both timeslots heard, the first voice burst picks the slot and bursts numbered as the other one wait. A burst that
+comes before the modem has numbered the slots (after a channel change) is placed by the modem's slot counter, and takes
+its number from the next numbered burst on the same slot. A receiver restart
+before that takes its place away: a burst still without a number goes on with it, a numbered one starts over.
 
 ## 5. Privacy
 
@@ -331,11 +342,16 @@ bursts A and B of the first superframe; that decrypts like any other frame.
 The call stack (`dmr_call.c`) counts bursts from burst A of superframe 0 and hands the hook the PI header's algorithm,
 key ID and MI with the burst's superframe. A burst index seen again without being a repeat is a superframe on; bursts
 lost in a row are counted from the modem's slot counter (2 slots a burst) or, without one, from the time (60 ms a
-burst). A slot counter difference past the resume window (a counter that restarted) is not a gap in the call: the
-time decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns
-into minutes of LFSR steps. A late entry after the PI header is placed by the time since it, to the nearest burst with
-its index; a PI header is attached to a late entry only when that call's LC has the privacy option. A call whose PI
-header was missed has no MI and is not played until the next over (reading the MI from the late-entry field is #863).
+burst). A slot counter difference past the resume window (a counter that restarted) is not a gap in the call: the time
+decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns into
+minutes of LFSR steps. The first burst after the PI header goes to the nearest burst with its index: by the slot
+counter while that says it is within a superframe (12 slots) of the PI header, so a call whose first bursts are
+handled late still starts at superframe 0, and otherwise by the time since the PI header (a late entry a superframe or
+two in). Past a superframe the counter isn't used: a receiver restarted after 13 quiet slots has no slot interrupts
+until it finds the sync again, and the counter stands still. Nor is it used across a receiver restart the modem
+reports sooner (`DMR_EV_SYNC_LOST`). A PI header is attached to a late entry only when that call's LC has the privacy
+option. A call whose PI header was missed has no MI and is not played until the next over (reading the MI from the
+late-entry field is #863).
 
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).

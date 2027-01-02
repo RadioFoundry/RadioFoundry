@@ -15,7 +15,7 @@
 // fields, raw}], secret (the module's fields, {raw} for a type without, null for none), flagsRaw, raw}.
 // m.modeSettings: {kind id: the module's fields}.
 
-import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
+import { decodeArea, encodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
@@ -562,6 +562,28 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	if (!any) return;
 	const { used, max } = modeAreaUse(m, m.base.bytes, baseNames);
 	if (used > max) err(S, null, null, "settings_area_full", { used, max });
+}
+
+// --- A codeplug's records and the radio's (3) ---
+
+// The families whose records belong to one codeplug: its systems with their entries and secrets, its channels' tags,
+// Tier III's records, targets, target lists, traffic keys and zone records. The kinds' radio-wide records (unit IDs
+// among them) and every key outside the families belong to the radio
+const CODEPLUG_FAMILIES = [[0x0100, 0x0900], [0x1000, 0x0E00]];
+export const codeplugKey = (key) => CODEPLUG_FAMILIES.some(([b, n]) => inFamily(key, b, n));
+
+// The settings area a converted codeplug sends to a radio, put into bytes (the converted image; radio: the radio's
+// bytes): the radio's own keys with the conversion's codeplug records in place of the radio's, so no record of the old
+// codeplug lands on the new channels. The radio takes it: it is valid (codeplug-settings.md 6). A radio area of a newer
+// version stays as it is (the radio keeps it); without a valid one the conversion's goes as it is. Throws RangeError
+// when the two don't fit together
+export function conversionArea(bytes, radio) {
+	const sector = (b) => b.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
+	const own = decodeArea(radio), conv = decodeArea(bytes);
+	if (own.state === "newer") sector(bytes).set(sector(radio));
+	if (own.state !== "valid") return;
+	const mine = conv.state === "valid" ? dedupe(conv.entries).filter((e) => codeplugKey(e.key)) : [];
+	sector(bytes).set(encodeArea([...dedupe(own.entries).filter((e) => !codeplugKey(e.key)), ...mine], sector(radio)));
 }
 
 // --- Secrets (8) ---

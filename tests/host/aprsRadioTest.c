@@ -1656,6 +1656,19 @@ static void test_gps_status(void)
 	CHECK(!position_gps(&g, now));			// until the module speaks again
 	position_nmea(nofix, strlen(nofix), true, now);
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
+	// ... and with it the satellites and the dilution: a module that sends RMC first has no count of its own yet
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_nmea(fix, strlen(fix), true, now);
+	CHECK(position_gps(&g, now) && g.sats == 8 && g.hdop10 == 9);
+	position_gps_enable(false);
+	position_gps_enable(true);
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(position_gps(&g, now) && g.fix && g.sats == 0 && g.hdop10 == 0xFFFFu);
+	CHECK(g.alt_m == POSITION_ALT_NONE && g.speed_kmh == 41 && g.course == 84);	// nor an altitude
+	position_gps_enable(false);
+	position_gps_enable(true);
+	position_nmea(fix, strlen(fix), true, now);	// GGA first: no speed or course yet
+	CHECK(position_gps(&g, now) && g.fix && g.alt_m == 545 && g.speed_kmh == 0xFFFFu && g.course == 0xFFFFu);
 }
 
 // A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
@@ -1744,6 +1757,9 @@ static void test_dmr_dst(void)
 	aprs_get_cfg(&c);
 	CHECK(c.dmr_dst == 310999u && APRS_DMR_DST_DEFAULT == 310999u);	// EP: never saved
 	CHECK(dst_after_reload(5057) == 5057 && dst_after_reload(204999) == 204999);	// EP: stored values are kept
+	// The default is stored as 0, so a later default reaches every radio that kept it
+	CHECK(dst_after_reload(APRS_DMR_DST_DEFAULT) == APRS_DMR_DST_DEFAULT && SETTINGS_FIELD(aprs_dmr_dst) == 0u);
+	CHECK(dst_after_reload(204999) == 204999 && SETTINGS_FIELD(aprs_dmr_dst) == 204999u);
 	CHECK(dst_after_reload(0) == APRS_DMR_DST_DEFAULT);			// BVA
 	CHECK(dst_after_reload(1) == 1 && dst_after_reload(16777215u) == 16777215u);
 	CHECK(dst_after_reload(16777216u) == APRS_DMR_DST_DEFAULT);
@@ -1778,7 +1794,7 @@ static void test_cfg_store(void)
 	c.level = 63;
 	c.txdelay = 45;
 	c.via = APRS_VIA_BOTH;
-	c.dmr_dst = 5057;
+	c.dmr_dst = 204999;
 	c.digi = 2;
 	aprs_set_cfg(&c, now);
 	reload_settings();
@@ -1790,7 +1806,7 @@ static void test_cfg_store(void)
 	CHECK(b.region == APRS_REGION_CUSTOM && b.freq_hz == 145825000 && b.ssid == 9 && b.sym_table == '\\' &&
 	      b.sym_code == 'k' && b.path == APRS_PATH_WIDE2_2 && pb.ambiguity == 3 && pb.pref == POSITION_FIXED);
 	CHECK(pb.fix_lat == -337000000 && pb.fix_lon == 1512000000 && pb.fix_alt_m == -12 && b.interval_s == 900 &&
-	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 5057 &&
+	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 204999 &&
 	      b.digi == 2);
 	// Out of range on the way in: kept in range
 	c.ssid = 40;

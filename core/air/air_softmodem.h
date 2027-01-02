@@ -182,6 +182,7 @@ typedef struct {
 	uint16_t since_sync;			// symbols since a sync set the timing (saturates)
 	uint8_t sync_wait;			// symbols until a found sync's first one goes out, + 1; 0 none
 	uint8_t sync_wait_id;
+	bool on_grid;				// the last sync came whole spacings after the one before: a call's
 	bool gap;				// the next chunk follows a hole in the samples
 	uint8_t n;				// symbols in the chunk being filled
 	int16_t sync_at;

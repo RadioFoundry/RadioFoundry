@@ -88,7 +88,8 @@
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
-//                          centered=<text>: a text that contains it is centered on the screen, to a character cell
+//                          centered=<text>: a text that contains it is centered on the screen, to a character cell;
+//                          inside=<text>: a text that contains it is shown, and none such runs off the screen
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,6 +115,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/dmr_iddb.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -335,6 +337,7 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 const sim_geom_t sim_geoms[] = {
 	{ "160x120i5", 160, 120, 4, 5, 0, false, false, false },	// DM-1701: the lens hides 5 px left and right (boards/dm1701/config.mk)
 	{ "160x128", 160, 128, 4, 0, 0, false, false, false },	// MD-380 / MD-UV380 / MD-9600 class
+	{ "128x160", 128, 160, 4, 0, 0, false, false, false },	// 128x160 portrait class, 16 colors
 	{ "128x64", 128, 64, 1, 0, 0, false, false, false },	// GD-77 class, mono
 	// DM-32UV: 16 colors, the bezel hides 10 px left and right, 5 top and bottom; FONT_BIG; a frame buffer of the
 	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
@@ -698,7 +701,7 @@ void ui_crit_exit(void) {}
 typedef struct { const char *name; uint32_t hz; uint8_t mode; } sim_ch_t;
 static const sim_ch_t chans[40] = {
 	{ "Base repeater", 146940000, RADIO_MODE_FM }, { "Valley rpt", 147060000, RADIO_MODE_FM },
-	{ "COUNTY DMR", 453625000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
+	{ "COUNTY DMR", 438750000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
 	{ "Metro DMR", 444500000, RADIO_MODE_DMR }, { "Hill top", 442100000, RADIO_MODE_DMR },
 	{ "North link", 443450000, RADIO_MODE_DMR }, { "Harbor", 145230000, RADIO_MODE_FM },
 	{ "Airport DMR", 441000000, RADIO_MODE_DMR }, { "Lake rpt", 146820000, RADIO_MODE_FM },
@@ -740,7 +743,7 @@ static const sim_contact_t contacts[] = {
 };
 #define N_CONTACTS	(sizeof contacts / sizeof contacts[0])
 
-// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024, on frequencies with four
+// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024 (worst_num), on frequencies with four
 // decimals and color code 15; the same contacts with 16-character names, 8-digit talkgroups and 7-digit IDs; three
 // zones of 80 channels with 16-character names
 static const char *const worst_ch[16] = {
@@ -757,6 +760,9 @@ static const sim_contact_t worst_contacts[] = {
 };
 #define N_WORST	(sizeof worst_contacts / sizeof worst_contacts[0])
 #define WORST_FIRST	985u
+// Channel k's worst-case twin, and back: k 1-15 at 1010-1024 (four digits), the rest at 985-1009
+static uint16_t worst_num(uint16_t k) { return (uint16_t)(WORST_FIRST + (k + 24u) % 40u); }
+static uint16_t worst_twin(uint16_t n) { return (uint16_t)((n - WORST_FIRST + 15u) % 40u + 1u); }
 
 codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
 
@@ -931,7 +937,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	if (worst) {
 		if (number < WORST_FIRST || number >= WORST_FIRST + 40u)
 			return false;
-		number = (uint16_t)(number - WORST_FIRST + 1u);
+		number = worst_twin(number);
 	}
 	if (number < 1 || number > 40)
 		return false;
@@ -950,7 +956,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	}
 	out->color_code = 1;
 	if (worst) {
-		// The widest a frequency and a color code print: 453.6375, CC15. A 12.5 kHz channel with four
+		// The widest a frequency and a color code print: 438.7625, CC15. A 12.5 kHz channel with four
 		// decimals and a two-digit color code ran off dual watch's third row on the DM-32UV class (#837)
 		out->rx_hz += 12500;
 		out->tx_hz += 12500;
@@ -1120,7 +1126,7 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out)
 		strncpy(out->name, worst_zone[index], CODEPLUG_NAME_LEN);
 		out->count = CODEPLUG_ZONE_MAX;
 		for (uint16_t i = 0; i < out->count; i++)
-			out->channels[i] = (uint16_t)(WORST_FIRST + (index * 13u + i) % 40u);
+			out->channels[i] = worst_num((uint16_t)((index * 13u + i % 39u) % 40u + 1u));	// the 42nd: the 3rd again
 		return true;
 	}
 	strncpy(out->name, zones[index].name, CODEPLUG_NAME_LEN);
@@ -1312,6 +1318,32 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	return codeplug_contact_find_index(id, group, out) != 0;
 }
 
+// The DMR ID database: texts as the web editor writes them from its template ("{call} {first} {city} {st}", an empty
+// field dropped), and the other shapes a user's template or another tool's database gives
+static const struct { uint32_t id; const char *text; } sim_iddb[] = {
+	{ 3196212, "KC8WXM Steven Petoskey MI" },
+	{ 3100002, "W1AW" },						// a callsign alone
+	{ 3100003, "KC8WXM Petoskey MI" },				// no first name
+	{ 3100004, "N0CALL Christopher Rancho Santa Margarita CA" },	// long: the whole line runs over
+	{ 3100005, "VK2ABC Mary Ann Wagga Wagga NSW" },			// two-word name and town
+	{ 3100006, "Steven Peters" },					// a template without the callsign
+	{ 3100007, "KC8WXM STEVEN PETOSKEY MI" },			// upper case
+	{ 3100008, "DL1ABC Maximilianus Oberschleissheimerstrasse BY" },	// 48 characters, a word wider than a line
+	{ 3100009, "Steven KC8WXM" },					// the callsign last
+	{ 3100010, "2E0ABC Al Leeds" },					// a callsign starting with a digit
+};
+
+bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	for (size_t i = 0; i < sizeof sim_iddb / sizeof sim_iddb[0]; i++) {
+		if (sim_iddb[i].id == id) {
+			snprintf(out, len, "%s", sim_iddb[i].text);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
 	channel_t ch;
@@ -1362,6 +1394,9 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 
 static const char *contact_name(uint32_t id, bool group)
 {
+	for (uint8_t i = 0; i < n_ct_edits; i++)	// saved by the contact editor
+		if (sim_ct_edits[i].c.id == id && (sim_ct_edits[i].c.type == CONTACT_GROUP) == group)
+			return sim_ct_edits[i].c.name;
 	if (worst) {
 		for (size_t i = 0; i < N_WORST; i++)
 			if (worst_contacts[i].id == id && (worst_contacts[i].type == CONTACT_GROUP) == group)
@@ -1377,6 +1412,15 @@ static const char *contact_name(uint32_t id, bool group)
 // ---------------- the radio core ----------------
 
 static radio_view_t view;
+static radio_caller_t sim_caller;	// the last caller's whole text, as the radio core keeps it (radio_caller_text)
+
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sim_caller.id != id || len == 0)
+		return false;
+	snprintf(out, len, "%s", sim_caller.text);
+	return true;
+}
 static uint32_t serial;
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t satellite_view;
@@ -1481,8 +1525,8 @@ static bool t3_tagged;
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable)
 {
 	(void)ch;
-	if (worst && num > 984)
-		num -= 984;	// the worst-case codeplug numbers the same positions from 985
+	if (worst && num >= WORST_FIRST)
+		num = worst_twin(num);	// the worst-case codeplug's twin of a channel
 	if (!t3_tagged || (num != 3 && num != 5))
 		return -1;
 	if (usable != NULL)
@@ -1503,22 +1547,29 @@ void ui_svc_t3_reject(void)
 	serial++;
 }
 
+void ui_svc_t3_end(void)
+{
+	view.t3.in_phone = false;
+	view.t3.state = T3_CAMPED;
+	serial++;
+}
+
 void ui_svc_t3_poll(uint32_t id)
 {
 	(void)id;
 	view.t3.polls++;
 }
 // The digits staged for a gateway call ("dial" check), and the caller's number "t3cli:" gives the gateway 0xFFFEC0
-static char t3_dial_digits[17], t3_cli_digits[17];
+static char t3_dial_digits[17], t3_cli_digits[45];	// RREQ_T3_DIAL stages up to 16; a CLI is up to T3_DIAL_MAX
 void ui_svc_t3_dial(const char *digits)
 {
 	snprintf(t3_dial_digits, sizeof t3_dial_digits, "%s", digits);
 }
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len)
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len)
 {
 	if (gw != 0xFFFEC0u || len == 0 || !view.t3.on)
 		return false;
-	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW ? t3_cli_digits : "");
+	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW || (ring && view.t3.ring_src == gw) ? t3_cli_digits : "");
 	return true;
 }
 static void t3_view(void)
@@ -1640,8 +1691,9 @@ void sim_worst(bool on)
 {
 	worst = on;
 	if (on) {
-		view.zone_pos = 2;
+		view.zone_pos = 41;	// "42/80", a four-digit channel number
 		load_channel();
+		view.power = 2;	// the longest level name, "500mW"
 	}
 }
 
@@ -1751,7 +1803,12 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))
+	uint8_t m = v->ch.mode, k = v->ch.kind;
+	if (!(k == CODEPLUG_KIND_NONE || (k == CODEPLUG_KIND_P25 && m == RADIO_MODE_P25) ||
+	      (k == CODEPLUG_KIND_NXDN && m == RADIO_MODE_NXDN) || (k == CODEPLUG_KIND_YSF && m == RADIO_MODE_YSF)))
+		return VFO_COPY_KIND;
+	if (m == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : m == RADIO_MODE_FM ? !(CONFIG_VFO && CONFIG_FM) :
+	    !(ui_svc_features() & (m == RADIO_MODE_P25 ? UI_FEAT_P25 : m == RADIO_MODE_NXDN ? UI_FEAT_NXDN : UI_FEAT_YSF)))
 		return VFO_COPY_NO_MODE;
 	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
 		return VFO_COPY_OUT_OF_BAND;
@@ -1770,10 +1827,14 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 		vfo_ts = v->ch.timeslot;
 		vfo_talk = v->dmr.target_id;
 		vfo_talk_private = v->dmr.target_private;
-	} else {
+	} else if (v->ch.mode == RADIO_MODE_FM) {
 		vfo_rx_tone = v->ch.rx_tone;
 		vfo_tx_tone = v->ch.tx_tone;
 	}
+#if CONFIG_YSF
+	if (v->ch.mode == RADIO_MODE_YSF)	// the DG-IDs in effect become the VFO's
+		sim_ysf_vfo = (ysf_chan_t){ .rx_dgid = v->ysf.rx_dgid, .tx_dgid = v->ysf.tx_dgid, .tx_vw = v->ysf.tx_vw };
+#endif
 	sim_vfo(true);
 	return VFO_COPY_OK;
 }
@@ -1930,6 +1991,16 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	view.dmr.call.group = group;
 	view.dmr.call.to_us = !group;
 	strcpy(view.dmr.call.src_name, contact_name(src, false));
+	if (view.dmr.call.src_name[0] != 0 && sim_caller.id == src)
+		sim_caller.id = 0;	// a contact's name: no database text
+	if (view.dmr.call.src_name[0] == 0) {	// as the radio core: the database's text cut to a contact name's length,
+		char text[64];				// and kept whole for radio_caller_text
+		if (dmr_iddb_lookup(src, text, sizeof text)) {
+			snprintf(view.dmr.call.src_name, sizeof view.dmr.call.src_name, "%s", text);
+			sim_caller.id = src;
+			snprintf(sim_caller.text, sizeof sim_caller.text, "%s", text);
+		}
+	}
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
@@ -2533,11 +2604,11 @@ static const ui_gps_sat_t sim_sats[] = {
 // The Bluetooth service (core/bt/bt.h) as the UI sees it. "bt:none" (the default): no module; "bt:off": a module, the
 // setting off; "bt:serial": a serial bridge (hal_bt_t.serial_only); "bt:on": a module that is set up, a headset linked and a PTT button paired; a search finds a car kit,
 // a phone and a device without a name. Connect links and pairs, Forget unpairs. "bt:ask": as on, and a device the
-// user didn't pair has linked: the question waits
+// user didn't pair has linked: the question waits. "bt:empty": as on, but the first search finds nothing. "bt:ask-next": the question is now about another device. "bt:data-off" / "bt:data-on": the module's serial data gone or back
 #include "bt/bt.h"
 #define SIM_BT_MAX	8u
 static struct {
-	bool present, host_link, asking, serial_only;
+	bool present, host_link, asking, serial_only, empty_once, no_data;
 	hal_bt_peer_t found[4], linked[3], paired[SIM_BT_MAX];
 	uint8_t n_found, n_linked, n_paired, gen;
 	char name[HAL_BT_NAME_MAX + 1], pin[HAL_BT_PIN_MAX + 1];
@@ -2565,7 +2636,8 @@ static void sim_bt_reset(const char *mode)
 	snprintf(sim_bt.name, sizeof sim_bt.name, "N0CALL radio");
 	snprintf(sim_bt.pin, sizeof sim_bt.pin, "1234");
 	const bool ask = strcmp(mode, "ask") == 0 || strcmp(mode, "ask-unnamed") == 0;
-	if (strcmp(mode, "on") == 0 || ask) {
+	sim_bt.empty_once = strcmp(mode, "empty") == 0;
+	if (strcmp(mode, "on") == 0 || ask || sim_bt.empty_once) {
 		sim_bt.paired[0] = sim_bt.linked[0] = sim_bt_peer(1, HAL_BT_KIND_HEADSET, "Headset H5");
 		sim_bt.paired[1] = sim_bt_peer(2, HAL_BT_KIND_PTT, "");
 		for (uint8_t i = 0; i < 2u; i++) {
@@ -2608,7 +2680,7 @@ static void sim_bt_drop(hal_bt_peer_t *list, uint8_t *n, int i)
 
 bool bt_present(void) { return sim_bt.present; }
 bool bt_serial_only(void) { return sim_bt.serial_only; }
-bool bt_lacks(uint8_t cap) { (void)cap; return false; }
+bool bt_lacks(uint8_t cap) { return cap == HAL_BT_CAP_DATA && sim_bt.no_data; }
 void bt_status(hal_bt_status_t *st)
 {
 	memset(st, 0, sizeof *st);
@@ -2639,7 +2711,10 @@ bool bt_scan(bool ptt_button)
 	if (!sim_bt.present)
 		return false;
 	sim_bt.n_linked = 0;	// a search ends the links, as on the module
-	if (!ptt_button) {
+	if (sim_bt.empty_once) {
+		sim_bt.empty_once = false;
+		sim_bt.n_found = 0;
+	} else if (!ptt_button) {
 		sim_bt.found[0] = sim_bt_peer(3, HAL_BT_KIND_CAR, "Car kit");
 		sim_bt.found[1] = sim_bt_peer(4, HAL_BT_KIND_PHONE, "Phone");
 		sim_bt.found[2] = sim_bt_peer(5, HAL_BT_KIND_HEADPHONES, "");
@@ -2711,15 +2786,16 @@ bool bt_pair_request(hal_bt_peer_t *p)
 		*p = sim_bt.linked[sim_bt.n_linked - 1u];
 	return sim_bt.asking;
 }
-bool bt_pair_answer(bool accept)
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	if (!sim_bt.asking)
+	if (!sim_bt.asking || memcmp(addr, sim_bt.linked[sim_bt.n_linked - 1u].addr, 6) != 0)
 		return false;
 	sim_bt.asking = false;
 	hal_bt_peer_t p = sim_bt.linked[sim_bt.n_linked - 1u];
-	if (!accept)
+	if (how == BT_PAIR_NO)
 		return bt_disconnect(&p);
-	p.uses = bt_kind_uses(p.kind);
+	p.uses = (uint8_t)(bt_kind_uses(p.kind) | (how == BT_PAIR_HOST ? HAL_BT_USE_HOST : 0u));
+	sim_bt.host_link |= how == BT_PAIR_HOST;
 	sim_bt.paired[sim_bt.n_paired++] = p;
 	return true;
 }
@@ -3584,6 +3660,15 @@ static bool check(const char *kv, char *err, size_t len)
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
 	}
+	else if (strcmp(key, "inside") == 0) {	// a text that contains the value is shown, none of them off the screen
+		snprintf(got, sizeof got, "not shown");
+		for (int i = 0; i < live_n; i++)
+			if (strstr(live[i].s, want) != NULL)
+				snprintf(got, sizeof got, "%s", want);
+		for (int i = 0; i < issue_n; i++)
+			if (strncmp(issues[i], "outside the screen", 18) == 0 && strstr(issues[i], want) != NULL)
+				snprintf(got, sizeof got, "%.*s", (int)sizeof got - 1, issues[i]);
+	}
 	else if (strcmp(key, "hides") == 0 || strcmp(key, "hidesraw") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);
 		for (int i = 0; i < live_n; i++)
@@ -3893,7 +3978,8 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back, requesting (PTT held, no answer yet)
+	// refused, fallback, back, requesting (PTT held, no answer yet), grantwait (the same, not keyed), failbusy /
+	// failnoanswer (a call failed after PTT was let go: the line busy, rang unanswered)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3903,8 +3989,12 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.other_fid = 0;
 		view.t3.refused = false;
 		view.t3.requesting = false;
+		view.t3.in_phone = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
+		} else if (strcmp(arg, "failbusy") == 0 || strcmp(arg, "failnoanswer") == 0) {
+			view.t3.why = arg[4] == 'b' ? RADIO_TRUNK_WHY_SYS_BUSY : RADIO_TRUNK_WHY_UNANSWERED;
+			view.t3.fails++;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
 			view.t3.state = T3_HUNT;
 			view.t3.other_fid = 0x06;
@@ -3937,8 +4027,14 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.unmapped = 311;
 		} else if (strcmp(arg, "follow") == 0) {
 			view.t3.state = T3_FOLLOW;
+		} else if (strcmp(arg, "phone") == 0) {	// following a telephone call
+			view.t3.state = T3_FOLLOW;
+			view.t3.in_phone = true;
 		} else if (strcmp(arg, "requesting") == 0) {
 			view.t3.requesting = true;
+		} else if (strcmp(arg, "grantwait") == 0) {	// PTT held, the grant not come yet: not keyed
+			view.t3.requesting = true;
+			view.state = RS_IDLE;
 		} else if (strcmp(arg, "refused") == 0) {
 			view.t3.reg = T3_REG_DENIED;
 		} else if (strcmp(arg, "fallback") == 0) {
@@ -4102,7 +4198,7 @@ static bool run_token(char *t, char *err, size_t len)
 		if (n == 0)
 			n = view.channel_number;
 		else if (worst && n < WORST_FIRST)
-			n += WORST_FIRST - 1u;	// channel n's worst-case twin
+			n = worst_num((uint16_t)n);	// channel n's worst-case twin
 		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -4126,10 +4222,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_NXDN
-	if (strcmp(t, "nxdnrx") == 0) {
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "nxdnrx") == 0) {		// an NXDN call: src,dst[,g|e|p[,ran]] (the RAN heard; else the channel's)
+		unsigned src = 0, dst = 0, ran = view.nxdn.rx_ran ? view.nxdn.rx_ran : view.nxdn.tx_ran;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%u", &src, &dst, &kind, &ran) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4138,6 +4234,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' ? 0 : RADIO_NXDN_PLAYED));
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
+		view.nxdn.ran = (uint8_t)ran;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -4228,10 +4325,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_P25
-	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o] (unit call, encrypted, other talk group)
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o[,nac]] (unit call, encrypted, other talk group;
+						// the NAC heard in hex, else the channel's)
+		unsigned src = 0, dst = 0, nac = view.p25.rx_nac;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%x", &src, &dst, &kind, &nac) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4240,6 +4338,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' || kind == 'o' ? 0 : RADIO_P25_PLAYED));
 		view.p25.src = src;
 		view.p25.dst = dst;
+		view.p25.nac = (uint16_t)nac;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -4538,10 +4637,18 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_BT
-	if (strcmp(t, "bt") == 0 && arg != NULL) {	// bt:none, bt:off, bt:on, bt:ask, bt:serial (above bt_present)
+	if (strcmp(t, "bt") == 0 && arg != NULL && (strcmp(arg, "data-off") == 0 || strcmp(arg, "data-on") == 0)) {
+		sim_bt.no_data = strcmp(arg, "data-off") == 0;	// the module's serial data, gone or back
+		return true;
+	}
+	if (strcmp(t, "bt") == 0 && arg != NULL && strcmp(arg, "ask-next") == 0) {	// the question moves to a headset
+		sim_bt.linked[sim_bt.n_linked - 1u] = sim_bt_peer(10, HAL_BT_KIND_HEADSET, "Headset 2");
+		return true;
+	}
+	if (strcmp(t, "bt") == 0 && arg != NULL) {	// bt:none, bt:off, bt:on, bt:ask, bt:serial, bt:empty (above bt_present)
 		sim_bt_reset(arg);
 		ui_svc_setting_set(UI_SET_BLUETOOTH, strcmp(arg, "on") == 0 || strcmp(arg, "ask") == 0 ||
-						     strcmp(arg, "serial") == 0);
+						     strcmp(arg, "serial") == 0 || strcmp(arg, "empty") == 0);
 		return true;
 	}
 #endif

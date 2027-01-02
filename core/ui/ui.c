@@ -22,6 +22,7 @@
 #include "input/input.h"
 #include "radio/radio.h"
 #include "radio/battery.h"
+#include "radio/scan.h"
 #include "config.h"
 #include "radio/host_tx.h"
 #include "app/watchdog.h"
@@ -41,7 +42,6 @@
 #define UI_TASK_STACK_WORDS	516
 #endif
 
-#define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 #define HOST_TX_FRAME_MS	1000	// while a host transmits
@@ -65,6 +65,7 @@ static uint8_t key_light_now = 0xFF;	// the level last given to set_key_light
 static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
 static uint32_t radio_active_ms;
 static ui_app_status_t status;
+static uint32_t splash_ms;	// when the splash was last drawn (hal_millis)
 static uint32_t rested;	// the last time this task waited (hal_millis)
 static TaskHandle_t ui_handle;
 
@@ -162,24 +163,14 @@ void ui_get_status(ui_app_status_t *st)
 static void ui_task(void *arg)
 {
 	(void)arg;
-	bool have_fb = gfx_init(board.display);
+	bool have_fb = gfx_width() > 0;	// set up with the splash (ui_boot_message): again would lose its palette
 	input_event_t ev;
 
-	if (have_fb) {
-		ui_layout_init();
-		char line1[17], line2[17];
-		ui_svc_boot_text(line1, line2);
-		// the release name when this is one (v26.11), else the commit
-		gfx_frame_begin();
-		ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
-		gfx_flush();
-	}
 	ui_app_init(&view);
 	rested = hal_millis();
 	gfx_set_rest(ui_rest);
 	set_backlight(backlight_wake());
-	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
-	while (board.boot_busy != NULL && board.boot_busy())
+	while (ui_splash_holds(hal_millis(), splash_ms) || (board.boot_busy != NULL && board.boot_busy()))
 		vTaskDelay(pdMS_TO_TICKS(SPLASH_POLL_MS));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
@@ -190,10 +181,16 @@ static void ui_task(void *arg)
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
 	bool dirty = true;
+	bool changed = false;	// something to show that waits for its turn (gfx_redraw_now)
+	uint16_t stop_number = 0;
+	uint32_t stop_hz = 0;
 	radio_active_ms = hal_millis();
 	for (;;) {
 		uint32_t now = hal_millis();
-		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
+		// Dual watch isn't followed: Home shows both channels, and it can run for days
+		bool scanning = view.scan == SCAN_ZONE || view.scan == SCAN_VFO;
+		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS,
+						 gfx_idle_ms(scanning && backlight_now != 0));
 		ui_rest();
 		// Nothing queued and a wait: input_next blocks until a key or the time-out, and the idle task gets in
 		bool rests = wait != 0 && !input_pending();
@@ -233,7 +230,17 @@ static void ui_task(void *arg)
 		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
 		// costs the codec 30 ms
 		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
+			changed = true;
+		// A scan stop: the channel or frequency it listens on. A scan that holds a signal or pauses redraws as usual
+		bool moving = (view.scan == SCAN_ZONE || view.scan == SCAN_VFO) &&
+			      (view.scan_phase == SCAN_PH_LISTEN || view.scan_phase == SCAN_PH_PROBE);
+		bool new_stop = view.channel_number != stop_number || view.ch.rx_hz != stop_hz;
+		stop_number = view.channel_number;
+		stop_hz = view.ch.rx_hz;
+		if (changed && gfx_redraw_now(moving && backlight_now != 0, new_stop, now - last_draw)) {
+			changed = false;
 			dirty = true;
+		}
 		if (ui_app_take_wake())
 			radio_active_ms = now;
 		set_backlight(backlight_target(now));
@@ -258,13 +265,24 @@ void ui_boot_message(const char *line1, const char *line2)
 		return;
 	ui_layout_init();
 	gfx_frame_begin();
+	// the release name when this is one (v26.11), else the commit
 	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 	gfx_flush();
+	splash_ms = hal_millis();
 }
 
 void ui_boot_splash(void)
 {
 	ui_boot_message("", "");
+}
+
+// Not inlined: its lines would stay on the start-up task's stack through the radio's set-up, its deepest part
+__attribute__((noinline)) void ui_boot_text(void)
+{
+	char line1[17], line2[17];
+	ui_svc_boot_text(line1, line2);
+	if (line1[0] != '\0' || line2[0] != '\0')
+		ui_boot_message(line1, line2);
 }
 
 void ui_start(void)

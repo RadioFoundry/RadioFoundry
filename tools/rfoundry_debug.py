@@ -311,7 +311,8 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39}
+            "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39, "voice_copy": 40,
+            "sig_fm_begin": 41}
 
 
 class DebugLinkError(Exception):
@@ -1724,7 +1725,7 @@ class DebugLink:
         """The frames captured: (want, [9-byte frame or None for a lost one, ...])"""
         v = self.view(["voice_cap"])
         if v.get("vcap.built") != "1":
-            raise DebugLinkError("unavailable: built without CONFIG_VOICE_CAPTURE")
+            raise DebugLinkError("unavailable: built without CONFIG_VOICE_CAPTURE, or the modem plays the voice")
         text = v.get("vcap.frames", "")
         frames = [None if f == "L" else bytes.fromhex(f) for f in text.split(",") if f]
         return int(v.get("vcap.want", 0)), frames
@@ -2026,8 +2027,8 @@ def lz4_block(src, size):
 def unpack_frame(info, fb):
     """(info, bytes) in the RGB565 form's terms from a packed screenshot's frame buffer: a 16-color frame through its
     palette, a 1 bpp or RGB565 frame as it is. info keeps the panel's depth as native_bpp. A frame buffer of the safe
-    area only (a 16-color one) is placed inside the insets, which get palette entry 0, the background, as the radio
-    paints them: the whole panel either way."""
+    area only (a 16-color one) is placed inside the insets, which are black, as the radio paints them: the whole panel
+    either way."""
     w, h, bpp = info["width"], info["height"], info["bpp"]
     out = {"width": w, "height": h, "insets": info["insets"], "native_bpp": bpp, "packed": True}
     if bpp == 4:
@@ -2037,11 +2038,12 @@ def unpack_frame(info, fb):
             t, b, lft, rgt = info["insets"]
             fw, fh = w - lft - rgt, h - t - b
             stride = (fw + 1) // 2
-            edge = pal[0] * w
+            black = b"\0\0"
+            edge = black * w
             rows = [edge] * t
             for y in range(fh):
                 inner = b"".join(pair[c] for c in fb[y * stride:(y + 1) * stride])[:fw * 2]
-                rows.append(pal[0] * lft + inner + pal[0] * rgt)
+                rows.append(black * lft + inner + black * rgt)
             data = b"".join(rows + [edge] * b)
         else:
             stride = (w + 1) // 2
@@ -3597,9 +3599,9 @@ def self_test():
     check(stable and info["packed"] and data == want, "packed: 16 colors decode to RGB565 through the palette")
     check((info["bpp"], info["format"], info["total"], info["native_bpp"]) == (16, 1, 36, 4), "packed: info as RGB565")
     check(to_rgb(info, data)[:2] == (6, 3), "packed: to_rgb takes it")
-    # The safe area only: the insets come back in palette entry 0, the frame buffer's rows inside them
+    # The safe area only: the insets come back black, the frame buffer's rows inside them
     info, data, stable = FakeRadio(safe=True).screenshot()
-    edge = struct.pack("<H", 0x1000)
+    edge = struct.pack("<H", 0)
     rows = [want[i * 12:(i + 1) * 12] for i in range(3)]
     check(stable and (info["width"], info["height"], info["total"]) == (8, 5, 80) and
           data == edge * 8 + b"".join(edge + r + edge for r in rows) + edge * 8,
