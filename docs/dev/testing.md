@@ -50,6 +50,10 @@ platform. `make -C tests/host check-run` (part of `run`) fails when a test in `T
 group; a program a test script drives (a simulated peer) goes in `HELPERS` instead. Build without warnings; ci.sh
 fails on any. A parser of bytes from outside (USB, the air, the network) also gets a fuzz loop with `fuzz.h`.
 
+`tests/host/cc_deps.sh` runs in front of the compiler and records the sources and headers each test reads, so an edit to
+any of them rebuilds the test, whether or not its rule lists the file. A rule still has to list generated files, which
+must exist before the first compile. A binary without a record, such as one from an older checkout, is built again.
+
 A test of one board's own code (its calibration reader, its pin tables, its BL2) lives with the board, in
 `boards/<b>/tests/`. Its `host.mk` adds the test to `TESTS` and to the `run-boards::` target. `tests/host` includes
 every `boards/*/tests/host.mk`; a fragment names its own files through `HERE := $(dir $(lastword $(MAKEFILE_LIST)))`
