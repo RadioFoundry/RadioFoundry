@@ -39,8 +39,9 @@ DB25D_DMR_TX ?= 1
 DB25D_DMR_TX_INVERT ?= 0
 MCU_DEFS += -DDB25D_DMR_TX=$(DB25D_DMR_TX) -DDB25D_DMR_TX_INVERT=$(DB25D_DMR_TX_INVERT)
 endif
-# ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too
-MAXIMAL_VARS := DB25D_DMR_TX=1
+# ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too. The fox hunt is on in the default image but
+# off in the maximal one, so that the rest fits the code space together
+MAXIMAL_VARS := DB25D_DMR_TX=1 CONFIG_FOX_HUNT=n
 # Left out of it: Portuguese (about 20 KB), which doesn't fit beside every other feature
 MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT
 # Bench sweep of the reference trim: make BOARD=db25d DB25D_TX_CENTER=116 replaces the page's TX center byte (the bias the C7000

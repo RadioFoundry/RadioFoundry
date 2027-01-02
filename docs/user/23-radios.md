@@ -263,6 +263,9 @@ make BOARD=dm1701 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
 make BOARD=dm1701 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
+The fox hunt ([FM](08-fm.md#fox-hunt)) is left out too, for the same reason: `make BOARD=dm1701 CONFIG_FOX_HUNT=y
+CONFIG_YSF=n` builds it in.
+
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
 ### What the DM-1701 lacks
