@@ -162,20 +162,19 @@ restart and the standby's press come back as they do with the crash log.
 `boards/db25d/tests/bootDb25dTest.c` tests the BL2's part on the host, `db25dPowerTest.c` the standby and the words,
 with the crash log and without. Reported by an owner: a BL2 that drove PTB13
 high first thing started the radio the moment the supply was connected, so the SoC runs with the key up. Checked on a
-radio (2027-01-01):
+radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before the words):
 
 - Switched off, then the supply disconnected and connected again with the key up: the radio stays off until the key
   is pressed. That start reports `power`.
 - An install's restart and the debug link's reboot come back without a press. The reboot reports `software`,
   `debuglink` and `warm` 1, so the IAP loader left the restart cause's words alone.
-- Switched off, then the supply taken away and returned in under a second with the key up (2027-01-02): the radio
-  stays off.
+- Switched off, then the supply taken away and returned in under a second with the key up (2027-01-02, the BL2
+  still reading the words first): the radio stays off.
 
 Unverified on the radio:
 
 - A watchdog restart, and a supply dip with the radio on.
-- The BL2 reading the key before the words, and a build without the crash log. The checks above were made with a BL2
-  that read the words first, in a build with the crash log.
+- A build without the crash log. The checks above were made with it on.
 - The shortest press that starts the radio. The IAP loader runs first, then the key has to read low `KEY_SETTLE` times;
   neither time is measured, so a short tap may be missed.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
