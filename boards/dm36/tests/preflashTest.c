@@ -30,8 +30,21 @@ static void hrc_pin_in(uint8_t pin)
 #include BOARD_IO_HEADER
 #include BOARD_VOLUME_HEADER
 
+static bool pin_read(uint8_t pin)
+{
+	return ((levels[pin / 32] >> (pin % 32)) & 1u) != 0;
+}
+
 int main(void)
 {
+	// Each side key pulls its own pin low while held: SK1 on PTB5 (0x25), SK2 on PTB9 (0x29), as the debug link reads
+	// them (#2043). The key scan reads PIN_SK1 as KEY_SK1 and PIN_SK2 as KEY_SK2, so the macros must name these pins.
+	const uint8_t wired[2] = { 0x25, 0x29 };
+	for (unsigned held = 0; held < 2; held++) {
+		levels[1] = ~(1u << (wired[held] % 32));
+		assert(pin_read(PIN_SK1) == (held != 0));
+		assert(pin_read(PIN_SK2) == (held != 1));
+	}
 	fuzz_t f;
 	fuzz_init(&f, 0x3621);
 	for (long n = 0; n < fuzz_iters(1000); n++) {
