@@ -353,6 +353,56 @@ def test_speaker_sweep(radio, microphone):
     assert not r.problems, "\n".join(r.problems)
 
 
+
+@pytest.mark.feature("signaling_tones", optional=True)
+@pytest.mark.radio_tx
+def test_speaker_fm_start_tone(radio, microphone):
+    """Hear the FM start tone in a sustained PTT hold. Configure a quiet FM test channel with the FM start
+    tone set to Speaker, one step of 1000 Hz for 300 ms, before the run. No codeplug writes."""
+    import re
+    from pathlib import Path
+
+    if not {"FM", "BEEP", "SIG_TONES"} <= radio.features():
+        skip("not_built", "built without FM signaling tones")
+    if getattr(radio.link, "air", False):
+        skip("state", "the FM over needs a wired debug link")
+    _beep_ready(radio)
+    if radio.core().get("mode") != "fm":
+        skip("state", "select the FM test channel first")
+    if radio.view(["channel"]).get("ch.no_beep") != "0":
+        skip("state", "the channel must allow talk permit beeps")
+
+    # The first five steps' fields in the start record (sigtone.h, codeplug-settings.md 3.3).
+    header = (Path(A.ROOT) / "core/codeplug/codeplug_kv.h").read_text()
+    key = int(re.search(r"#define\s+CODEPLUG_KEY_SIG_BEGIN\s+(0x[0-9a-fA-F]+)", header).group(1), 16)
+    rec = radio.link.cpkv_get(key)
+    if (rec is None or len(rec) < 13 or rec[1] != 2 or  # SIG_OUT_LOCAL
+            int.from_bytes(rec[2:4], "little") != 1000 or rec[12] != 30 or
+            (len(rec) > 13 and rec[13] != 0)):
+        skip("state", "set FM start tone to Speaker, with one 1000 Hz, 300 ms step")
+
+    # A programming cable may mute the physical speaker. Check that the microphone can hear a normal beep first.
+    r, _ = _play(radio, microphone, "key", _patterns(radio)["key"])
+    if r.quiet:
+        _quiet("FM receive key beep")
+
+    radio.lowest_power()
+    before = radio.core().get("last_tx_ms")
+    p, path = microphone.start(5)
+    try:
+        radio.ptt_for(3)
+    finally:
+        microphone.finish(p, path)
+    radio.wait_for(lambda v: v.get("state") != "tx", what="FM TX ended")
+    assert radio.core().get("last_tx_ms") != before, "the radio didn't transmit"
+
+    # Search only the first two seconds, before PTT is released and any FM end tone can play.
+    x, fs = A.load_wav(path)
+    x = x[:2 * fs]
+    segs = [(1000, 300)]
+    r = A.check_onsets(x, fs, segs) if microphone.processed else A.check_tones(x, fs, segs)
+    assert not r.quiet and not r.problems, "\n".join(_check(r, "FM start tone", path))
+
 # Beeps played during a DMR over (test_speaker_beeps_on_air): their order and the pause before each (ms)
 ON_AIR_BEEPS = [("tot_warn", 1500), ("battery_low", 1200), ("call_end", 1200)]
 ON_AIR_TAIL_MS = 1500

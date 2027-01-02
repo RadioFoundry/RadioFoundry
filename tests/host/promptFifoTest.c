@@ -8,6 +8,7 @@
 // always, a chip in FM receive only while the PCM route is on; and a beep in FM receive, through the ring at the
 // feeder's priming and the FIFO's drain, has played its tone out before the route's hold ends
 
+#include <glob.h>
 #include <stdio.h>
 #include <string.h>
 #include "modem/hrc6000/hrc6000.h"
@@ -126,8 +127,52 @@ static int beep_through_fifo(int tone_blocks, int hold_blocks)
 	return played;
 }
 
+// The shared UV380 radio driver removes the FM prompt FIFO at key-up. Every board using it must select
+// the core's pre-key speaker tone path. Read the board descriptors since they cannot build on the host.
+static void test_fm_start_caps(void)
+{
+	glob_t paths = { 0 };
+	int rc = glob("../../boards/*/board.c", 0, NULL, &paths);
+	CHECK(rc == 0);
+	unsigned found = 0;
+	for (size_t i = 0; rc == 0 && i < paths.gl_pathc; i++) {
+		FILE *f = fopen(paths.gl_pathv[i], "r");
+		CHECK(f != NULL);
+		if (f == NULL) {
+			continue;
+		}
+		char line[256];
+		bool uvf = false, prekey = false, caps = false;
+		while (fgets(line, sizeof line, f) != NULL) {
+			if (strstr(line, ".radio = &uvf_radio,") != NULL) {
+				uvf = true;
+			}
+			if (strstr(line, ".caps =") != NULL) {
+				caps = true;
+				prekey = false;
+			}
+			if (caps) {
+				prekey |= strstr(line, "CAP_BEEP_NOT_IN_FM_TX") != NULL;
+				caps = strchr(line, ',') == NULL;
+			}
+		}
+		fclose(f);
+		if (uvf) {
+			found++;
+			if (!prekey) {
+				printf("%s: FM start tone needs pre-key playback\n", paths.gl_pathv[i]);
+			}
+			CHECK(prekey);
+		}
+	}
+	globfree(&paths);
+	CHECK(found > 0);
+}
+
 int main(void)
 {
+	test_fm_start_caps();
+
 	// --- the ring ---
 	CHECK(stream(0, 50));
 	CHECK(stream(0xFFFFFF00u, 50));		// head and tail wrap through 2^32 mid-stream

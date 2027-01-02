@@ -1029,6 +1029,10 @@ Without a valid calibration at the TX frequency RadioFoundry doesn't transmit th
 | Mic level / VOX | separate analog tap on PA3 (ADC) |
 | Speaker | amp enable PB9 high and mute PB8 low to hear audio; amp off and mute high otherwise |
 
+In FM receive, speaker PCM goes through the HR_C6000 prompt FIFO. The shared radio driver disables this path
+before keying FM, so the board advertises `CAP_BEEP_NOT_IN_FM_TX` and the core plays the local FM start tone
+before keying. See [Signaling tones](radio-features.md#43-signaling-tones-config_sig_tones).
+
 The RX audio mux on PD9 is driven low when the AT1846S output (e.g. its tone generator during audible AFSK) should go
 straight to the amp (unverified).
 
