@@ -21,7 +21,7 @@ import posixpath
 import re
 import shutil
 
-from . import device, docs as docsmod, i18n, repo, shots, social, tmpl, toolzip
+from . import device, docs as docsmod, i18n, repo, search, shots, social, tmpl, toolzip
 
 
 def _release_version():
@@ -89,6 +89,7 @@ class Site:
 		self.git_full = repo.git("rev-parse", "HEAD", default="")
 		self.asset_version = self.static_hash()
 		self.tool = None	# downloads/rfoundry-tool.zip, once built (toolzip.write)
+		self.searchable = {}	# {path in the site: title} of the pages in the search index (search.py)
 
 	@staticmethod
 	def static_hash():
@@ -235,8 +236,9 @@ class Site:
 		with open(p, "w", encoding="utf-8") as f:
 			f.write(text)
 
-	def page(self, lang, rel, title, content, page_class, description="", scripts="", nav="", footer="", styles=""):
+	def page(self, lang, rel, title, content, page_class, description="", scripts="", nav="", footer="", styles="", index=True):
 		"""A page of the site: rel is its path inside the language's tree; footer goes above the site footer's line.
+		index: put the whole page in the search index (the docs mark their own text, and home only sums up other pages).
 		styles: stylesheet links ahead of the site's own, so site.css overrides them"""
 		prefix = self.i18n.prefix(lang)
 		full = prefix + rel
@@ -273,6 +275,10 @@ class Site:
 		       "og_image": SITE_URL + "static/img/social.png?v=" + self.asset_version,
 		       "og_width": social.W * social.ZOOM, "og_height": social.H * social.ZOOM}
 		ctx["nav"] = self.nav(lang, ctx["home"], nav)
+		ctx["search"] = self.search_dialog(lang)
+		ctx["indexed"] = search.attributes("site") if index else ""
+		if index:
+			self.searchable[full] = title
 		self.write(full, self.tpl.render("base", ctx, lang).replace("{{root}}", root).replace("{{home}}", root + prefix))
 
 	def nav(self, lang, home, current):
@@ -419,6 +425,8 @@ class Site:
 		self.write(".nojekyll", "")
 		self.check_screenshots()
 		self.check_links()
+		search.write(self.out, self.searchable)
+		self.log("search: %d pages" % len(self.searchable))
 		missing = self.i18n.unused_check()
 		if missing:
 			self.warn("keys missing from the %s catalog: %s" % (self.i18n.default, ", ".join(missing)))
@@ -565,7 +573,7 @@ class Site:
 		for b in self.boards:
 			for img in [b["render"]] + list(b["look_renders"].values()):
 				self.drawn(b, img["geometry"], card_h * img["geometry"]["aspect"])
-		self.page(lang, "index.html", self.t(lang, "home.title"), content, "home")
+		self.page(lang, "index.html", self.t(lang, "home.title"), content, "home", index=False)
 
 	def drawn(self, b, geometry, frame_w):
 		"""A page shows b's drawing frame_w CSS pixels wide (at most), a screenshot in its display (if it has one)."""
@@ -866,6 +874,13 @@ class Site:
 		"""The privacy note on automatic error reports, on the pages that send them: only when the build has an address."""
 		return self.tpl.partial("error_reports", {}, lang) if self.sentry_dsn else ""
 
+	def search_dialog(self, lang):
+		"""The dialog the header's search button opens, with its text and script. A page's own strings are id="i18n"."""
+		strings = json.dumps(self.i18n.subset(lang, ("search.",)), ensure_ascii=False).replace("</", "<\\/")
+		return (self.tpl.partial("search_dialog", {}, lang) +
+			'<script type="application/json" id="search-i18n">%s</script>\n'
+			'<script type="module" src="{{root}}static/js/search.js?v=%s"></script>' % (strings, self.asset_version))
+
 	def docs_pages(self, lang):
 		prefix = self.i18n.prefix(lang)
 		sections = []
@@ -879,7 +894,7 @@ class Site:
 				"title": self.t(lang, "docs.section." + sec), "blurb": self.t(lang, "docs.blurb." + sec),
 				"links": links}, lang))
 		self.page(lang, "docs/index.html", self.t(lang, "docs.title"),
-			  self.tpl.render("docs_index", {"sections": "".join(sections)}, lang), "docs", nav="docs")
+			  self.tpl.render("docs_index", {"sections": "".join(sections)}, lang), "docs", nav="docs", index=False)
 		for sec in docsmod.SECTIONS:
 			pages = self.docs.section_pages(sec)
 			for i, p in enumerate(pages):
@@ -905,9 +920,12 @@ class Site:
 				       if fallback else ""}
 				if fallback:	# the default language's text on another language's page: say so to browsers and readers
 					ctx["body"] = '<div lang="%s">%s</div>' % (self.i18n.default, body)
+				# only the text: not the lists of pages and sections beside it
+				ctx["body"] = "<div%s>%s</div>" % (search.attributes(sec), ctx["body"])
+				self.searchable[prefix + p["out"]] = docsmod.plain(self.docs.title_for(p, lang))
 				self.page(lang, p["out"], self.docs.title_for(p, lang), self.tpl.render("doc", ctx, lang), "doc",
-					  nav="docs")
+					  nav="docs", index=False)
 
 	def not_found(self, lang):
 		"""404.html in each language's tree: Pages serves the one nearest the missing address (/es/x: es/404.html)."""
-		self.page(lang, "404.html", self.t(lang, "notfound.title"), self.tpl.render("notfound", {}, lang), "404")
+		self.page(lang, "404.html", self.t(lang, "notfound.title"), self.tpl.render("notfound", {}, lang), "404", index=False)

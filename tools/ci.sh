@@ -42,7 +42,7 @@
 #      (tools/check_modes.py); every DMR modem driver has every hook or a reason for leaving it out
 #      (tools/check_modem_hooks.py); host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
-#      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
+#      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs site/requirements.txt or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20.10+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
@@ -434,7 +434,7 @@ for f in sys.argv[1:]:
 	grep -v '^i18n changes: ' "$OUT/i18n-changes.log" || true
 	ok "$(grep '^i18n changes: ' "$OUT/i18n-changes.log" || echo "i18n changes: not run")"
 	# the web site (docs/dev/website.md): its generator with site/requirements.txt, from the environment or through uv
-	if python3 -c "import markdown_it, resvg_py" 2> /dev/null; then SITE_PY="python3"
+	if python3 -c "import markdown_it, pagefind_bin_extended, resvg_py" 2> /dev/null; then SITE_PY="python3"
 	elif command -v uv > /dev/null; then SITE_PY="uv run --no-project -q --with-requirements site/requirements.txt python3"
 	else SITE_PY=""; fi
 	if [ -n "$SITE_PY" ]; then
@@ -462,6 +462,15 @@ for f in sys.argv[1:]:
 			tail -20 "$OUT/i18n-site.log"
 			bad "site catalogs and second language (see $OUT/i18n-site.log)"
 		fi
+		if $SITE_PY site/tests/search_test.py > "$OUT/search-site.log" 2>&1; then
+			ok "site search index: $(tail -3 "$OUT/search-site.log" | head -1)"
+		else
+			tail -20 "$OUT/search-site.log"
+			bad "site search index (see $OUT/search-site.log)"
+		fi
+		# search.test.mjs below searches the site built above
+		RFOUNDRY_SITE_BUILD="$OUT/site"
+		export RFOUNDRY_SITE_BUILD
 	else
 		skip "web site build: site/requirements.txt not installed (pip install -r site/requirements.txt, or install uv)"
 	fi

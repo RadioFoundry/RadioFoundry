@@ -2,7 +2,8 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 #
 # The workflows pin every action to a commit (docs/dev/ci.md): Dependabot proposes the newer commits, with the release
-# in the trailing comment, as pull requests for the owner's review (.github/CODEOWNERS).
+# in the trailing comment, as pull requests for the owner's review (.github/CODEOWNERS). It proposes newer versions of
+# the site generator's Python packages (site/requirements.txt) the same way; their pull requests build and search the site.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -13,4 +14,11 @@ updates:
       interval: monthly
     groups:
       actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /site
+    schedule:
+      interval: monthly
+    groups:
+      site:
         patterns: ["*"]

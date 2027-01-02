@@ -118,6 +118,11 @@ Every action is pinned to a commit, with its release in a comment. Dependabot (`
 newer commits monthly, as pull requests for the owner's review. Use `actions/*` only, pinned the same way: the
 repository's Actions settings allow GitHub's own actions and require full-length commit SHAs.
 
+Dependabot proposes newer versions of the web site's Python packages (`site/requirements.txt`, exact versions) the same
+way, in one monthly pull request. Its `checks` job builds the site with them, checks the search index and searches it
+([website.md](website.md#search)), so an update that breaks the site doesn't pass. On a fork, turn on Dependabot
+version updates under Insights, Dependency graph, Dependabot; it reads the file from the fork's default branch.
+
 None of `main`'s workflows runs on a branch's pushes, but a branch that gives its own copy of a workflow a `push`
 trigger runs it. Only the owner's review keeps a changed workflow off `main`; it doesn't stop it from running on that
 branch.
@@ -244,7 +249,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | `registry` | Every `board.toml` and `platform.toml` is well formed and agrees with `board.mk`, the linker scripts and `board_t`; `tools/rfoundry/rfoundry/registry.json` is current; the loader's self-test (`tools/boards.py`) |
 | `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
 | `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25, NXDN and YSF tools), with zero warnings |
-| `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
+| `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build with its search index, and the flasher's and the search's tests |
 | `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`). Each build sizes its task stacks and fails when one doesn't fit ([stack-check.md](stack-check.md#each-builds-own-sizes)); the default's static RAM is checked against the board's recorded figure ([ram.md](ram.md)) |
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
 | `similarity` | `tools/similarity_scan.py`, only with `RFOUNDRY_SIMILARITY_REFS` set |

@@ -1,0 +1,19 @@
+<dialog class="confirm search-dialog" aria-labelledby="search-dialog-title">
+	<div class="search-head">
+		<h2 id="search-dialog-title">{{t search.open}}</h2>
+		<button type="button" class="btn btn-quiet search-close">{{t search.close}}</button>
+	</div>
+	<form role="search">
+		<input type="search" class="search-input" aria-labelledby="search-dialog-title" aria-describedby="search-dialog-status" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus>
+		<select class="search-section" aria-label="{{t search.section}}" autocomplete="off">
+			<option value="">{{t search.all}}</option>
+			<option value="user">{{t docs.section.user}}</option>
+			<option value="dev">{{t search.dev}}</option>
+			<option value="spec">{{t docs.section.spec}}</option>
+		</select>
+	</form>
+	<p class="search-status small muted" id="search-dialog-status" role="status">{{t search.hint}}</p>
+	<ol class="search-results"></ol>
+	<button type="button" class="btn search-all" hidden>{{t search.everywhere}}</button>
+	<button type="button" class="btn search-more" hidden>{{t search.more}}</button>
+</dialog>

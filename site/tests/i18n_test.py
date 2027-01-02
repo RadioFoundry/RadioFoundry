@@ -394,7 +394,7 @@ class SecondLanguage(unittest.TestCase):
 					modules(os.path.normpath(os.path.join(os.path.dirname(path), a or b)), seen)
 			return seen
 
-		checked = 0
+		checked, pages = [], 0
 		for dirpath, dirs, files in os.walk(self.out):
 			if dirpath == self.out:
 				dirs[:] = [d for d in dirs if d != "es" and d != "static"]
@@ -403,30 +403,33 @@ class SecondLanguage(unittest.TestCase):
 					continue
 				with open(os.path.join(dirpath, name), encoding="utf-8") as f:
 					html = f.read()
-				data = re.search(r'<script type="application/json" id="i18n">(.*?)</script>', html, re.S)
-				# the page's own scripts: site.js is on every page and has no catalog of its own
-				entries = [e for e in re.findall(r'<script type="module" src="[^"]*static/js/([^"?]+\.js)', html) if e != "site.js"]
-				if not data or not entries:
-					continue
 				page = os.path.relpath(os.path.join(dirpath, name), self.out)
-				strings = json.loads(data.group(1).replace("<\\/", "</"))
-				asked, prefixes = {}, {}
-				graph = set()
-				for entry in entries:
-					modules(os.path.join(root, entry), graph)
-				for path in graph:
-					with open(path, encoding="utf-8") as f:
-						src = f.read()
-					for key in call.findall(src):
-						if key in known:
-							asked.setdefault(key, set()).add(os.path.basename(path))
-					for key in built.findall(src):
-						prefixes.setdefault(key, set()).add(os.path.basename(path))
-				self.assertEqual({k: sorted(v) for k, v in asked.items() if k not in strings}, {}, page)
-				self.assertEqual({k: sorted(v) for k, v in prefixes.items()
-						  if any(x.startswith(k) for x in known) and not any(x.startswith(k) for x in strings)}, {}, page)
-				checked += 1
-		self.assertGreaterEqual(checked, 4, "the codeplug, flash, tools and satellite pages at least")
+				pages += 1
+				# site.js is on every page and has no catalog of its own; search.js, on every page too, has its own
+				entries = [e for e in re.findall(r'<script type="module" src="[^"]*static/js/([^"?]+\.js)', html) if e != "site.js"]
+				for ident, own in (("i18n", [e for e in entries if e != "search.js"]), ("search-i18n", [e for e in entries if e == "search.js"])):
+					data = re.search(r'<script type="application/json" id="%s">(.*?)</script>' % ident, html, re.S)
+					if not data or not own:
+						continue
+					strings = json.loads(data.group(1).replace("<\\/", "</"))
+					asked, prefixes = {}, {}
+					graph = set()
+					for entry in own:
+						modules(os.path.join(root, entry), graph)
+					for path in graph:
+						with open(path, encoding="utf-8") as f:
+							src = f.read()
+						for key in call.findall(src):
+							if key in known:
+								asked.setdefault(key, set()).add(os.path.basename(path))
+						for key in built.findall(src):
+							prefixes.setdefault(key, set()).add(os.path.basename(path))
+					self.assertEqual({k: sorted(v) for k, v in asked.items() if k not in strings}, {}, page)
+					self.assertEqual({k: sorted(v) for k, v in prefixes.items()
+							  if any(x.startswith(k) for x in known) and not any(x.startswith(k) for x in strings)}, {}, page)
+					checked.append(ident)
+		self.assertGreaterEqual(checked.count("i18n"), 4, "the codeplug, flash, tools and satellite pages at least")
+		self.assertEqual(checked.count("search-i18n"), pages, "every page has the search")
 
 	def test_english_docs_marked(self):
 		page = self.read("es/docs/user/02-installing.html")
