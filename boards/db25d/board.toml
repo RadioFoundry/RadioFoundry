@@ -158,6 +158,7 @@ lens = [20, 20]
 
 # HIL pass limits this radio is held to instead of a test's default (tools/boards.py HIL_LIMITS), each with its reason
 [hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C7000 reports no late entry when every embedded LC fails its checksum; modem-hrc7000.md 5.3" }
 dmr_tx_ramp_ms = { value = 1.75, reason = "the PA's key-up ramp measures 1.31-1.54 ms on the SDR bench (1.62 ms with the stock burst timing): at times over the 1.5 ms of the ETSI power mask; hardware-db25d.md 4.5" }
 
 # The open-firmware CPS radio types qdmr knows the radio by (docs/spec/cps-protocol.md 2.2), as board.c's hal_cps_t
