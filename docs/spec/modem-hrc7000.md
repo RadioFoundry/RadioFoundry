@@ -619,7 +619,10 @@ rising only (gotchas 2.9). TS and RF requests have no readable status, so the dr
 
 For the first stall or stuck request, the glue keeps PIC_MASK, PIC_MASK_1, PIC_INT_ST and PIC_INT_ST_1 as read before
 that poll (`dmr.modem_lost_ms`, `dmr.modem_lost_regs`, [debuglink.md](debuglink.md) 3.7). It then unmasks the modem
-sources again, unless a task holds the engine's lock.
+sources again.
+
+The engine's 10 ms poll is skipped while a task holds the engine's lock, because the lock masks the interrupts but
+doesn't keep the modem task out (3.2). The next poll does its work.
 
 ---
 

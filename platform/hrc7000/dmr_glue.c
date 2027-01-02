@@ -270,7 +270,10 @@ HRC_FLASHFUNC static void dmr_task(void *arg)
 #if CONFIG_DMR
 		dmrSoftHoldSet(&soft_hold, active && !AIR_ON());
 #endif
-		if (active) {
+		// Not while this task has preempted one inside the engine, which lock() doesn't prevent: a receiver restart
+		// or the end of a stalled transmission would land in the middle of a key-up or a release. The next pass is
+		// 10 ms on
+		if (active && lock_depth == 0) {
 			uint32_t pic[4];
 			pic_words(pic);
 			hrc7000_dmr_poll(&eng);
