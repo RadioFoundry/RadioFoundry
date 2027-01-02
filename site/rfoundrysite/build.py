@@ -167,7 +167,7 @@ class Site:
 			r = {k: b[k] for k in ("id", "name", "maker", "model", "also", "kind", "order", "status", "bands",
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
 					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
-					       "clock", "variants", "variant_pattern", "variant_check")}
+					       "clock", "variants", "variant_pattern", "variant_check", "switches")}
 			if b.get("variant_boards"):
 				r["variant_boards"] = b["variant_boards"]
 			r["support"] = docsmod.plain(b["summary"])

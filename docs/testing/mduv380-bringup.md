@@ -50,7 +50,7 @@ region. That is a compile check, not a radio check.
 | `lang_zh`, `lang_default_zh` | off in the default build; no bring-up record. Untested on a radio |
 
 No Chinese image has run on this radio yet. A run needs a Chinese image and a check that a list, a menu label,
-the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
+the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
 ## YSF, a community tester

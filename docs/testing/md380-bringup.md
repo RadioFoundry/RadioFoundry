@@ -65,7 +65,7 @@ The web installer's channel step ([web-flasher.md](../dev/web-flasher.md), "Chan
 
 `LANG_ZH` is no longer unsupported on this board: the 160 px class moves its words up to the 8x16 font while a wide
 language is in use, so a 16 px CJK glyph fits on the 160x128 panel ([UI spec](../spec/ui.md) 2.5). The `chinese` ci
-extra in `boards/md380/board.toml` builds `CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y` beside Spanish in the 464 KB
+extra in `boards/md380/board.toml` builds `CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y` beside Spanish in the 848 KB
 region. That is a compile check, not a radio check.
 
 | Feature | Record |
@@ -73,7 +73,7 @@ region. That is a compile check, not a radio check.
 | `lang_zh`, `lang_default_zh` | off in the default build; no bring-up record. Untested on a radio |
 
 A run needs a Chinese image on the radio and a check that a list, a menu label, the status strip and the About page
-draw whole glyphs with no cropped rows, and that Home still draws without its zone line. Until then nothing claims a
+draw whole glyphs with no cropped rows, and that Home still draws its zone line. Until then nothing claims a
 pass ([features.toml](../../tests/hil/features.toml)).
 
 ## 0. Before anything

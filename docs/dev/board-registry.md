@@ -135,6 +135,16 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `extra` | A list of `{ name, make }`: more configurations ci.sh builds for this board, with their make arguments |
 | `ram_static` | The most static RAM the default build may use, in bytes, rounded up to a 512 B step. ci.sh's firmware step needs it ([RAM](ram.md)) |
 
+### [switches]
+
+Optional: what the web updater needs to read older builds ([The Update task](web-flasher.md#the-update-task)). Times are
+in Unix seconds.
+
+| Key | Meaning |
+|---|---|
+| `since` | A map from a switch the board couldn't always have (it was in `BOARD_UNSUPPORTED` or `BOARD_NOT_WRITTEN` for a time) to a list of times, oldest first: from when the board could have it, until when, from when again, and so on. `[T]` is a switch it got at `T`, `[0, T1]` one it always had and lost for good at `T1`, and `[0, T1, T2]` one it got back at `T2`. Leave out a switch it could always have |
+| `variants` | A list of `{ at, ids, joined, left }`, newest first: the switches that joined or left the variants `ids` at that time, while the board could have them |
+
 ### [flash]
 
 | Key | Meaning |
