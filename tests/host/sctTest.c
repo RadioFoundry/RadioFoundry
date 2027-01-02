@@ -7997,6 +7997,93 @@ static void test_restart_guards(void)
 	sct_dmr_init(&port);
 }
 
+// Loopback playback is cleared on restart outside a restored ring session, so play_frame/play_end send nothing and
+// rec_begin, pcm_start, and chip_leave are not blocked by stale playback state
+static void test_play_restart(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	uint8_t f[9];
+
+	memset(f, 0x33, sizeof(f));
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+
+	// Non-ring play_begin + play_frame followed by booted restart clears playing state and unblocks rec and pcm
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	m->play_frame(f);
+	nsent = 0;
+	sct_dmr_restarted(true, 100u);
+	CHECK(!sct_dmr_playing());
+	CHECK(nsent == 0);
+	m->play_frame(f);
+	m->play_end();
+	CHECK(nsent == 0);
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_stop();
+
+	// Non-ring play_begin followed by unbooted restart also clears playing state
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	sct_dmr_restarted(false, 200u);
+	CHECK(!sct_dmr_playing());
+
+	// With enter/leave hooks, play_begin -> restarted(true) -> rec_begin -> rec_end leaves cleanly
+	pr.enter = c_enter;
+	pr.leave = c_leave;
+	enters = leaves = 0;
+	enter_ok = true;
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	sct_dmr_restarted(true, 300u);
+	CHECK(!sct_dmr_playing());
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(enters == 2 && leaves == 1);
+
+	// Ring playback: unbooted restart clears playing state; booted restart with failed raw_rx_begin also clears it
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	sct_dmr_restarted(false, 400u);
+	CHECK(!sct_dmr_playing());
+
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	bus_down = true;
+	sct_dmr_restarted(true, 500u);
+	bus_down = false;
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f);
+	m->play_end();
+	CHECK(nsent == 0);
+
+	// Failed raw_rx_begin on the second packet (after raw_rx_send succeeded and set play_ring) also clears play state
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	CHECK(m->play_begin());
+	nsent = 0;
+	bus_refuses = 1;
+	sct_dmr_restarted(true, 600u);
+	bus_refuses = -1;
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f);
+	m->play_end();
+	CHECK(nsent == 0);
+
+	sct_dmr_init(&port);
+}
+
 // A reader stall while the vocoder plays is no fault (its loop-back mode holds the fill pointers); one after is
 static void test_link_play_stall(void)
 {
@@ -8274,6 +8361,7 @@ int main(void)
 	test_pcm_tx();
 	test_pcm_task();
 	test_restart_guards();
+	test_play_restart();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif

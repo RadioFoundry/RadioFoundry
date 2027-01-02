@@ -3784,7 +3784,15 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 	} else if (booted && s.raw_rx && !s.started && chip_enter()) {
 		// Its fields and buffers went with the chip's state: set up again, from the opening blocks
 		s.play_ring = s.play_paced = s.play_tail = s.play_lead = false;
-		(void)raw_rx_begin();
+		if (!raw_rx_begin()) {
+			s.play = s.play_ring = s.play_closing = false;
+			s.play_n = 0;
+		}
+	} else if (s.play) {
+		// Loopback playback is wiped by a chip reset and not restored outside a ring session, so leaving s.play
+		// set would block rec_begin/pcm_start and chip_leave
+		s.play = s.play_ring = s.play_paced = s.play_closing = s.play_tail = s.play_lead = false;
+		s.play_n = 0;
 	}
 	unlock();
 }
