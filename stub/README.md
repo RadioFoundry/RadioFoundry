@@ -174,6 +174,11 @@ application base and written after the BL2 starts and crashes, and the applicati
 its update loader (white screen, red LED) until an IAP install. The board profile says which radios have a BL2; on one
 without a profile, the word at 0xC000 does. `f4stub.py` does the same for the Arm radios with a BL2.
 
+`--replace-stage` writes the image as given over the BL2. It is for putting the manufacturer's firmware back through the stub:
+the radio then starts what the image holds at the application base, and RadioFoundry goes back in through the radio's
+factory update mode. A RadioFoundry image is still taken only with its BL2 (the install image): its application alone
+is refused, with or without the option.
+
 ### Older stubs
 
 The position-dependent stubs (linked for the ROM load at 0x10000, for RadioFoundry at 0x17000, and the DB25-D's 0x30000 and
@@ -236,7 +241,7 @@ A third target of the same engine, for the GD32F30x radios behind a vendor bootl
 
 | File | What |
 |---|---|
-| `gd32f30x/` | entry, the USBD core (polled CDC-ACM, adopts RadioFoundry's device when it can), the FMC (both banks, 4 KB logical sectors over the first 1 MB), the board record check (the bootloader's end only), linker script and Makefile: `make -C stub/gd32f30x` writes `build/stub-gd32f30x/gd32stub.bin` (about 7.2 KB, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
+| `gd32f30x/` | entry, the USBD core (polled CDC-ACM, adopts RadioFoundry's device when it can), the FMC (both banks, 4 KB logical sectors over the first 1 MB), the board record check (the bootloader's end only), linker script and Makefile: `make -C stub/gd32f30x` writes `build/stub-gd32f30x/gd32stub.bin` (8,100 bytes, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
 | `f4stub.py` | the host side of every target. The target is the chip's: an image names it by its header's magic, a running stub by HELLO's name (`GDSTUB`), a board by its platform's stub (`platform.toml` `stubs`). The board record is 8 bytes (board id, layout, the bootloader's end); everything else is the STM32F4 flow: install with the interlock on the sector at the application base, backup, verify, the protect list |
 
 The RadioFoundry side (`platform/gd32f30x/stub_entry.c`) stages the image in the display's frame buffer, copies it to the

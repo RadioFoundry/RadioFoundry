@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { stockLayoutOf, stockSource, savedStock, channelsWanted, readSpan, convertStock, imageCounts, migrationSectors, checkMigration } from "../static/js/flasher/migrate.js";
 import { VFOS } from "../static/js/codeplug/transport.js";
 import { CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
+import { KV_ADDR, KV_VERSION, decodeArea, putArea, KEY } from "../static/js/codeplug/kv.js";
+import { MODE_KEY } from "../static/js/codeplug/channelmodes.js";
 import { STOCK } from "../static/js/codeplug/stock_tyt.js";
 import { Stock, uv380 } from "./stockfix.mjs";
 
@@ -129,6 +131,34 @@ test("the write keeps the radio's bytes outside the codeplug's regions", () => {
 	// the codeplug's regions end at 0xAEE60: the stock tables past them (this family's channels) stay as they were
 	for (const [a] of sectors) assert.ok(a < 0xAF000, `sector 0x${a.toString(16)} is past the codeplug's regions`);
 	assert.deepEqual(imageCounts(after), c.counts);
+});
+
+test("the radio's own keys stay in its settings area, the old codeplug's records don't", () => {
+	const s = uv380();
+	const radio = s.b.slice(0, readSpan(null));
+	const tone = { key: KEY.callEndTone, value: new Uint8Array([1]) };
+	const oldTag = { key: MODE_KEY.tag + 3, value: new Uint8Array([1, 2, 3, 4, 5]) };	// a tag on the old channel 3
+	putArea(radio, [tone, oldTag]);	// RadioFoundry ran on this radio before
+	const c = convertStock(s.b, WIDE);
+	assert.equal(decodeArea(c.image).state, "empty");
+	const after = written(radio, migrationSectors(c.image, radio));
+	// a valid area, which the radio takes at the commit (codeplug-settings.md 6), so the check sees what was written
+	assert.deepEqual(decodeArea(after), { state: "valid", entries: [tone] });
+	assert.equal(checkMigration(migrationSectors(c.image, radio), after, c.counts).ok, true);
+	// the conversion's own records go in; its radio-wide keys don't replace the radio's
+	const image = c.image.slice();
+	const newTag = { key: MODE_KEY.tag + 7, value: new Uint8Array([9, 9, 9, 9, 9]) };
+	putArea(image, [{ key: KEY.callEndTone, value: new Uint8Array([0]) }, newTag]);
+	assert.deepEqual(decodeArea(written(radio, migrationSectors(image, radio))).entries, [tone, newTag]);
+	// an area that isn't valid (another firmware's bytes) the radio takes the write over: it is erased, as before
+	const foreign = s.b.slice(0, readSpan(null));
+	foreign.fill(0x42, KV_ADDR, KV_ADDR + 64);
+	assert.equal(decodeArea(foreign).state, "bad");
+	assert.equal(decodeArea(written(foreign, migrationSectors(c.image, foreign))).state, "empty");
+	// an area of a newer version the radio keeps whatever is sent: it isn't written
+	const newer = radio.slice();
+	newer[KV_ADDR + 4] = KV_VERSION + 1;
+	assert.ok(!migrationSectors(image, newer).some(([a]) => a === KV_ADDR));
 });
 
 test("the check doesn't count the live VFOs a read shows", () => {

@@ -63,7 +63,6 @@
 #endif
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
-#define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
 
 // A radio whose supply can go and come back on its own (hal_power_t.remember_off) keeps "switched off" in the settings
 static void off_remember(bool off)
@@ -121,7 +120,7 @@ static void power_off(bool knob, bool switched)
 	radio_req_ptt(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
-	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {
+	for (unsigned t = 0; t < RADIO_POWER_OFF_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);
 	}
 	off_remember(true);

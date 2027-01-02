@@ -386,6 +386,19 @@ bool radio_p25_in_force(radio_p25_settings_t *out)
 	return true;
 }
 
+void radio_p25_vfo_copy(const channel_t *ch, uint16_t number)
+{
+	p25_conv_cfg_t cc;
+	p25_engine_cfg_t c;
+	uint32_t unit_id = set.unit_id;
+
+	if (number == 0 || !p25_conv_load(number, ch, &cc))
+		return;		// a plain channel runs on the settings already: talkaround Auto stays Auto
+	radio_p25_params(ch, number, 0, &c);
+	cfg_settings(&c, &set);
+	set.unit_id = unit_id;	// a session override, or 0: the VFO keeps its own ID
+}
+
 bool radio_p25_fits(void)
 {
 	return board.air != NULL && (p25_engine_fit(board.air) & AIR_FIT_RX) != 0;
@@ -1355,12 +1368,13 @@ bool radio_p25_poll(radio_p25_view_t *v)
 }
 
 // The voice path encodes the mic from the header on, so the first voice frames are ready when the engine asks
-static void voice_tx(bool on)
+static bool voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	radio_imbe_tx(on, TX_RESERVE_MS);
+	return radio_imbe_tx(on, TX_RESERVE_MS);
 #else
 	(void)on;
+	return true;
 #endif
 }
 
@@ -1393,10 +1407,13 @@ bool radio_p25_tx_prepare(void)
 	if (pattern)
 		return p25_engine_tx_pattern(&mem->eng, pattern);
 #endif
-	if (!p25_engine_tx_prepare(&mem->eng)) {
+	if (!voice_tx(true)) {
 		return false;
 	}
-	voice_tx(true);
+	if (!p25_engine_tx_prepare(&mem->eng)) {
+		voice_tx(false);
+		return false;
+	}
 	modem_pcm_tx(true);
 	return true;
 }

@@ -68,7 +68,7 @@
 // Timers and limits (TS 102 361-4 Annex A ranges in the comments). Fixed, but for the few t3_cfg_t overrides
 // (T_Awake, T_ALS, T_ALS_E, the Vote Now sample)
 #define T3_AWAKE_MS		2000	// T_Awake, 0.1-60 s: power save, awake this long after traffic for the radio
-#define T3_NOSIG_MS		5000	// T_Nosig, 1-15 s: no valid TSCC PDU this long, hunt again
+#define T3_NOSIG_MS		10000	// T_Nosig, 1-15 s: rides out a site stopping its carrier for a CW ID
 #define T3_DWELL_MS		700	// hunting: time on a candidate (12 TSCC slots and two short LCs)
 #define T3_OTHER_MS		10000	// hunting: another system heard this recently is shown (t3_ms_other)
 #define T3_OTHER_FID_N		2	// hunting: CSBKs with a good CRC and the same nonzero FID that name a non-ETSI system
@@ -545,6 +545,7 @@ typedef struct {
 	uint8_t reg_tgs;
 	bool reg_single;	// the registration carried one talkgroup (6.4.4.1.13.1): its answer says whether it was taken
 	uint8_t reg_tg_ok;
+	bool reg_held;		// the TSCC holds a record of the radio (Reg_Accepted, not since dropped): one to de-register
 	t3_adj_t adj[T3_ADJ_MAX];
 	uint8_t nadj;
 	uint8_t adj_next;		// the entry a new site replaces when full
@@ -673,8 +674,14 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now);
 // Register now, whatever the wait after a failed attempt (PTT while registration is needed: the radio can't call until
 // registered, 6.4.3). True when a registration started
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now);
-// De-register when registered (the debug link's DEREG). True when a de-registration started
+// A de-registration may go out (6.4.6): a registration this engine sent was accepted and holds, the system isn't
+// listen only, and the radio is on the TSCC or on a call it can leave for it. A stunned radio still may (6.4.9.0)
+bool t3_ms_may_deregister(const t3_ms_t *ms);
+// De-register (power off, leaving the system, the debug link's DEREG) when t3_ms_may_deregister. From a call, its
+// disconnect goes first when one is owed. True when a de-registration started; t3_ms_deregistering until the answer
+// (no registration until t3_ms_start) or T_Dereg (the radio registers again if it stays: the caller stops the engine)
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
+bool t3_ms_deregistering(const t3_ms_t *ms);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once
 // they have stayed T3_REG_TG_DELAY_MS. Otherwise nothing: the new ones are followed and talked to at once
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now);

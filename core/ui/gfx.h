@@ -47,11 +47,11 @@ void gfx_pixel(int x, int y, color_t c);
 color_t gfx_get_pixel(int x, int y);	// RGB565, or 0 / 1 on a 1 bpp panel
 // n bytes of the frame as RGB565 (little endian, rows of width * 2 bytes) from byte off: screen captures of a bpp 4
 // panel. At bpp 16 the frame buffer itself. Always the whole panel: a safe-area frame buffer (hal_display_t
-// fb_safe_area) has its insets filled in with the background
+// fb_safe_area) has its insets filled in black
 void gfx_read_rgb565(uint32_t off, uint8_t *out, size_t n);
 // The same at the panel's own depth: n bytes of the whole panel as a frame buffer of it would hold them (rows of
 // (width * bpp + 7) / 8 bytes, the leftmost pixel in the high bits), from byte off. A safe-area frame buffer's insets
-// are palette entry 0, the background
+// are the palette entry nearest black (they take no entry of their own)
 void gfx_read_packed(uint32_t off, uint8_t *out, size_t n);
 // Where the frame buffer lies on the panel: the whole panel (x = y = 0), or with fb_safe_area its safe area. stride:
 // bytes a row. For a capture that sends the frame buffer as it is (the debug link's packed screenshot)
@@ -151,6 +151,23 @@ static inline uint32_t gfx_pass_wait_ms(bool dirty, bool held, uint32_t since_dr
 		return frame_ms;
 	}
 	return since_draw_ms >= frame_ms ? 0 : frame_ms - since_draw_ms;
+}
+// Its idle_ms: nothing wakes the UI task for a new radio view, so this is how long a change can wait to be seen. A scan
+// shows a new stop every dwell (150 ms by default), and the wait and the redraw together have to fit in one, or the screen
+// skips stops. following: a scan runs and the screen is lit
+#define GFX_IDLE_MS		100u
+#define GFX_IDLE_SCAN_MS	20u
+static inline uint32_t gfx_idle_ms(bool following)
+{
+	return following ? GFX_IDLE_SCAN_MS : GFX_IDLE_MS;
+}
+// Whether a change the screen has to show redraws now. While a scan moves from stop to stop, only a new stop redraws:
+// other changes (meters, the timer) go out with the next stop, or after GFX_SCAN_OTHER_MS when the stops are slow, so
+// the fast look doesn't also redraw the screen between stops. moving: a scan listens or probes and the screen is lit
+#define GFX_SCAN_OTHER_MS	500u
+static inline bool gfx_redraw_now(bool moving, bool new_stop, uint32_t since_draw_ms)
+{
+	return !moving || new_stop || since_draw_ms >= GFX_SCAN_OTHER_MS;
 }
 // Make the next flush send every row
 void gfx_invalidate(void);

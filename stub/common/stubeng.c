@@ -246,9 +246,19 @@ static void op_config(stubeng_t *s, const uint8_t *p, uint16_t len)
 	status(s, STUB_ST_OK);
 }
 
+static bool spi_present(const stubeng_t *s)
+{
+	return s->port->xread != NULL && s->cfg.xsize != 0;
+}
+
 static void op_peek(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
-	if (len != 6) {
+#ifdef STUBENG_XPEEK
+	const bool x = len == 7 && p[6] == STUB_MEM_SPI;
+#else
+	const bool x = false;
+#endif
+	if (len != 6 && !x) {
 		status(s, STUB_ST_BADARG);
 		return;
 	}
@@ -258,6 +268,18 @@ static void op_peek(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
+#ifdef STUBENG_XPEEK
+	if (x) {
+		if (!spi_present(s) || !in(addr, n, 0, s->cfg.xsize)) {
+			status(s, STUB_ST_BADARG);
+		} else if (!s->port->xread(s->port->ctx, addr, s->out + STUBENG_FRAME_HDR, n)) {
+			status(s, STUB_ST_FLASHERR);
+		} else {
+			reply(s, STUB_ST_OK, n);
+		}
+		return;
+	}
+#endif
 	if (!peek_allowed(s, addr, n)) {
 		status(s, STUB_ST_REFUSED);
 		return;
@@ -273,11 +295,6 @@ static int mem_arg(const uint8_t *p, uint16_t len, uint16_t base_len)
 		return STUB_MEM_INTERNAL;
 	}
 	return len == base_len + 1u && p[base_len] <= STUB_MEM_SPI ? p[base_len] : -1;
-}
-
-static bool spi_present(const stubeng_t *s)
-{
-	return s->port->xread != NULL && s->cfg.xsize != 0;
 }
 
 // The blocks [addr, addr + count * 4 KB) lie in the memory and start on a block boundary

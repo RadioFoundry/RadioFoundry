@@ -77,6 +77,13 @@ export function decodeArea(bytes) {
 	return { state: "valid", entries };
 }
 
+// Whether a radio keeps its own area when a write sends another (codeplug-settings.md 6): its area is valid and the
+// sent one isn't, or its area is of a newer version. own, sent: the two images' bytes
+export function keepsOwnArea(own, sent) {
+	const s = decodeArea(own).state;
+	return s === "newer" || (s === "valid" && decodeArea(sent).state !== "valid");
+}
+
 // A key's value: the first entry's (4, "one entry per key"), or null when absent
 export function getValue(entries, key) {
 	return entries.find((e) => e.key === key)?.value ?? null;

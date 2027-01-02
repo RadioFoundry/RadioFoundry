@@ -115,11 +115,12 @@ export function at32Sectors(flashKb = 1024) {
 
 // The targets (stub/f4stub.py TARGETS): HELLO's name, the ERASE / RESET magic, the header's magic and the first header
 // version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds, the
-// program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes)
+// program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes); for an SPI NAND: the
+// first protocol whose PEEK reads it, with the count of failed ECC pages at badPages, and where the chip's unique ID is
 export const TARGETS = {
 	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4 },
-	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4 },
-	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4 },
+	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4, nandPeek: 2, badPages: 0x20000020, uid: 0x1FFFF7E8 },
+	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4, uid: 0x1FFFF7E8 },
 };
 
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
@@ -324,7 +325,7 @@ export class F4Stub extends Stub {
 		if (!this.reopen) throw new StubError("the loader does not answer on this port");
 		this.log("waiting for the loader's USB port to come back");
 		try { await this.s.close?.(); } catch (e) { /* gone */ }
-		const end = Date.now() + 20000;
+		const end = Date.now() + this.reconnectMs;
 		for (let n = 0; ; n++) {
 			let opened = null;
 			try {
@@ -334,7 +335,7 @@ export class F4Stub extends Stub {
 				return this.attached();
 			} catch (e) {
 				try { await opened?.close?.(); } catch (err) { /* gone */ }
-				if (Date.now() > end) throw new StubError("the loader's USB port did not come back within 20 s: switch the radio off and on (RadioFoundry starts again) and check the cable");
+				if (Date.now() > end) throw new StubError(`the loader's USB port did not come back within ${Math.round(this.reconnectMs / 1000)} s: switch the radio off and on (RadioFoundry starts again) and check the cable`);
 				await sleep(300);
 			}
 		}
@@ -383,14 +384,15 @@ export class F4Stub extends Stub {
 	// One READ request of `count` blocks from addr, streamed: yields {block, wire} per block, each checked by CRC
 	// (FrameError when a record is malformed or a block doesn't match). readBlocks and linkBlocks read through it
 	// (f4stub.py blocks). lz4: compressed where the stub offers it (not for the link check over a cable, which counts full frames)
-	async *streamBlocks(addr, count, mem = MEM_INTERNAL, { lz4 = false } = {}) {
+	// reply, gap: how long to wait for each block's reply and, once it has begun, for more of it (Stub.readFrame)
+	async *streamBlocks(addr, count, mem = MEM_INTERNAL, { lz4 = false, reply = 2000, gap = 0 } = {}) {
 		this.s.clear();
 		const payload = concat(be32(addr), new Uint8Array([count, lz4 ? 1 : 0]), memByte(mem));
 		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
 		for (let i = 0; i < count; i++) {
 			const a = addr + i * BLOCK;
-			const [status, r] = await this.readFrame(2000);
-			if (status !== OK) throw new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`);
+			const [status, r] = await this.readFrame(reply, { gap });
+			if (status !== OK) throw Object.assign(new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`), { status });
 			if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
 			const block = unpack(u32be(r, 0), r[4], r.subarray(7));
 			if (!block) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
@@ -507,6 +509,15 @@ export class F4Stub extends Stub {
 		}
 		return out;
 	}
+
+	// PEEK reads the SPI NAND too, in any length
+	get peeksNand() { return this.t.nandPeek != null && this.info?.version >= this.t.nandPeek; }
+
+	// NAND page reads since the loader started whose bit errors the chip's ECC couldn't correct; null: it doesn't count them
+	async badPages() { return this.peeksNand ? u32le(await this.peek(this.t.badPages, 4), 0) : null; }
+
+	// Whether the radio's unique ID is uid (hex)
+	async uniqueId(uid) { return !this.t.uid || toHex(await this.peek(this.t.uid, 12)).toUpperCase() === uid.toUpperCase(); }
 
 	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
 

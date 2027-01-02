@@ -561,6 +561,21 @@ test("update page: a silent radio is looked for as a loader left running, with t
 	assert.equal((src.match(/t\("flash\.f4\.left_title"\)/g) || []).length, 1, "one notice, leftNotice");
 });
 
+// app.js needs the DOM: checked in its source
+test("a backup before an update or an install: its result, the log button included, stays once the step is drawn again", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const now = src.slice(src.indexOf("function backupNow("), src.indexOf("const option = (id) =>", src.indexOf("function backupNow(")));
+	assert.match(now, /S\.backupShown = status;\s*if \(bulk\?\.used\) \{/, "kept before the wait for RadioFoundry, which may fail");
+	assert.match(now, /if \(!await waitForRFoundry\(\)\) \{[^}]*box\.append\(notice/, "and the notice of that failure is not kept");
+	assert.ok(!/logButton\(\(\)/.test(now), "the log's text, not a function of the reader that holds the copy");
+	assert.match(now, /S\.lastBackup = nand \? null :/, "a report carries no copy of the NAND");
+	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
+	assert.match(upd, /const backupShown = S\.updateBackup && S\.backupDone \? S\.backupShown : null;/);
+	assert.match(upd, /backupPanel, backupShown, image, status/);
+	assert.match(src, /S\.backupDone \? S\.backupShown \|\| notice\(t\("flash\.backup\.done_before"\), "ok"\)/, "the install's backup before it");
+	assert.match(src, /S\.backupDone = false;\s*S\.backupParts = \[\];\s*S\.backupShown = null;/, "another radio's isn't shown");
+});
+
 // app.js needs the DOM: its reload path is checked in its source
 test("install page: a silent RadioFoundry step looks for a loader left running and installs through it", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
