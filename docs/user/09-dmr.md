@@ -545,9 +545,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Home shows | Meaning |
 |---|---|
 | Searching | Looking for the system's control channel |
-| Site asleep | The site switched its control channel off while nobody uses it. **PTT** wakes it (below) |
-| Waking site | Waking a sleeping site: for your **PTT**, or when you picked the system and heard nothing (below) |
-| Asleep, no TX | The site is asleep and the radio may not transmit to wake it (transmit inhibited, a receive-only channel or system) |
+| Site asleep | The site switched its control channel off while nobody uses it. **PTT** wakes it, unless the radio may not transmit (below) |
 | Other system | Looking for the system, and hearing only another one. The line below names what was heard ("Heard: Huge, net 0, site 83"): compare that with the system's network model and network number in the editor. "Incompatible system" means the channel carries another kind of trunking system, which this radio cannot join. No setting changes that |
 | Registering | Found; registering with the system. **PTT** here registers at once (and is refused, "Not registered yet": the radio can't call until it is registered); release and press again once Home says Ready |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
@@ -572,9 +570,9 @@ new channel follows at once.
 
 Some sites switch their control channel off while nobody uses them. When it goes quiet, Home shows **Site asleep**, but
 the radio keeps listening there and stays registered, so calls to you still reach you once the site wakes. **PTT**
-wakes the site first (Home shows **Waking site**), which adds about a second before the call request. If the site
-doesn't answer, **PTT** is refused ("No control channel") and the radio searches as usual, going to the fallback channel
-after its hold time. With transmit inhibited the radio never wakes the site, and Home shows **Asleep, no TX**.
+wakes the site first, which adds about a second before the call request. If the site doesn't answer, **PTT** is
+refused ("No control channel") and the radio searches as usual, going to the fallback channel after its hold time. With
+transmit inhibited, or on a receive-only channel or system, the radio never wakes the site.
 
 A site that is already asleep when you turn the radio on, or pick one of its channels, sends nothing the radio could
 find. Mark its control channels **Hibernates** in the editor's system page: the radio then listens first, and when it

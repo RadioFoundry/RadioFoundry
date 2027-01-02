@@ -312,12 +312,8 @@ typedef struct {
 	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
-	uint8_t asleep;		// hunting from a hibernating TSCC: RADIO_T3_ASLEEP_*
+	bool asleep;		// hunting from a hibernating TSCC (waking it included)
 } radio_t3_brief_t;
-#define RADIO_T3_ASLEEP_NO	0
-#define RADIO_T3_ASLEEP_PTT	1	// PTT wakes it
-#define RADIO_T3_ASLEEP_NO_TX	2	// the radio may not transmit, so nothing wakes it
-#define RADIO_T3_ASLEEP_WAKING	3
 
 // ... and all of it, for the debug link: radio_get_t3_view, one copy (the view itself is copied by every task)
 #define RADIO_T3_DGNA	15	// T3_DGNA_MAX

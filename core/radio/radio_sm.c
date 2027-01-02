@@ -4867,11 +4867,7 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(unmapped, x->last_unmapped);
 	T3_BRIEF(why, x->why);
 	T3_BRIEF(fails, sm->t3_fails);
-	T3_BRIEF(asleep, !x->on || t3m.state != T3_HUNT || !t3_ms_hib(&t3m) ? RADIO_T3_ASLEEP_NO :
-			 t3m.wake != 0 ? RADIO_T3_ASLEEP_WAKING :
-			 !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY) && !t3m.stunned && !t3m.killed &&
-				 sm->view.tx_check == TXDENY_NONE ? RADIO_T3_ASLEEP_PTT :
-			 RADIO_T3_ASLEEP_NO_TX);
+	T3_BRIEF(asleep, x->on && t3m.state == T3_HUNT && t3_ms_hib(&t3m));
 #undef T3_BRIEF
 	return diff;
 }

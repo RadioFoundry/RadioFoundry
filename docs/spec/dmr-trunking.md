@@ -967,27 +967,27 @@ channels (`t3.cold`):
 - **Then wakes the marked ones in turn**, in codeplug order over every list of control channels, each as a TSCC hunted
   from (above) with the registration as its access (reg taken as needed until its Aloha says, 6.4.3): BS_Dwn_Act, its
   Aloha, the registration. The first that answers ends it. Only marked control channels are woken; an unmarked one, or
-  one the radio doesn't tune, never is. A registration that can't go (refused) moves on to the next. The fallback
-  channel's hold time doesn't run during the first pass or the wakes.
+  one the radio doesn't tune, never is. A radio whose registration was refused has none to carry the wakes: none is
+  woken, as if none answered. The fallback channel's hold time doesn't run during the first pass or the wakes.
 - **None answers:** the radio hunts as for a lost TSCC and goes to the fallback channel at once, not after its hold
   time: the wakes showed there is no site to wait for. The system's retry (`hib_retry_min`, minutes, 0 never) wakes
   them all again after that long: hunting, or from the fallback channel at its first probe after it (12.5), the probe
-  lasting until the wakes end. Wakes cut short (PTT on the fallback channel, the probe ended) are tried again after the
+  lasting until the wakes end. Wakes cut short (PTT on the fallback channel, a wake refused) are tried again after the
   same time. Otherwise selecting the system again or PTT (below) wakes them.
 - **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due, the
   retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
-  until PTT. A radio that may not transmit parks the same way, and the registration due wakes nothing while it is
-  parked. A wake the radio refuses for now (TX inhibit, a critical battery) parks it too, tried again every 30 s
-  (`T3_REG_RETRY_MS`), so it wakes them once it may.
+  until PTT. A radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX
+  inhibit, a critical battery) parks it on that control channel too: the registration's retry, every 30 s
+  (`T3_REG_RETRY_MS`), wakes it once it may, or, with Wake on PTT only, PTT does. On a probe from the fallback channel
+  the radio goes back to it instead, and the retry above wakes them again.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
   with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
 - **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
   says it is about to hibernate as above.
 
-Home's state while hunting from a sleeping TSCC: **Waking site** (a wake under way), **Site asleep** (PTT wakes it),
-**Asleep, no TX** (the radio may not transmit: TX inhibit, listen only, stunned or killed, or a refusal such as a
-critical battery).
+Home shows **Site asleep** while the radio hunts from a sleeping TSCC, a wake under way included. PTT wakes it where
+the radio may transmit.
 
 ## 8. Timers and constants
 
@@ -1225,9 +1225,8 @@ the registration as they were.
 **On screen.** A zone or channel list names a trunked channel's system after its name, in place of the frequency.
 An unavailable one is dimmed: OK on it says "System not set up" and stays, and channel stepping passes it. On a
 trunked channel Home's chips row shows the system's name and its state in place of slot and color code: Ready,
-Registering, Searching, Waking site, Site asleep, Asleep, no TX (7.19), Other system, Reg. refused, Calling, TX Request, In
-call, Refused, Fallback (12.5) or System not set up, then
-the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
+Registering, Searching, Site asleep (7.19), Other system, Reg. refused, Calling, TX Request, In call, Refused, Fallback
+(12.5) or System not set up, then the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
 press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
 the request. Any change to the brief (`radio_sm_t3_brief` returns true) moves the view's serial, so the screens
 redraw when a registration ends, not at the next key press. Quick settings' Slot and Color tiles read Auto and are off

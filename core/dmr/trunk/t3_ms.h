@@ -356,14 +356,13 @@ typedef struct {
 	// It said it is about to hibernate (Gen_Site_Params, 7.2.40). Kept while the radio is on it and through the hunt
 	// from it (6.7.1.8), until it says otherwise, another TSCC is confirmed or waking it failed
 	bool hib;
-	bool hib_known;		// a marked one (T3_CHAN_HIB) the entry's wakes hunt from: as hib, whatever it says
+	bool hib_known;		// a marked one (T3_CHAN_HIB) hunted from as asleep, whatever it says (cold)
 	bool hib_away;		// hunting from it: a pass over the other candidates, before listening on it again
 	uint8_t wake;		// T3_HIB_* (t3_ms.c): waking it for an access (wake_ms)
-	// Entering the system with no TSCC heard: the marked control channels woken in turn (T3_COLD_*, t3_ms.c)
+	// No TSCC heard: the marked control channels, woken in turn in the hunt's order (T3_COLD_*, t3_ms.c)
 	uint8_t cold;
-	uint8_t cold_idx;	// the next ctrl[] to wake
-	uint8_t cold_left;	// candidates the first pass still listens to before the wakes
-	uint32_t cold_retry_ms;	// none answered (hib_retry_min), or a wake refused (parked): woken again then, 0 never
+	uint8_t cold_left;	// control channels the first pass, or the walk over the marked ones, still has to go
+	uint32_t cold_retry_ms;	// none answered: woken again then (hib_retry_min), 0 never
 
 	// where the radio is
 	t3_chan_t tuned;
@@ -716,8 +715,8 @@ bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
 bool t3_ms_deregistering(const t3_ms_t *ms);
 // Camped, or hunting from a hibernating TSCC an access may wake: the radio may ask (t3_ms_may_request says whether)
 bool t3_ms_on_site(const t3_ms_t *ms);
-// The TSCC is taken as hibernating: it said so (hib), or it is a marked control channel the entry's wakes (or a park)
-// hunt from (hib_known)
+// The TSCC is taken as hibernating: it said so (hib), or it is a marked control channel hunted from as asleep
+// (hib_known)
 bool t3_ms_hib(const t3_ms_t *ms);
 // A request of the user's with no TSCC heard: wakes the system's marked control channels in turn (dmr-trunking.md
 // 7.19). True when the radio is now hunting from one, so the request may go on (t3_ms_on_site)
@@ -729,7 +728,7 @@ bool t3_ms_waking(const t3_ms_t *ms);
 // The first pass on entering, before they are woken: no fallback channel yet
 bool t3_ms_listening(const t3_ms_t *ms);
 // When the marked control channels are to be woken again from the fallback channel (hib_retry_min): after none
-// answered, or after wakes cut short; 0 none
+// answered, or after a walk cut short; 0 none
 uint32_t t3_ms_wake_retry(const t3_ms_t *ms, uint32_t now);
 // None of them answered: the radio goes to the fallback channel at once (cold_retry_ms: when they are woken again)
 bool t3_ms_unanswered(const t3_ms_t *ms);

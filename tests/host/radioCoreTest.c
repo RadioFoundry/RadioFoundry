@@ -17702,7 +17702,7 @@ static void test_t3_hibernate_cold(void)
 		run(10);
 	}
 	CHECK(sim.repeater && t3_bs_act() >= 1 && hw.rx_hz == T3_RX_HZ && radio_t3v.cold == 2);
-	CHECK(sm.view.t3.asleep == RADIO_T3_ASLEEP_WAKING);
+	CHECK(sm.view.t3.asleep);	// (waking it included)
 	unsigned rand = t3_sent(T3_OP_C_RAND);
 	sim.ticks_only = true;
 	t3_site_run(900);
@@ -17746,7 +17746,7 @@ static void test_t3_hibernate_cold(void)
 	// Woken only by PTT (system option): parked on the marked one showing it asleep, no fallback channel; PTT wakes it
 	t3_cold_enter(1, 0xFF, T3_OPT_HIB_PTT, 3, 0);
 	run(6000);
-	CHECK(t3_bs_act() == 0 && radio_t3v.fallback == 0 && radio_t3v.hib && sm.view.t3.asleep == RADIO_T3_ASLEEP_PTT);
+	CHECK(t3_bs_act() == 0 && radio_t3v.fallback == 0 && radio_t3v.hib && sm.view.t3.asleep);
 	sim.wake_repeater_on_csbk = true;
 	req(RREQ_PTT, 1);
 	for (int i = 0; i < 100 && !sim.repeater; i++) {
@@ -17813,7 +17813,7 @@ static void test_t3_hibernate_cold(void)
 	set.tx_inhibit = true;
 	radio_sm_set_settings(&sm, &set, now);
 	run(6000);
-	CHECK(t3_bs_act() == 0 && sim.air_count == 0 && radio_t3v.fallback == 0 && sm.view.t3.asleep == RADIO_T3_ASLEEP_NO_TX);
+	CHECK(t3_bs_act() == 0 && sim.air_count == 0 && radio_t3v.fallback == 0 && sm.view.t3.asleep);
 	set.tx_inhibit = false;
 	radio_sm_set_settings(&sm, &set, now);
 	t3_cp_done();
@@ -17991,7 +17991,7 @@ static void test_t3_hibernate_cold(void)
 	set.tx_inhibit = true;
 	radio_sm_set_settings(&sm, &set, now);
 	run(6000);
-	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 4 && radio_t3v.fallback == 0);
+	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 4 && radio_t3v.fallback == 0 && radio_t3v.hib);
 	set.tx_inhibit = false;
 	radio_sm_set_settings(&sm, &set, now);
 	for (int i = 0; i < 6000 && radio_t3v.fallback == 0; i++) {
