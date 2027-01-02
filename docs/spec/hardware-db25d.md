@@ -172,20 +172,21 @@ radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before t
   still reading the words first): the radio stays off.
 - A watchdog reset (the debug link's `watchdog test irq-off`, 2027-01-02) comes back without a press and reports
   `warm`.
+- The supply taken away with the radio on, for under a second and for 5 s (2027-01-02): the radio stays off until the
+  key is pressed, and that start reports `power`. The memory had lost the words by then.
+- A press of about a second starts the radio, a quick tap doesn't (2027-01-02). Where the time goes isn't measured:
+  the supply coming up, the IAP loader, or the `KEY_SETTLE` reads.
 
 Unverified on the radio:
 
-- A supply dip with the radio on.
 - A build without the crash log. The checks above were made with it on.
-- The shortest press that starts the radio. The IAP loader runs first, then the key has to read low `KEY_SETTLE` times;
-  neither time is measured, so a short tap may be missed.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
   next press is a start with the key down.
 - That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
   loader clears them, every restart with the key up waits for the power key: a
   reboot, an install's restart, the watchdog.
-- How long the words outlast a lost supply. A radio that was on when the supply went starts again on its own if the
-  supply comes back before the memory has lost them.
+- A supply dip too short for the memory to lose the words (a vehicle's starter may be one). A radio that was on
+  then starts again on its own, as the BL2 takes it for a restart.
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
