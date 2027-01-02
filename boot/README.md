@@ -21,24 +21,33 @@ offers a serial download, isn't reachable, so without the stage there would be n
 | 0x0300C000 | The stage, one 4 KB sector |
 | 0x0300D000 | The application (`boards/db25d/memory.ld`) |
 
-What the stage does at every power-on:
+What the stage does at every start:
 
 1. Starts with the 6 bytes of the stock entry (`2C 11 01 C0 20 64`). The loader starts an application on a normal
    power-on only if its first 4 bytes are `2C 11 01 C0`; otherwise it stays in update mode. `pad.py` fails the build
    if the stage loses them.
-2. Drives the power latch (PTB13) high, so the radio stays on once the power key is let go, and the transmitter
-   off: TX supplies (PTA27, PTB2) and PA selects (PTA26, PTB3) low, the receive supply (PTA23) high. A soft reset
-   in the middle of a transmission may leave them as they were ([crash-log.md](../docs/spec/crash-log.md) 8).
-3. Sets UART1 up as the loader does in its update mode (pins, clocks, 115200 8N1 at the loader's 36 MHz APB), unless
+2. Drives the transmitter off: TX supplies (PTA27, PTB2) and PA selects (PTA26, PTB3) low, the receive supply
+   (PTA23) high. A soft reset in the middle of a transmission may leave them as they were
+   ([crash-log.md](../docs/spec/crash-log.md) 8).
+3. Decides whether the radio starts. The supply stays connected on a mobile, so a start with the power key up is the
+   supply being connected, not the radio being switched on. The stage drives the power latch (PTB13) high, so the
+   radio stays on once the power key is let go, when the power key (PTB12) is down or the start is a restart. It
+   reads the key first, so a press starts the radio whatever the kept memory holds. With the key up it reads the
+   restart cause's words ([crash-log.md](../docs/spec/crash-log.md) 1.3): a restart if they still hold the
+   start-up's magic, or the mark of a reset software asked for. The words are in the modem's SRAM, so the stage
+   turns every clock gate on before it reads them, as the application does. Otherwise it drives the latch low and
+   waits, feeding the watchdog, until the key is pressed. The handshake below starts only after that, not when the
+   supply is connected.
+4. Sets UART1 up as the loader does in its update mode (pins, clocks, 115200 8N1 at the loader's 36 MHz APB), unless
    the loader already did.
-4. Offers the HR_C7000 boot ROM's handshake (`02 24 00 03`) ten times, about 50 ms apart. If `stub/stubtool.py`
+5. Offers the HR_C7000 boot ROM's handshake (`02 24 00 03`) ten times, about 50 ms apart. If `stub/stubtool.py`
    answers, it takes the stub in 256-byte blocks and starts it, exactly as the boot ROM does on a DM-32UV.
-5. Otherwise jumps to the application at 0x0300D000. A UART that doesn't work skips straight to this step.
+6. Otherwise jumps to the application at 0x0300D000. A UART that doesn't work skips straight to this step.
 
 Install: write `rfoundry_db25d_install.bin` from 0x0300C000, through the loader's update mode (P1 and power) or with a
 running stub (`stubtool --write-app`). The loader erases only as far as the image reaches.
 
-The protocol is covered by `boards/db25d/tests/bootDb25dTest.c`. The facts behind it are in
+The protocol and the power latch are covered by `boards/db25d/tests/bootDb25dTest.c`. The facts behind them are in
 [hardware-db25d.md](../docs/spec/hardware-db25d.md) 2 and 7.
 
 ## GD-88 (`gd88/`, `gd88b/`)

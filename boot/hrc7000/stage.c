@@ -62,6 +62,7 @@ static inline void jump(uint32_t a)
 #define GPIOA		0x14020000u	// DR +0, DDR +4
 #define GPIOB		0x14100000u
 #define GPIOC		0x14110000u
+#define KEPT_BOOT	0x18007EF0u	// crash_boot_t (hal_crash.h): HRC_CRASH_BOOT in platform/hrc7000/platform.h
 
 // The UART divisor at the loader's 36 MHz APB: 19 (118421 baud) as the IAP loader sets it for the cable; a stage
 // whose UART faces another UART names that one's divisor instead

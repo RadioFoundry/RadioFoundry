@@ -104,7 +104,7 @@ The switch and supply pins are GPIOs: IO_DIPLEX1 bits 9–18 (PTA23–PTA27; bit
 Transmitter safe state (`board_rf_safe`, [crash-log.md](crash-log.md) 8), at every fault, reset and stub entry and first
 in `main()`: TX supplies PTA27 and PTB2 low, PA selects PTA26 and PTB3 low, DAC B 0 and powered down, PTA23 high; on
 the fault and reset paths also the modem's FM_PTT and LAYER2_TXRX_CTRL 0. The BL2 (`boot/db25d`) drives the
-same pins (not the DAC) right after the power latch; `boards/db25d/tests/bootDb25dTest.c` (`test_tx_off`) tests it. The BK4819s keep their state until the next start. Found on the
+same pins (not the DAC) first, before it reads the power key; `boards/db25d/tests/bootDb25dTest.c` (`test_tx_off`) tests it. The BK4819s keep their state until the next start. Found on the
 radio (2026-10-21): a fault while transmitting, then the soft reset, left the PA keyed at about 15 W of supply draw with
 the radio stopped before the display was lit, until a power cycle; that fault is why `board_rf_safe` exists. The fault trace goes out on UART1, and was checked on the radio on 2026-10-21. A watchdog restart reports the cause `warm`.
 
@@ -117,8 +117,8 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA9 (9) | Also read as a GPIO by the key code: the mic connector's line that carries PTT and the radio's RXD. RadioFoundry counts a low PTA9 as PTT only 50 ms or more after the last good UART byte and held low that way for 20 ms with no flagged character, which starts the hold over (`drivers/input/sharedptt`, [gotchas](gotchas/16-input.md) 16.2), then on three scans in a row; the diagnostics line `mic` ends with `ign N`, the low scans ignored. The gate also needs PTA9 to have idled high for 100 ms, after the lines settle in the key scan's first 250 ms, before a low counts, as PTC11 does: a line a mic or cable holds low from power-on never keys (issue #716), and after 2 s shows as a stuck line. Some hand mics pull PTA9 low for PTT. A good byte just before the low (the contact's bounce, or a mic's own byte) is no reason to refuse the press; only a byte and a send of the radio's own since the last high read are ([gotchas](gotchas/16-input.md) 16.5). The interrupt edge on this pin gives the same rule, a press is a fall from idle high. The three-scan filter alone let debug link polling key the radio; with the gate, 30 s of polling gave `ign 5` and no PTT press (2026-10-19, measured) |
 | PTC11 (75) | Hand mic PTT: high at idle, low while held. The pad has a pull-up, IOMGR_REN1 bit 9 (the LCD_DB4 pad; 0 = on), and IO_DIPLEX2 bit 15 = 1 selects the GPIO; RadioFoundry sets both in `io_init` (`board.c`). Before the pull-up was on, the line floated: with no mic in the front jack the line read low from power-on and never changed (0 edges in 25 s, cable in or out), which keyed the radio at every start without a mic (issue #230), and a mic without its own pull-up never read high, so its PTT never keyed. With the pull-up the line should read high with an empty jack too (not yet checked on a radio). RadioFoundry counts a low PTC11 as PTT only once the line has read high for 100 ms, after the key scan's first 250 ms (`drivers/input/plugptt`), so a line held low from power-on never keys. Diagnostics line `mic`: `mic AC a L/N c L/N ign N`, where A and C are 1 once PTA9 and PTC11 are armed, L is the line's level and N its edges. On the radio (2026-10-27, before the pull-up): no mic at power-on, no key-up (PTC11 not armed); mic plugged in, armed, PTT keys and releases. The mic's digit and P keys change neither PTA9 nor PTC11 at a 10 ms scan; how they reach the radio is open (measured) |
 | PTB5 / PTB8 (37 / 40) | Rotary encoder A / B, GPIO B interrupt. PTB5 changes once per click and is the line counted; PTB8 gives the direction. On a D64 the knob rests with PTB8 low and PTB5 at either level (issue #1944). The key scan watches it for a lost interrupt and serves the bank itself if one is lost (`platform/hrc7000/gpio_watch.c`, [gotchas](gotchas/16-input.md) 16.4; state in the debug link view, [debuglink.md](debuglink.md) 3.7) |
-| PTB12 (44) | Power key sense, low = pressed |
-| PTB13 (45) | Power latch: set at start-up, cleared to switch off |
+| PTB12 (44) | Power key sense, low = pressed. No pad pull is set for it |
+| PTB13 (45) | Power latch, high = stay on: set by the BL2 once the power key is down or the start is a restart, cleared to switch off (Power switch, below) |
 | PTA16 (16) | LCD backlight: PWM1 output (IO_DIPLEX0 bit 18 clear) (datasheet) |
 | PTA17 (17) | Unused, set high at init |
 | PTB0, PTB1 (32, 33) | Status LEDs, high = on: PTB0 green, PTB1 red (measured) |
@@ -129,6 +129,69 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | ADC 2 | Board ID: display bus mode |
 | ADC 6 | RSSI (squelch and channel busy) |
 | ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
+
+**Power switch.** The supply stays connected, so a start isn't always the power key. The BL2 (`boot/db25d`) decides,
+after it has driven the transmitter off. It reads the key first, so a press starts the radio whatever the kept memory
+holds:
+
+| The BL2 finds | It does |
+|---|---|
+| PTB12 low for 2000 reads in a row (`KEY_SETTLE`, a short press): the key is down | Drives PTB13 high, without reading the restart cause's words. The pin is never driven low on the way |
+| PTB12 high at one of those reads, and a restart: the start-up's `magic` still in the restart cause's words at 0x18007EF0, or their `soft` marked ([crash-log.md](crash-log.md) 1.3). RadioFoundry has run since the supply came up, or software asked for this reset (a reboot, a stub's reset after an install) | Drives PTB13 high at once |
+| PTB12 high, no restart: the supply was connected with the key up | Drives PTB13 low and waits for the key as in the first row, feeding the watchdog the loader may have left running. A shorter run of lows starts the count again |
+
+Only then does it offer the stub handshake and start the application (7). `io_init` and `db25d_power.init()` drive
+PTB13 high again, the level it already has. A radio on a switched supply (a vehicle's ignition) therefore no longer
+starts with the supply, as it doesn't with the stock firmware. There is no setting for it.
+
+Switching off (the key held 2 s, or Auto power off): `db25d_power.latch(false)` doesn't return. It holds the
+scheduler, clears the restart cause's words, turns the transmitter off, mutes both speakers, turns the LEDs off and
+drives PTB13 low. The words are cleared because a supply dip can start the SoC again with the key up before the memory
+has lost them (a vehicle's starter, issue #2512), and the BL2 would take that start for a restart. Then it waits,
+feeding the watchdog ([crash-log.md](crash-log.md) 1.1), for the key to be let go and pressed again (low on 5 polls
+10 ms apart), and restarts the radio with the key still down, so the BL2 holds the latch as at any press. The reset is
+marked as software's (`power_key`), which holds the latch even if the key is let go before the BL2 reads it. The
+start that follows reports the cause `power`, since the words were cleared. The function never returns, so no path
+carries on with the words cleared: if the restart itself doesn't happen, the mark is taken back and the radio stays
+off.
+
+The words are the crash log's, but the BL2 goes by them in every build. With `CONFIG_CRASH_LOG` off,
+`db25d_power.init()` stamps `magic` at each start and the standby marks `soft` itself, so a reboot, a watchdog
+restart and the standby's press come back as they do with the crash log.
+
+`boards/db25d/tests/bootDb25dTest.c` tests the BL2's part on the host, `db25dPowerTest.c` the standby and the words,
+with the crash log and without. Reported by an owner: a BL2 that drove PTB13
+high first thing started the radio the moment the supply was connected, so the SoC runs with the key up. Checked on a
+radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before the words):
+
+- Switched off, then the supply disconnected and connected again with the key up: the radio stays off until the key
+  is pressed. That start reports `power`.
+- An install's restart and the debug link's reboot come back without a press. The reboot reports `software`,
+  `debuglink` and `warm` 1, so the IAP loader left the restart cause's words alone.
+- Switched off, then the supply taken away and returned in under a second with the key up (2027-01-02, the BL2
+  still reading the words first): the radio stays off.
+- A watchdog reset (the debug link's `watchdog test irq-off`, 2027-01-02) comes back without a press and reports
+  `warm`.
+- The supply taken away with the radio on, for under a second and for 5 s (2027-01-02): the radio stays off until the
+  key is pressed, and that start reports `power`. The memory had lost the words by then.
+- A build without the crash log (2027-01-02): an install's restart, the debug link's reboot and the watchdog reset
+  come back without a press, a press starts the radio after switching off, and it stays off when the supply is
+  connected with the key up.
+- Auto power off (30 min, 2027-01-02): the radio switches itself off and stays off, without "Couldn't switch off". A
+  press starts it, and that start reports `power`.
+- With `KEY_SETTLE` at 20000 a press had to last about a second; at 2000 a short press starts the radio, and the
+  radio still stays off when the supply is connected with the key up, tried several times (2027-01-02). The time a
+  read takes isn't measured.
+
+Unverified on the radio:
+
+- Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
+  next press is a start with the key down.
+- That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
+  loader clears them, every restart with the key up waits for the power key: a
+  reboot, an install's restart, the watchdog.
+- A supply dip too short for the memory to lose the words (a vehicle's starter may be one). A radio that was on
+  then starts again on its own, as the BL2 takes it for a restart.
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
@@ -1064,8 +1127,8 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the
 | Hardware batch check | The batch (variant) is the code after `909E.` in the version string the firmware fills in at boot (4.2). Only the RAM copy, the Version screen and the identify reply carry it; the program flash holds the placeholder `909E.D6x`, so a flash read can't tell the batch. Builds, addresses and the routes the web flasher takes: 7.1. The IAP loader can't tell it either (its banner `Read_2M_V1.08B`, Jun 30 2023, carries no batch) (measured on a PRO) |
 | Web flasher profile | `boards/db25d/board.toml`: update family `serial-iap` (the IAP loader above), `stock_console = "usmart"` for the factory builds it knows (018, 019 and 020), a 2 MB program flash, its data memory the NAND (a backup reads the whole NAND through the stub's NAND path), and the calibration's two copies (`calibration`: program flash 0x1FE000, NAND 0x280000 before the stock bad-block remap, which the flasher follows by looking a block later each time, "TUNE"), the BL2's size and signature from `board.mk` (`BOOT_SIZE`, `BOOT_SIGNATURE`). The BL2 is the only way into the stub from a radio that runs RadioFoundry without answering. In the IAP recovery route the page installs the BL2, RadioFoundry and the codec slot (`rfoundry_db25d_install.bin` with the slot merged in), which must start with the BL2's signature, or restores a backup's application area and slot. The site's tests (`site/tests/iap.test.mjs`) run the console stub load and the IAP write against simulated radios (measured on a radio: the sequences in this table) |
 | USMART console | UART1, the same port. A command is one frame in one write: `@AT`, one filler byte (not CR or LF), the text, CR LF; each byte must follow within 20 ms, and an unframed line is ignored. `read_addr(0xADDR)` answers `read_addr(0XADDR)=0XVALUE;`, `write_addr(0xADDR,0xVALUE)` echoes `write_addr(0XADDR,0XVALUE);`; the application's own log lines follow on the same port. The console's command table is copied to RAM 0x18000840 at boot; its `cmd_rec` entry (+8, 0x18000848) is called through the table for every frame except `01` and `DMRCALL`. The version string `EARSAB.0NN` is at 0x03079F3D (018), 0x0307C119 (019) and 0x0307DCCD (020) |
-| Stub at power-on | RadioFoundry's BL2 offers the boot ROM's handshake on UART1 for about 0.5 s at every power-on and takes blocks below 0x4E000. The universal stub loads at 0x10000 there as on the other radios: `stubtool PORT --wait 120 --board db25d --write-app IMAGE`, then a power cycle (older stubs: add `--legacy-stub --load-base 0x30000`). The radio programming utility's Recover at Power-On does the same (boot/README.md) (measured) |
-| Stub from a running RadioFoundry | CONFIG_STUB_ENTRY is on: `stubtool --rfoundry-enter` asks the firmware for its stub span (debug link STUB INFO) and loads the universal stub there (RadioFoundry restores the loader's clocks before the jump, section 2.1). The span is 0x45000-0x57FFF, inside the codec window, with or without DMR (`HRC_STUB_BASE` in `config.mk`). The stub copies itself from the load address to 0x30000 and runs there, so one command (`stub/db25d_update.sh IMAGE PORT`) installs a DMR or a non-DMR image from either kind of build. The tool reads `board=` from VERSION and sends the DB25-D profile in CONFIG (power latch PTB13, power key PTB12, UART1 only, NAND), and checks the echo before writing. `--legacy-stub` and `--rfoundry-stub FILE` load a position-dependent stub instead, refused if linked for another span; the power-on stage catch recovers a hang. `--boot reset` restarts into RadioFoundry: the soft reset leaves the power latch on, and the loader goes through the stage again. No keys or power cycle for an update (measured) |
+| Stub at power-on | RadioFoundry's BL2 offers the boot ROM's handshake on UART1 for about 0.5 s at every start, once it holds the power latch (3.3: the power key pressed, or a restart; not when the supply is connected with the key up), and takes blocks below 0x4E000. The universal stub loads at 0x10000 there as on the other radios: `stubtool PORT --wait 120 --board db25d --write-app IMAGE`, then a power cycle and the power key (older stubs: add `--legacy-stub --load-base 0x30000`). The radio programming utility's Recover at Power-On does the same (boot/README.md) (measured) |
+| Stub from a running RadioFoundry | CONFIG_STUB_ENTRY is on: `stubtool --rfoundry-enter` asks the firmware for its stub span (debug link STUB INFO) and loads the universal stub there (RadioFoundry restores the loader's clocks before the jump, section 2.1). The span is 0x45000-0x57FFF, inside the codec window, with or without DMR (`HRC_STUB_BASE` in `config.mk`). The stub copies itself from the load address to 0x30000 and runs there, so one command (`stub/db25d_update.sh IMAGE PORT`) installs a DMR or a non-DMR image from either kind of build. The tool reads `board=` from VERSION and sends the DB25-D profile in CONFIG (power latch PTB13, power key PTB12, UART1 only, NAND), and checks the echo before writing. `--legacy-stub` and `--rfoundry-stub FILE` load a position-dependent stub instead, refused if linked for another span; the power-on stage catch recovers a hang. `--boot reset` restarts into RadioFoundry: the soft reset leaves the power latch on, and the loader goes through the stage again, which takes the reset's mark in the restart cause's words for a restart and holds the latch without a press (3.3). No keys or power cycle for an update (measured) |
 | Stub RAM | The universal stub runs at 0x30000-0x37978 on every route (image 7,004 B, `.bss` to 0x36974, 4 KB stack; `stub/README.md`, RAM placement). Deepest stack use measured on this radio: 252 B, NAND reads included. Its SPI NAND reads are read only: `stubtool --nand F --nand-range A:B`, `--verify-nand F` (measured). A sector whose ECC fails answers status 0x0D to a read or checksum; the tools read its pages raw (0x13, 0x0F 0xC0, 0x03) instead. On one radio 96 sectors did, three whole blocks at 0x1740000, 0xC000000 and 0xC020000, reading all 0x00 (measured) |
 | Stub through the factory console (018, 019, 020) | Run on a radio with 018: stub loaded and started, 2 MB program flash read in 68 s; 019 also loaded, started and read; 020 not yet. RAM at the hand-over: 018 code and data 0x10000-0x345C4, `.bss` to 0x525E0, interrupt stack to 0x535E0, heap to 0x53DE0; 019 code and data to 0x2E9E4, `.bss` to 0x4D110, interrupt stack to 0x4E110, heap to 0x4E910; 020 `.bss` to 0x4F150, interrupt stack to 0x50150, heap to 0x50950. All three: VBR 0x10000, start-up stack top 0x50000, modem tables and the console's state in the modem SRAM at 0x18000800 and up. The free window they share is 0x54000-0x58000. The console writes the universal stub there word by word (`write_addr`, little endian, unpatched), checks it with `read_addr`, and starts it by writing 0x00054000 to `cmd_rec` (0x18000848) and sending one more frame; that word is never read back, since the read would start it too. The stub masks interrupts, hands the program flash back from execute-in-place, and copies itself to 0x30000 (the running firmware's `.bss`, dead once interrupts are off; the 7,004-byte source at 0x54000 doesn't overlap). Then `stubtool PORT --attach --board db25d`. The factory firmware leaves the loader's clocks and uses UART1 as RadioFoundry does, so the same profile applies; the host measures the clock. An address inside the interrupt stack (020: 0x4F150-0x50150) is not safe for the load |
 
