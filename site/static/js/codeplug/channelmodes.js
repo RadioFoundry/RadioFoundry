@@ -16,7 +16,7 @@
 // m.modeSettings: {kind id: the module's fields}.
 
 import { decodeArea, encodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
-import { getName, putName } from "./fields.js";
+import { getName, putName, nameBytes } from "./fields.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 
@@ -510,7 +510,7 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 		}
 		const mod = row.module;
 		if (!s.name) err(S, s, "name", "no_name");
-		if (s.name.length > MODE_LIMITS.name) err(S, s, "name", "too_long", { max: MODE_LIMITS.name });
+		if (nameBytes(s.name) > MODE_LIMITS.name) err(S, s, "name", "too_long", { max: MODE_LIMITS.name });
 		const ownIdMax = mod.ownIdMax ?? 0xFFFFFFFF;
 		if (!(Number.isInteger(s.ownId) && s.ownId >= 0 && s.ownId <= ownIdMax))
 			err(S, s, "ownId", "range", { min: mod.ownIdMax == null ? 0 : 1, max: ownIdMax });

@@ -400,13 +400,13 @@ export function addSystem(m, name, { wacn = 0xA4321, sysid = 0x2A1, hz = 4412000
 
 let loads = 0;
 
-export async function openEditor(radio = null) {
+// db: an earlier page's browser storage (page.db): the page loaded again
+export async function openEditor(radio = null, { db = memoryDb() } = {}) {
 	const root = new El("div"), body = new El("body");
 	body.dataset.root = "";
 	const local = new Map(), session = new Map();
 	const storage = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
 	const saved = [];
-	const db = memoryDb();
 	console.debug = () => {};
 	console.error = () => {};
 	Object.assign(globalThis, {

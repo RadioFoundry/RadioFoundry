@@ -11,7 +11,7 @@
 // whole would take minutes, a record that exists takes a few reads. An erased radio has every bit set and no zone name
 // written: it holds nothing, and nothing more is read.
 
-import { bcd, canStore, CTCSS as STANDARD, nameBytes } from "./fields.js";
+import { bcd, canStore, CTCSS as STANDARD, fitName, freqFits } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 export const BLOCK = 0x20000;
@@ -274,24 +274,15 @@ export async function readAnytone(read, onBytes = () => {}) {
 export function importAnytone(m, s) {
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
-	// the name cut to what the field holds, a character never cut in half
-	const fit = (t, max) => {
-		let out = "";
-		for (const ch of t) {
-			if (nameBytes(out + ch) > max) break;
-			out += ch;
-		}
-		return out;
-	};
 	const shorten = (t, max) => {
-		if (nameBytes(t) <= max) return t;
-		note("shortened");
-		return fit(t, max);
+		const fit = fitName(t, max);
+		if (fit !== t) note("shortened");
+		return fit;
 	};
 
 	let stockChannels = s.channels.filter((c) => {
 		// a corrupt offset can put either side below 0 or past the 8 digits a codeplug holds
-		if ([c.rxHz, c.txHz].every((hz) => hz > 0 && hz < 1e9)) return true;
+		if (freqFits(c.rxHz) && freqFits(c.txHz)) return true;
 		note("bad_frequency");
 		return false;
 	});
@@ -413,7 +404,7 @@ export function importAnytone(m, s) {
 	const zones = pieces.map(({ base, channels }) => {
 		let name = base;
 		for (let k = 2; taken.has(name) || (name !== base && own.has(name)); k++) {
-			name = `${fit(base, LIMITS.name - String(k).length - 1)} ${k}`;
+			name = `${fitName(base, LIMITS.name - String(k).length - 1)} ${k}`;
 		}
 		taken.add(name);
 		return { name, channels, slot: null };

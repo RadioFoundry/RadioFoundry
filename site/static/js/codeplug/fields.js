@@ -30,6 +30,9 @@ export function getFreq(b, off) {
 	return v ? v * 10 : null;
 }
 
+// Whether a record has room for a frequency: eight digits of 10 Hz units, so below 1 GHz. putFreq drops a ninth digit
+export const freqFits = (hz) => hz > 0 && hz < 1e9;
+
 export function putFreq(b, off, hz) {
 	const w = toBcd(Math.round(hz / 10), 8);
 	b[off] = w & 0xFF;
@@ -161,6 +164,17 @@ export function nameBytes(text) {
 	return n;
 }
 
+// The start of the text that putName has room for: the text itself when all of it fits
+export function fitName(text, max) {
+	let n = 0, out = "";
+	for (const ch of text) {
+		n += nameBytes(ch);
+		if (n > max) return out;
+		out += ch;
+	}
+	return text;
+}
+
 // The text, then 0xFF padding, a character never cut in half: a character the radio can't draw becomes '?'
 export function putName(b, off, len, text) {
 	b.fill(0xFF, off, off + len);
@@ -215,5 +229,5 @@ export function parseFreq(text) {
 	if (!/^\d+(\.\d+)?$/.test(s)) return null;
 	const n = Number(s);
 	const hz = n < 1e4 ? Math.round(n * 1e5) * 10 : Math.round(n / 10) * 10;
-	return hz > 0 && hz < 1e9 ? hz : null;
+	return freqFits(hz) ? hz : null;
 }

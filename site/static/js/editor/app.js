@@ -24,7 +24,8 @@ import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
-import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, areaUnreadable, dropUnreadable, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
+import { nameBytes } from "../codeplug/fields.js";
+import { openFile, saveBytes, tftpBytes, datedName, FileError, areaUnreadable, dropUnreadable, packDraft, unpackDraft, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
 import * as diag from "../diag.js";
@@ -96,12 +97,9 @@ function draftSoon() {
 }
 function draftNow() {
 	clearTimeout(draftTimer);
-	try {
-		// with what the user's identity edits are counted from (keepFor)
-		saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
-	} catch {
-		// an invalid model can't be encoded yet; the next change saves it
-	}
+	const whole = !problems().some((p) => p.level === "error" || AREA_LOST.includes(p.code));
+	// with what the user's identity edits are counted from (keepFor)
+	saveDraft({ ...packDraft(S.model, whole), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
 }
 
 // report: a failure worth a bug report gets the way to make one
@@ -442,7 +440,7 @@ function radioTab() {
 		});
 		return h("div", { class: "form-row" }, h("label", { for: "g-" + key }, label), input, help ? h("span", { class: "small muted" }, help) : null, err);
 	};
-	const text = (max) => (v) => (v.length > max ? { error: t("editor.err.too_long", { max }) } : { value: v });
+	const text = (max) => (v) => (nameBytes(v) > max ? { error: t("editor.err.too_long", { max }) } : { value: v });
 	const num = (lo, hi) => (v) => {
 		const n = Number(v.trim() || 0);
 		return Number.isInteger(n) && n >= lo && n <= hi ? { value: n } : { error: t("editor.err.range", { min: lo, max: hi }) };
@@ -1415,7 +1413,7 @@ async function start() {
 	S.radios = await loadRadios(ROOT) || [];
 	const draft = await loadDraft();
 	if (draft?.bytes) {
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		load(unpackDraft(draft), draft.name || "codeplug");
 		S.model.opened = withIdentity(S.model.opened, draft.opened);
 		S.dirty = !!draft.dirty;
 		refresh();

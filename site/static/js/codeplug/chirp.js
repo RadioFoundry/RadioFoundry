@@ -8,7 +8,7 @@
 import { parse } from "./csv.js";
 import { listenBand } from "./model.js";
 import { LIMITS } from "./records.js";
-import { parseTone } from "./fields.js";
+import { parseTone, fitName, freqFits } from "./fields.js";
 
 export class ChirpError extends Error {
 	constructor(code, params = {}) {
@@ -30,8 +30,8 @@ export function isChirp(text) {
 }
 
 const mhz = (s) => {
-	const v = Number(String(s ?? "").trim());
-	return Number.isFinite(v) && v > 0 ? Math.round(v * 1e5) * 10 : null;
+	const hz = Math.round(Number(String(s ?? "").trim()) * 1e5) * 10;
+	return freqFits(hz) ? hz : null;
 };
 
 // CHIRP writes power as "5.0W" or a level name; null when there is none to use
@@ -120,15 +120,15 @@ export function importRows(m, rows, zoneName = "CHIRP", notes = new Map()) {
 			// split: the offset column holds the transmit frequency
 			const off = mhz(r.offset);
 			const tx = off === null ? null : r.duplex === "split" ? off : r.duplex === "+" ? rxHz + off : rxHz - off;
-			if (tx === null || tx <= 0) {
+			if (tx === null || !freqFits(tx)) {
 				note("bad_frequency");
 				rxOnly = true;
 			} else txHz = tx;
 		}
 		const t = air ? { tx: "", rx: "" } : r._tx !== undefined ? { tx: r._tx, rx: r._rx } : tones(r, note);
 		let name = r.name || `${(rxHz / 1e6).toFixed(4)}`;
-		if (name.length > LIMITS.name) {
-			name = name.slice(0, LIMITS.name);
+		if (fitName(name, LIMITS.name) !== name) {
+			name = fitName(name, LIMITS.name);
 			note("shortened");
 		}
 		made.push({
@@ -156,7 +156,7 @@ export function importRows(m, rows, zoneName = "CHIRP", notes = new Map()) {
 		}
 		const n = i / LIMITS.zoneChannels + 1;
 		const suffix = n > 1 ? ` ${n}` : "";
-		zones.push({ name: zoneName.slice(0, LIMITS.name - suffix.length) + suffix, channels: made.slice(i, i + LIMITS.zoneChannels), slot: null });
+		zones.push({ name: fitName(zoneName, LIMITS.name - suffix.length) + suffix, channels: made.slice(i, i + LIMITS.zoneChannels), slot: null });
 	}
 	m.channels = made;
 	m.zones = zones;

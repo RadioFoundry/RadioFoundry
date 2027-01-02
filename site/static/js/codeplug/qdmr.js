@@ -7,7 +7,7 @@
 
 import { parse, stringify, flow, Tag } from "./yaml.js";
 import { LIMITS } from "./records.js";
-import { parseTone } from "./fields.js";
+import { parseTone, fitName, freqFits } from "./fields.js";
 import { exportModes, importModes } from "./qdmrmodes.js";
 import { syncModes } from "./channelmodes.js";
 
@@ -57,7 +57,7 @@ export function parseFrequency(v) {
 	if (!m) return null;
 	const scale = { ghz: 1e9, mhz: 1e6, khz: 1e3, hz: 1 }[(m[2] || "MHz").toLowerCase()];
 	const hz = Math.round((Number(m[1]) * scale) / 10) * 10;
-	return hz > 0 && hz < 1e10 ? hz : null;
+	return hz > 0 ? hz : null;
 }
 
 export function frequencyText(hz) {
@@ -171,9 +171,9 @@ export function importQdmr(m, yamlText) {
 	const settings = doc.settings && typeof doc.settings === "object" ? doc.settings : {};
 	const shorten = (s, max) => {
 		s = text(s);
-		if (s.length <= max) return s;
-		note("shortened");
-		return s.slice(0, max);
+		const fit = fitName(s, max);
+		if (fit !== s) note("shortened");
+		return fit;
 	};
 
 	// Radio IDs: the default one is the radio's; another one a channel names becomes that channel's DMR ID
@@ -262,7 +262,7 @@ export function importQdmr(m, yamlText) {
 		}
 		const v = e.v;
 		const rxHz = parseFrequency(v.rxFrequency), txHz = parseFrequency(v.txFrequency ?? v.rxFrequency);
-		if (!rxHz || !txHz) {
+		if (!freqFits(rxHz) || !freqFits(txHz)) {
 			note("bad_frequency");
 			continue;
 		}
@@ -349,7 +349,7 @@ export function importQdmr(m, yamlText) {
 	}
 	Object.assign(m, tables);
 	// the radioFoundry block: systems and channel modes, once every channel has its number
-	if (importModes(m, doc.radioFoundry, chanBlocks, chById, note, { parseFrequency, untag })) syncModes(m);
+	if (importModes(m, doc.radioFoundry, chanBlocks, chById, note, { parseFrequency, untag, shorten })) syncModes(m);
 	// the VFOs keep their frequencies; references into the old tables can't stay
 	for (const v of m.vfo) if (v) Object.assign(v, { contact: null, rxList: null, aprs: null });
 	const g = m.general;

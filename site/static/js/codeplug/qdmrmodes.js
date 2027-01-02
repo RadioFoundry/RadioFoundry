@@ -7,7 +7,8 @@
 
 import { flow, Raw } from "./yaml.js";
 import { KINDS, SYSTEM_TYPES, kindRow, typeRow } from "./modes.js";
-import { newSystem, identityKey, systemTx, SHARE } from "./channelmodes.js";
+import { newSystem, identityKey, systemTx, SHARE, MODE_LIMITS } from "./channelmodes.js";
+import { freqFits } from "./fields.js";
 import { sameValue } from "./modebytes.js";
 
 const SHARING = Object.fromEntries(Object.entries(SHARE).map(([k, v]) => [v, k]));
@@ -42,23 +43,31 @@ function hexIn(v) {
 }
 
 // Fields as read, onto a fresh set: only its keys (and the module's optional ones), each in its type. A key left out
-// keeps its default
-function fieldsIn(fresh, given, fields, { parseFrequency, untag }, optional = []) {
+// keeps its default, and so do all the frequencies when one doesn't fit a record (bad() is called): they belong together
+function fieldsIn(fresh, given, fields, { parseFrequency, untag, bad }, optional = []) {
 	const types = typesOf(fields);
 	const out = { ...fresh };
 	if (!given || typeof given !== "object") return out;
+	let fits = true;
 	for (const k of [...Object.keys(fresh), ...optional]) {
 		if (!(k in given)) continue;
 		const v = untag(given[k]), d = fresh[k], type = types.get(k)?.type;
 		if (!(k in fresh)) {
 			// an optional key: an integer or nothing
 			if (Number.isInteger(Number(v)) && v !== null && v !== "") out[k] = Number(v);
-		} else if (type === "freq") out[k] = v === 0 ? 0 : parseFrequency(v) ?? d;
-		else if (type === "hex") out[k] = v === null ? d : hexIn(v) ?? d;
+		} else if (type === "freq") {
+			const hz = v === 0 ? 0 : parseFrequency(v) ?? d;
+			if (hz && !freqFits(hz)) fits = false;
+			out[k] = hz;
+		} else if (type === "hex") out[k] = v === null ? d : hexIn(v) ?? d;
 		else if (typeof d === "boolean") out[k] = v === true;
 		else if (Array.isArray(d)) out[k] = Array.isArray(v) ? v.map((x) => Number(untag(x))).filter(Number.isFinite) : d;
 		else if (typeof d === "number" || d === null) out[k] = v === null ? null : Number.isFinite(Number(v)) && v !== "" ? Number(v) : d;
 		else out[k] = v == null ? d : String(v);
+	}
+	if (!fits) {
+		bad();
+		for (const k of Object.keys(fresh)) if (types.get(k)?.type === "freq") out[k] = fresh[k];
 	}
 	return out;
 }
@@ -134,7 +143,8 @@ export function exportModes(m, chRef, note, frequencyText) {
 // type without one, the type and name) of one the model had keeps that system's keys, which the file never holds.
 // Returns false when the file has no block at all: the model's systems and radio-wide records stay as they were
 export function importModes(m, top, chans, chById, note, values) {
-	const { untag } = values;
+	const { untag, shorten } = values;
+	values = { ...values, bad: () => note("bad_frequency") };
 	const ref = (r) => (r == null ? null : chById.get(String(untag(r))) ?? null);
 	const any = (top && typeof top === "object") || chans.some(([, b]) => b);
 	for (const [c, b] of chans) if (b && b.acceptInvalidCrc === true) c.acceptBadCrc = c.mode === "dmr";
@@ -157,7 +167,7 @@ export function importModes(m, top, chans, chById, note, values) {
 			continue;
 		}
 		const mod = row.module;
-		const s = newSystem(m, row.id, String(untag(x.name) ?? "").slice(0, 16));
+		const s = newSystem(m, row.id, shorten(untag(x.name), MODE_LIMITS.name));
 		if (x.transmit != null) s.tx = x.transmit === true;
 		s.ownId = Number(untag(x.ownId)) || 0;
 		s.needsKey = x.authenticates === true;
@@ -171,7 +181,11 @@ export function importModes(m, top, chans, chById, note, values) {
 				note("mode_unknown");
 				continue;
 			}
-			s.entries.push({ ...fieldsIn(freshEntry(cls), e, [...list(cls.fields), ...ENTRY_FREQS], values), cls: cls.cls, raw: null });
+			// left out whole: with only its TX gone the radio would work one out itself
+			let fits = true;
+			const entry = fieldsIn(freshEntry(cls), e, [...list(cls.fields), ...ENTRY_FREQS], { ...values, bad: () => (fits = false) });
+			if (fits) s.entries.push({ ...entry, cls: cls.cls, raw: null });
+			else note("bad_frequency");
 		}
 		const was = same(s);
 		if (was) Object.assign(s, { secret: was.secret, trafficKeys: was.trafficKeys ?? [], owned: was.owned });

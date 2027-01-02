@@ -311,3 +311,10 @@ test("a CSV TX timeout rounds up to the 15 s steps the record stores (#924)", ()
 	assert.equal(img.bytes[channelAddr(1) + 0x1B], 7);
 	assert.deepEqual(decode(img).channels.map((c) => c.tot), [105, 3825, 15, 0]);
 });
+
+test("a name too long in bytes is refused, as one too long in letters", () => {
+	const m = empty();
+	const r = importTable(m, `Number,Name,RX Frequency\n1,${"中".repeat(5)},444\n2,${"中".repeat(6)},444\n`);
+	assert.deepEqual(m.channels.map((c) => c.name)[0], "中".repeat(5));
+	assert.deepEqual(r.problems.map((p) => p.code), ["too_long"]);
+});

@@ -14,7 +14,7 @@ import {
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
-import { parseTone, nameBytes } from "./fields.js";
+import { parseTone, nameBytes, freqFits } from "./fields.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
@@ -395,7 +395,9 @@ export function validate(m, { bands = null, features = null } = {}) {
 	const g = m.general;
 	if (!g.dmrId) warn("general", null, "dmrId", "no_dmr_id");
 	else if (g.dmrId > 0xFFFFFF) err("general", null, "dmrId", "id_range");
-	if (g.radioName.length > LIMITS.radioName) err("general", null, "radioName", "too_long", { max: LIMITS.radioName });
+	for (const [f, max] of [["radioName", LIMITS.radioName], ["bootLine1", LIMITS.bootText], ["bootLine2", LIMITS.bootText]]) {
+		if (nameBytes(g[f]) > max) err("general", null, f, "too_long", { max });
+	}
 	// the settings area's keys (codeplug-settings.md 3): null is an absent key
 	const areaKeys = KEYS.filter((row) => g[row.name] != null);
 	for (const row of areaKeys) {
@@ -417,7 +419,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (!c.name) err("channels", c, "name", "no_name");
 		if (nameBytes(c.name) > LIMITS.name) err("channels", c, "name", "too_long", { max: LIMITS.name });
 		for (const f of ["rxHz", "txHz"]) {
-			if (!(c[f] > 0 && c[f] < 1e9)) err("channels", c, f, "bad_freq");
+			if (!freqFits(c[f])) err("channels", c, f, "bad_freq");
 			else if (bands && !bands.some(([lo, hi]) => c[f] >= lo && c[f] <= hi)) warn("channels", c, f, "out_of_band");
 		}
 		for (const f of ["rxTone", "txTone"]) if (parseTone(c[f]) === null) err("channels", c, f, "bad_tone");
@@ -445,10 +447,12 @@ export function validate(m, { bands = null, features = null } = {}) {
 	}
 	for (const l of m.rxLists) {
 		if (!l.name) err("rxLists", l, "name", "no_name");
+		if (nameBytes(l.name) > LIMITS.name) err("rxLists", l, "name", "too_long", { max: LIMITS.name });
 		if (l.contacts.length > LIMITS.rxListContacts) err("rxLists", l, "contacts", "too_many", { max: LIMITS.rxListContacts, count: l.contacts.length });
 	}
 	for (const d of m.dtmfContacts) {
 		if (!d.name) err("dtmfContacts", d, "name", "no_name");
+		if (nameBytes(d.name) > LIMITS.name) err("dtmfContacts", d, "name", "too_long", { max: LIMITS.name });
 		if (!validDtmf(d.code)) err("dtmfContacts", d, "code", "bad_dtmf");
 	}
 	for (const a of m.aprs) {

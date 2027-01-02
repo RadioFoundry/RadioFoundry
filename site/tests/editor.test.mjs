@@ -276,3 +276,13 @@ test("Radio tab ARS server and IP gateway: empty is an absent key, 0 is off", ()
 	assert.deepEqual(typed("16776415"), { value: 16776415 });
 	for (const s of ["16776416", "-1", "1.5", "abc"]) assert.deepEqual(typed(s), { error: "editor.err.range 0-16776415" }, s);
 });
+
+test("a name typed is measured in bytes: five Chinese characters fit, six don't", () => {
+	const row = { name: "Old" }, ok = "中".repeat(5);
+	for (const table of ["channels", "contacts", "rxLists", "dtmfContacts", "zones", "aprs"]) {
+		const { set } = columns(table, empty(), t).find((c) => c.key === "name");
+		assert.equal(set(row, "中".repeat(6)), "editor.err.too_long", table);
+	}
+	assert.equal(columns("channels", empty(), t).find((c) => c.key === "name").set(row, ok), undefined);
+	assert.equal(row.name, ok);
+});

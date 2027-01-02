@@ -2434,6 +2434,8 @@
  "editor.field.name": "nombre",
  "editor.field.dmrId": "ID DMR",
  "editor.field.radioName": "nombre de la radio",
+ "editor.field.bootLine1": "texto de arranque, línea 1",
+ "editor.field.bootLine2": "texto de arranque, línea 2",
  "editor.field.mode": "modo",
  "editor.field.rxOnly": "ajuste Solo RX",
  "editor.field.rxHz": "frecuencia RX",

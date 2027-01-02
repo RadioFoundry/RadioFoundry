@@ -2434,6 +2434,8 @@
  "editor.field.name": "名称",
  "editor.field.dmrId": "DMR ID",
  "editor.field.radioName": "电台名称",
+ "editor.field.bootLine1": "启动文字第一行",
+ "editor.field.bootLine2": "启动文字第二行",
  "editor.field.mode": "模式",
  "editor.field.rxOnly": "“仅接收”设置",
  "editor.field.rxHz": "接收频率",
