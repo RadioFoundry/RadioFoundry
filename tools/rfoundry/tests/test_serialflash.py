@@ -254,6 +254,30 @@ class StubRoute(unittest.TestCase):
     """flash_stub drives stubtool's real Radio against its simulated radio (FakeRadio). The RadioFoundry entry over the debug
     link is stubtool's own self-test; here the stub comes up through the simulated boot ROM instead."""
 
+    def test_timer_hz_with_coarse_windows_clock(self):
+        st = sf.tool("stubtool")
+
+        class Clock:
+            us = 0
+
+            def monotonic(self):
+                return self.us // 15625 / 64  # GetTickCount64 steps on Windows with Python 3.12
+
+            def perf_counter(self):
+                return self.us / 1_000_000
+
+            def sleep(self, seconds):
+                self.us += round(seconds * 1_000_000)
+
+            def peek(self, addr, size):
+                count = -84 * (self.us + 1000)  # 84 MHz down-counter read halfway through a 2 ms round trip
+                self.us += 2000
+                return (count & 0xffffffff).to_bytes(size, "little")
+
+        clock = Clock()
+        with mock.patch.object(st, "time", clock):
+            self.assertEqual(st.Radio.timer_hz(clock), 84_000_000)
+
     def radio(self):
         st = sf.tool("stubtool")
         prog = bytearray(b"\xFF" * 0x100000)

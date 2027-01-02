@@ -9779,6 +9779,68 @@ static void test_p25_denied(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_p25_running());
 }
 
+// Re-pressing PTT on a conventional air channel while an aborted/denied transmission is still reaching AIR_TX_DONE
+// must key up once the engine clears instead of stranding in RS_IDLE with ptt == true
+static void test_p25_air_swallowed_ptt(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running());
+
+	tx_fail = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.air_tx && !hw.keyed);
+	tx_fail = false;
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE && !sm.ptt && sm.air_tx);
+#if CONFIG_APRS_AFSK
+	board.afsk = &fake_afsk;
+	aprs_set_test_call("q1tst");
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.via = APRS_VIA_RF;
+	c.tx_on = false;
+	aprs_set_cfg(&c, now);
+	run(APRS_MANUAL_FLOOR_S * 1000u);
+	// Re-establish pending aborted air_tx (the floor wait above let the previous one tick out)
+	tx_fail = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.air_tx && !hw.keyed);
+	tx_fail = false;
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE && !sm.ptt && sm.air_tx);
+	aprs_view_t v0;
+	aprs_get_view(&v0);
+	CHECK(aprs_send_now());
+	radio_sm_poll(&sm, now);
+	CHECK(sm.aprs_phase == 0);
+#endif
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_IDLE && sm.ptt && sm.air_tx && !hw.keyed);
+	run(20);
+	CHECK(sm.view.state == RS_TX && sm.ptt && sm.air_tx && sm.air_keyed && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !sm.air_tx && fair[0].keyed_violations == 0);
+#if CONFIG_APRS_AFSK
+	for (int i = 0; i < 1000 && !(sm.board_mode == RADIO_MODE_DMR && sm.aprs_phase == 0 && sm.view.state == RS_IDLE); i++) {
+		run(10);
+	}
+	aprs_view_t v1;
+	aprs_get_view(&v1);
+	CHECK(v1.rf_sent == v0.rf_sent + 1 && sm.aprs_phase == 0 && sm.board_mode == RADIO_MODE_DMR);
+	aprs_set_test_call("");
+	board.afsk = NULL;
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	pc.fix_lat = pc.fix_lon = 0;
+	position_set_cfg(&pc, now);
+#endif
+}
+
 // Leaving P25 for FM and DMR, and back: P25 stops, the provider closes, the other mode starts on the modem
 static void test_p25_leave(void)
 {
@@ -11761,6 +11823,263 @@ static void test_p25_block_scope(void)
 	run(500);
 }
 
+static int p25t_batt_reads;
+static uint16_t p25t_batt_mv(void)
+{
+	p25t_batt_reads++;
+	return 7800;
+}
+
+// Guards around inbound trunking bursts (p25t_burst):
+// - p25t_burst() never keys in RS_TX_DENIED or RS_RX, and keys once back in RS_IDLE
+// - battery_poll(), hotspot_enter(), bench_enter(), reload, and retune_due do not preempt an active p25t_burst()
+// - trunk_service() defers board.radio->rx() while p25t_burst() is keyed, and retunes after tx_off()
+static void test_p25_trunk_burst_guards(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_stats_t st0, st;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	chans[3].tx_hz = TS_CC1 + TS_OFFSET;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 2;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .chan = 0x1002, .hz = TS_CC2 };
+	stored_trunk.ctl[0].site = stored_trunk.ctl[1].site = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
+					     .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.cc_in_hz = TS_CC1 + TS_OFFSET;
+	site.voice_hz = TS_VOICE;
+	site.ans_reg = SITE_ANS_NONE;
+	site.on = true;
+	start();
+	p25_defaults();
+
+	req(RREQ_ZONE_POS, 2);
+	for (int i = 0; i < 600 && (site.reg_rx < 1 || sm.air_tx || sm.air_keyed); i++) {
+		run(5);
+	}
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && site.reg_rx == 1 && !sm.air_tx && !sm.air_keyed);
+
+	// 1. p25t_burst() must wait out RS_TX_DENIED and RS_RX, then key in RS_IDLE
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
+	for (int i = 0; i < 400 && radio_p25_trunk_burst_hz() == 0; i++) {
+		run(5);
+	}
+	CHECK(radio_p25_trunk_burst_hz() != 0 && !sm.air_keyed && !hw.keyed);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE);
+	int tx0 = hw.tx_calls;
+	sm.view.state = RS_RX;
+	radio_sm_tick(&sm, now);
+	CHECK(!sm.air_keyed && !hw.keyed && hw.tx_calls == tx0 && radio_p25_trunk_burst_hz() != 0);
+	CHECK(sm.view.state == RS_IDLE);
+	run(10);
+	CHECK(sm.air_keyed && hw.keyed && hw.tx_calls == tx0 + 1 && radio_p25_trunk_burst_hz() == 0);
+	for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+		run(5);
+	}
+	CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed);
+
+	// Complete registration and affiliation
+	site.ans_reg = site.ans_aff = SITE_ANS_ACCEPT;
+	site.ans_req = SITE_ANS_NONE;
+	run(P25_ACC_RETRY_MS + 1500);
+	CHECK(v->treg == P25_REG_READY && !sm.air_tx && !sm.air_keyed);
+
+	// Verify battery_poll() works while idle
+	fake_power.battery_mv = p25t_batt_mv;
+	p25t_batt_reads = 0;
+	run(RADIO_BATT_TX_QUIET_MS + RADIO_BATT_PERIOD_MS + 100);
+	CHECK(p25t_batt_reads >= 1);
+
+	// 2. While p25t_burst() is keyed: battery_poll(), hotspot_enter(), bench_enter(), reload, and retune_due defer
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 200 && !sm.air_keyed; i++) {
+		run(5);
+	}
+	CHECK(sm.air_keyed && hw.keyed && sm.view.state == RS_IDLE);
+	p25t_batt_reads = 0;
+	sm.batt_ms = now - RADIO_BATT_PERIOD_MS - 10;
+	radio_sm_poll(&sm, now);
+	CHECK(p25t_batt_reads == 0 && sm.tx_end_ms == now);
+
+	req(RREQ_HS_ENTER, 0);
+	CHECK(!sm.hotspot && sm.air_keyed && hw.keyed && radio_p25_running());
+
+	radio_req_t br = { RREQ_AIR_BENCH, 1, 0 };
+	radio_sm_request(&sm, &br, now);
+	CHECK(!sm.air_bench && sm.air_keyed && hw.keyed && radio_p25_running());
+
+	int rx0 = hw.rx_calls;
+	req(RREQ_RETUNE, 0);
+	sm.retune_due_ms = now;
+	sm.reload_pending = true;
+	radio_sm_poll(&sm, now);
+	CHECK(hw.rx_calls == rx0 && sm.retune_due && !sm.retune_pending);
+	CHECK(sm.reload_pending);
+
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+		run(5);
+	}
+	CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed);
+	run(RADIO_POLL_MS + 5);
+	CHECK(!sm.retune_due && hw.rx_calls > rx0 && !sm.reload_pending);
+	fake_power.battery_mv = NULL;
+
+	// Re-acquire control channel on CC2 and register again after reload
+	site.cc_hz = TS_CC2;
+	site.cc_in_hz = TS_CC2 + TS_OFFSET;
+	run(5000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY && hw.rx_hz == TS_CC2);
+
+	// Also verify retune_due executes on its own after a burst (without reload_pending)
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 200 && !sm.air_keyed; i++) {
+		run(5);
+	}
+	CHECK(sm.air_keyed && hw.keyed);
+	rx0 = hw.rx_calls;
+	req(RREQ_RETUNE, 0);
+	sm.retune_due_ms = now;
+	radio_sm_poll(&sm, now);
+	CHECK(hw.rx_calls == rx0 && sm.retune_due && !sm.retune_pending);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+		run(5);
+	}
+	CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed);
+	run(RADIO_POLL_MS + 5);
+	CHECK(!sm.retune_due && hw.rx_calls > rx0);
+
+	// Re-acquire control channel on CC2 and register again after tune()
+	run(2500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY && hw.rx_hz == TS_CC2);
+
+#if CONFIG_DEBUGLINK
+	// 3. p25t_burst() drops cleanly when tx_limit_allows(hz) rejects the inbound frequency
+	{
+		tx_limit_info_t tl0, tl;
+		uint32_t allow_other = 446050000u;
+
+		radio_p25_stats(&st0);
+		tx_limit_get(&tl0, NULL, 0);
+		CHECK(tx_limit_set(false, &allow_other, 1));
+		tx0 = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		radio_p25_stats(&st);
+		for (int i = 0; i < 200 && st.trunk_burst_refused == st0.trunk_burst_refused; i++) {
+			run(5);
+			radio_p25_stats(&st);
+		}
+		tx_limit_get(&tl, NULL, 0);
+		CHECK(st.trunk_burst_refused == st0.trunk_burst_refused + 1 && st.trunk_bursts == st0.trunk_bursts);
+		CHECK(tl.refused == tl0.refused + 1 && tl.last_hz == TS_CC2 + TS_OFFSET);
+		CHECK(!hw.keyed && hw.tx_calls == tx0 && !sm.air_tx && !sm.air_keyed);
+		req(RREQ_PTT, 0);
+		CHECK(tx_limit_set(false, NULL, 0));
+		run(100);
+	}
+#endif
+
+#if CONFIG_RADIO_DETOUR
+	// 4. While sm.air_keyed is true during p25t_burst(), detour_return() defers until the burst ends
+	{
+		radio_req_t dmark = { RREQ_DETOUR, RADIO_DETOUR_MARK, 5000 };
+		radio_req_t dret = { RREQ_DETOUR, RADIO_DETOUR_RETURN, 0 };
+
+		radio_sm_request(&sm, &dmark, now);
+		CHECK(sm.view.detour.armed);
+		req(RREQ_PTT, 1);
+		for (int i = 0; i < 200 && !sm.air_keyed; i++) {
+			run(5);
+		}
+		CHECK(sm.air_keyed && hw.keyed);
+		int rx_det = hw.rx_calls;
+		radio_sm_request(&sm, &dret, now);
+		CHECK(sm.view.detour.armed && sm.view.detour.returning);
+		CHECK(sm.air_keyed && hw.keyed && hw.rx_calls == rx_det);
+		for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+			run(5);
+		}
+		CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed);
+		run(RADIO_POLL_MS + 5);
+		CHECK(!sm.view.detour.armed && !sm.view.detour.returning && sm.view.detour.restored);
+		CHECK(hw.rx_calls > rx_det);
+		run(2500);
+		CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY && hw.rx_hz == TS_CC2);
+	}
+#endif
+
+#if CONFIG_SATELLITE_TLE
+	// 5. While sm.air_keyed is true during p25t_burst(), radio_sm_satellite_update() defers retuning until burst end
+	{
+		req(RREQ_PTT, 1);
+		for (int i = 0; i < 200 && !sm.air_keyed; i++) {
+			run(5);
+		}
+		CHECK(sm.air_keyed && hw.keyed);
+		int rx_sat = hw.rx_calls;
+		radio_sm_satellite_update(&sm, true, 2u, 3u, 437800000u, 145990000u, 670u,
+					  true, 437800010u, 145990010u, 10, 10, now);
+		CHECK(sm.satellite_pending && hw.rx_calls == rx_sat && sm.air_keyed && hw.keyed);
+		req(RREQ_PTT, 0);
+		for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+			run(5);
+		}
+		CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed);
+		CHECK(!sm.satellite_pending && hw.rx_calls > rx_sat && sm.view.ch.rx_hz == 437800010u);
+		radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+		CHECK(!sm.satellite_view.tracking && !sm.satellite_pending);
+		req(RREQ_ZONE_POS, 2);
+		run(2500);
+		CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY && hw.rx_hz == TS_CC2);
+	}
+#endif
+
+	// 6. trunk_service() defers board.radio->rx() while p25t_burst() is keyed, and retunes after tx_off()
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 200 && !sm.air_keyed; i++) {
+		run(5);
+	}
+	CHECK(sm.air_keyed && hw.keyed);
+	int rx_before = hw.rx_calls;
+	int off_before = hw.tx_off_calls;
+	radio_p25_stats(&st0);
+	site.on = false;
+	now += P25_FOLLOW_CC_LOST_MS;
+	radio_p25_poll(&sm.view.p25);
+	radio_p25_poll(&sm.view.p25);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT);
+	CHECK(hw.rx_calls == rx_before && hw.rx_hz == TS_CC2 && sm.air_keyed && hw.keyed);
+	radio_p25_stats(&st);
+	CHECK(st.trunk_retunes == st0.trunk_retunes);
+
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 40 && (sm.air_tx || sm.air_keyed); i++) {
+		run(5);
+	}
+	run(20);
+	CHECK(!sm.air_tx && !sm.air_keyed && !hw.keyed && hw.tx_off_calls == off_before + 1);
+	CHECK(hw.rx_calls == rx_before + 1 && hw.rx_hz == TS_CC2);
+	radio_p25_stats(&st);
+	CHECK(st.trunk_retunes == st0.trunk_retunes + 1 && fair[0].keyed_violations == 0);
+
+	req(RREQ_ZONE_POS, 0);
+	site.on = false;
+}
+
 #endif
 
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
@@ -11858,6 +12177,7 @@ static void test_p25(void)
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
 	test_p25_block_scope();
+	test_p25_trunk_burst_guards();
 #endif
 	test_p25_monitor();
 	test_p25_off_band();
@@ -11881,6 +12201,7 @@ static void test_p25(void)
 #endif
 	test_p25_tx_over_rx();
 	test_p25_denied();
+	test_p25_air_swallowed_ptt();
 	test_p25_leave();
 	test_p25_vfo();
 	test_air_bench();

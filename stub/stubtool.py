@@ -2505,13 +2505,13 @@ class Radio:
         can't be measured: a UART rate from a wrong clock damages what goes through it."""
         at = []
         while True:
-            sent = time.monotonic()
+            sent = time.perf_counter()
             v = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
-            at.append((sent, time.monotonic(), v))
+            at.append((sent, time.perf_counter(), v))
             mhz = clock_mhz(at)
             if mhz:
                 return mhz * 1000000
-            if time.monotonic() - at[0][0] > CLOCK_MOST:
+            if time.perf_counter() - at[0][0] > CLOCK_MOST:
                 raise DumpError("the radio's clock could not be measured because this computer or the cable responds too "
                                 "irregularly: close other programs, then try again")
             time.sleep(CLOCK_PAUSE)
@@ -3156,7 +3156,7 @@ class FakeRadio:
             a = int.from_bytes(payload[:4], "big")
             c = int.from_bytes(payload[4:6], "big")
             if a == TIMER2_VALUE:
-                self.mem[a] = (-int(time.monotonic() * self.t_hz)) & 0xFFFFFFFF
+                self.mem[a] = (-int(time.perf_counter() * self.t_hz)) & 0xFFFFFFFF
             run = self.univ["run"] if self.univ else LOAD_ADDR
             if run <= a < run + len(self.loaded):
                 body = bytes(self.loaded[a - run:a - run + c])
@@ -3474,7 +3474,7 @@ class FakePass:
                 self.uart = CABLE_UARTS[1]      # CFG_UART_THIS
             elif op == 0x02:
                 addr = int.from_bytes(p[:4], "big")
-                v = -int(time.monotonic() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
+                v = -int(time.perf_counter() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
                 body = v.to_bytes(4, "little")
                 if addr == 0x30080:             # its settings block
                     body = b"UCFG" + bytes(UCFG_UART - 0x84) + self.uart.to_bytes(4, "little")
