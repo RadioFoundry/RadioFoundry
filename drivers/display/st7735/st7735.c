@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // ST7735 / HX8353-class TFT driver and the 0xFE/0xEF unlock variant (docs/spec/hardware-dm1701.md 9.2, 9.3)
+#include <stddef.h>
 #include "st7735.h"
 
 enum {
@@ -14,6 +15,8 @@ enum {
 	CMD_RAMWR = 0x2C,
 	CMD_MADCTL = 0x36,
 	CMD_COLMOD = 0x3A,
+	CMD_VMCTR1 = 0xC5,
+	CMD_GMCTRP1 = 0xE0,
 };
 
 // Init tables: entries of { command, parameter count, parameters... }. Command 0x00 (NOP on these controllers,
@@ -127,7 +130,7 @@ static void set_window(const st7735_bus_t *b, uint16_t x0, uint16_t y0, uint16_t
 	b->cmd(CMD_RAMWR);
 }
 
-static void setup(const st7735_t *p, bool pulse)
+static void setup(const st7735_t *p, bool pulse, const st7735_color_t *color)
 {
 	const st7735_bus_t *b = p->bus;
 	uint8_t type = p->type & 3;
@@ -145,6 +148,11 @@ static void setup(const st7735_t *p, bool pulse)
 	bool slpout;
 	if (type <= 1) {
 		slpout = run_table(b, init_st7735, sizeof(init_st7735));
+		if (color != NULL) {
+			cmd1(b, CMD_VMCTR1, color->vcom);
+			b->cmd(CMD_GMCTRP1);
+			b->data(color->gamma_positive, sizeof color->gamma_positive);
+		}
 	} else {
 		slpout = run_table(b, init_unlock_a, sizeof(init_unlock_a));
 		cmd1(b, 0xFD, type == 2 ? 0x4F : 0x40);
@@ -166,14 +174,19 @@ static void setup(const st7735_t *p, bool pulse)
 	st7735_display_on(p, true);
 }
 
+void st7735_init_color(const st7735_t *p, const st7735_color_t *color)
+{
+	setup(p, true, color);
+}
+
 void st7735_init(const st7735_t *p)
 {
-	setup(p, true);
+	st7735_init_color(p, NULL);
 }
 
 void st7735_restart(const st7735_t *p)
 {
-	setup(p, false);
+	setup(p, false, NULL);
 }
 
 void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1)

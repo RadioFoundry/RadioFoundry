@@ -20,6 +20,12 @@ typedef struct {
 	void (*delay_ms)(uint32_t ms);
 } st7735_bus_t;
 
+// A panel's own analog settings, for types 0 and 1
+typedef struct {
+	uint8_t vcom;
+	uint8_t gamma_positive[16];
+} st7735_color_t;
+
 // Panel types as the factory stores them (low two bits):
 //   0: ST7735-class, normal          1: ST7735-class, rotated 180 degrees
 //   2: unlock variant, flipped, RGB   3: unlock variant, normal, BGR
@@ -34,6 +40,9 @@ typedef struct {
 
 // Reset the panel, run the init table for its type, clear the whole panel (hidden rows included) and turn it on
 void st7735_init(const st7735_t *p);
+// The same with the panel's own color in place of the init table's. A call and not a field of st7735_t, which some boards
+// keep in RAM
+void st7735_init_color(const st7735_t *p, const st7735_color_t *color);
 // The same without the reset pulse, for a panel that may be showing something (the BL2 after the
 // application): a reset panel is clear, white, until cleared. The panel came out of its own reset at power-on, and
 // every register the driver sets is set again

@@ -698,7 +698,7 @@ voltage, so nothing warns about it.
 
 ### DB25-D PRO display
 
-A 1.77" color screen, 160 x 128.
+A 1.77" color screen, 160 x 128. The PRO uses the panel's factory color settings.
 
 There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
 to 16, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of

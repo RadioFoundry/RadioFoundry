@@ -147,12 +147,30 @@ static void hrc_pin_out(uint8_t pin, bool level) { hrc_pin_write(pin, level); }
 static uint8_t fb[LCD_W / 2u * LCD_H];
 static uint16_t pal[16];
 
+static bool panel_saw(const uint16_t *bytes, uint32_t len)
+{
+	for (uint32_t i = 0; i + len <= n_got[run]; i++) {
+		if (memcmp(got[run] + i, bytes, len * sizeof *bytes) == 0)
+			return true;
+	}
+	return false;
+}
+
 static void draw(uint16_t adc)
 {
 	strap = adc;
 	n_got[run] = 0;
 	db25d_display.init();
+	static const uint16_t vcom[] = { 0xC5, 0x112 };
+	static const uint16_t gamma[] = { 0xE0, 0x104, 0x122 };
+	CHECK(panel_saw(vcom, sizeof vcom / sizeof vcom[0]));
+	CHECK(panel_saw(gamma, sizeof gamma / sizeof gamma[0]));
+	uint32_t n = n_got[run];
 	db25d_display.flush_indexed(fb, pal, 0, 16);
+	// Red, green, blue and yellow through indexed scanout, in panel wire order.
+	static const uint16_t pixels[] = { 0x2C, 0x1F8, 0x100, 0x107, 0x1E0, 0x100, 0x11F, 0x1FF, 0x1E0 };
+	CHECK(n_got[run] >= n + 10u + sizeof pixels / sizeof pixels[0] &&
+	      memcmp(got[run] + n + 10u, pixels, sizeof pixels) == 0);
 	db25d_display.flush_indexed(fb, pal, 124, 128);
 	settle();
 	CHECK(cs && dc && tx_n == 0 && left == 0);
@@ -166,6 +184,12 @@ int main(void)
 	for (uint32_t i = 0; i < 16; i++) {
 		pal[i] = (uint16_t)(0x1111u * i ^ 0x00F1u);	// high and low bytes differ
 	}
+	pal[0] = 0xF800;
+	pal[1] = 0x07E0;
+	pal[2] = 0x001F;
+	pal[3] = 0xFFE0;
+	fb[0] = 0x01;
+	fb[1] = 0x23;
 	run = 0;
 	draw(100);		// bit-banged
 	CHECK(bb_n == 0 && idle_gaps == 0);

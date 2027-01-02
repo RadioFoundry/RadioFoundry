@@ -793,7 +793,7 @@ message). Not checked: how FM on the APRS channel sounds through the line out ag
 |---|---|
 | Panel | 1.77" color TFT, ST7735S-class controller, 160 x 128 landscape (MADCTL 0x60) |
 | Reset | high 10 ms, low 10 ms, high 130 ms |
-| Init | ST7735 frame-rate and power commands as RadioFoundry's `st7735` type 1 except VCOM (C5 = 0x12) and the first positive gamma pair (E0: 04 22 ...) |
+| Init | ST7735 type 1 with the panel's factory VCOM (C5 = 0x12) and the first positive gamma pair (E0: 04 22 ...) |
 | Backlight | PWM1 (0x140C0020) on PTA16 at 1 kHz: PER = 24,000, FP = on-time. Which clock the PWM counts is not established: the user guide says only "system clock" and a 54 MHz maximum, so 24,000 is 1 kHz from a 24 MHz clock and 1.5 kHz from the loader's APB; RadioFoundry keeps PER = 24,000, so the rate is 1 kHz to 3.5 kHz whichever it is. Levels 0-6 give 10, 25, 40, 55, 70, 85, 100 % duty; 0 only when switched off. Set-up: CFG bits 5, 8, 9, RPT 5, PER, FP, then CFG bit 2 (load) and bit 0 (enable). The light also needs PTA15 high (3.3) (measured) |
 
 ## 6. Storage and calibration
