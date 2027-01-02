@@ -204,20 +204,15 @@ msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "未保存"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ALL_CALL"
-msgid "All call"
-msgstr "全呼"
+#: core/ui/ui_app.c
+msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
+msgid "Talk target: not in this build"
+msgstr "通话目标：本版本无"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
 msgid "For now only: save it in qdmr"
 msgstr "临时：在 qdmr 保存"
-
-#: core/ui/ui_app.c
-msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
-msgid "Talk target: not in this build"
-msgstr "通话目标：本版本无"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT_NOW"
@@ -2243,6 +2238,11 @@ msgstr "OK 发送  返回"
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "（无名称）"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ALL_CALL"
+msgid "All call"
+msgstr "全呼"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_ROW_NEW"

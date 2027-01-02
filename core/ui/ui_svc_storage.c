@@ -867,6 +867,9 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
+#if CONFIG_DMR
+	uint16_t picked;	// the contact the talk target was picked as (0: none)
+#endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	bool dual_power;
 #endif
@@ -1613,8 +1616,9 @@ bool ui_svc_zone_pending(void)
 #endif
 
 #if CONFIG_DMR
-// The first stored contact with this ID and kind becomes the channel's talk target. Searching the contacts reads up
-// to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
+// The contact the target was picked as becomes the channel's talk target, else the first stored contact with this ID
+// and kind. Searching the contacts reads up to 1024 records, so it is part of the job too. Until it is done the target
+// is a temporary one (ui_svc_talk_to)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
@@ -1623,7 +1627,9 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
-	uint16_t found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
+	uint16_t found = job.picked;
+	if (!codeplug_contact_match(found, job.id, !job.private_call, &job.target))
+		found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
 	if (found == 0) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
 		return;
@@ -1635,7 +1641,7 @@ static void save_target_job(void *ctx)
 	}
 }
 
-bool ui_svc_save_talk_target(uint32_t id, bool private_call)
+bool ui_svc_save_talk_target(uint32_t id, bool private_call, uint16_t contact)
 {
 	if (id == 0)
 		return false;
@@ -1645,16 +1651,17 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (v->vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || v->hotspot)
 			return false;
-		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
+		radio_req_dmr_target(id, private_call, false, contact);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
 	if (!take_channel(v))
 		return false;
 	job.id = id;
 	job.private_call = private_call;
+	job.picked = contact;
 	if (!cp_post(save_target_job))
 		return false;
-	radio_req_dmr_target(id, private_call, true);	// in effect at once; the job makes it the channel's
+	radio_req_dmr_target(id, private_call, true, contact);	// in effect at once; the job makes it the channel's
 	return true;
 }
 #endif

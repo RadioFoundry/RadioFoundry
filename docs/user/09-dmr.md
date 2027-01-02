@@ -45,8 +45,9 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 **PTT** sends to, in this order:
 
 1. The talkgroup or person with the focus in a list, once (one-shot). If you highlight the channel's default
-   in the picker, PTT uses it even during a reply to someone else. Until the reply window ends, the radio still
-   plays calls on the channel's timeslot to the channel's talkgroup, or to the talkgroup you chose for now. A call
+   in the picker, PTT uses it even during a reply to someone else. A contact with a timeslot of its own is called
+   on that timeslot. Until the reply window ends, the radio still plays calls to the channel's talkgroup, or to the
+   talkgroup you chose for now, but only when they are on the same timeslot as this call. A call
    that plays meanwhile starts its own reply window, as any call does, and PTT answers that call until its window ends.
 2. The reply target, while the reply window runs.
 3. A talk target chosen for now.
@@ -89,6 +90,16 @@ Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in 
 | Select contact... | |
 
 The focus starts on the reply row when there is one.
+
+A talkgroup or person can be in the codeplug twice, with a different timeslot on each contact. When both contacts are
+the channel's default or in its RX group list, the picker shows a row for each, marked **TS1** or **TS2**. **OK** and
+hold **OK** use the timeslot of the row you choose, and so does the same choice in Contacts, Find, or with **Up** and
+**Down** on Home. A timeslot set in Quick settings still wins. The reply row uses a contact only if that contact would
+transmit on the timeslot of the call, using its own timeslot or, if it has none, the channel's.
+
+If you choose a typed number, a Recent entry or Call back as your talk target, the first contact with that ID and
+call type sets the timeslot. The same rule applies if someone edits or removes a highlighted contact before you press
+**PTT** and its entry no longer matches. With no match, the channel's timeslot applies.
 
 | Key | Does with the focused row |
 |---|---|

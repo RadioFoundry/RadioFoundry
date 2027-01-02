@@ -55,6 +55,7 @@ typedef struct {
 } flow_t;
 
 #define CALLER	"call:9991234,91,g wait:11000 "
+#define HEARD	"call:9991234,3100,g wait:11000 "	// on the channel's own talkgroup
 // 143 characters (UI_MSG_TEXT_MAX), the last word LAST
 #define LONG_TEXT	"Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
 	"Time_zone:_UTC_Units:_metric_Echo:_off_End_LAST"
@@ -452,6 +453,55 @@ static const flow_t flows[] = {
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
+	// One talkgroup as two contacts, on timeslot 1 and 2 ("twin"): each has its own row, with its slot
+	{ "3 twin contacts: the default's row", "twin", "tt", "screen=picker focus=TG_3100_USA_TS1 shows=TS1", 1, false },
+	{ "3 twin contacts: the other slot's row", "twin", "tt down", "focus=TG_3100_USA_TS2 shows=TS2", 2, false },
+	{ "3 twin contacts of one name: both rows have the slot", "twin:same", "tt", "focus=TG_3100_USA shows=TS1 shows=TS2", 1, false },
+	{ "3 twin contacts: OK on the second", "twin", "tt down ok", "talk=3100 talkct=2 shows=USA_TS2", 3, false },
+	{ "3 twin contacts: hold OK saves the second", "twin", "tt down long:ok", "chct=2 writes=1", 3, true },
+	{ "3 twin contacts: PTT on the second calls it once", "twin", "tt down ptt", "txid=3100 txct=2", 3, false },
+	{ "3 twin contacts: PTT follows the focus back", "twin tt down", "up ptt", "txid=3100 txct=1", 2, false },
+	{ "3 one contact, one row", "", "tt down", "focus=TG_91", 2, false },
+	// Reply answers where the call was heard: it takes a contact only if that contact goes out on that slot (its
+	// override, else the channel's)
+	{ "3 Reply on slot 2 takes the TS2 contact", "twin " HEARD "rxts:2", "tt", "focus=TG_3100_USA_TS2 shows=TS1", 1, false },
+	{ "3 Reply on slot 2 answers there", "twin " HEARD "rxts:2", "tt ptt", "txid=3100 txct=2", 2, false },
+	{ "3 Reply on slot 2: no third row", "twin " HEARD "rxts:2", "tt down", "focus=TG_93", 2, false },
+	{ "3 Reply on slot 1 is the default's row", "twin " HEARD "rxts:1", "tt", "focus=TG_3100_USA_TS1", 1, false },
+	{ "3 Reply beside a TS1 contact alone", "twin:1 " HEARD "rxts:2", "tt", "focus=TG_3100", 1, false },
+	{ "3 Reply beside a TS1 contact alone: no index", "twin:1 " HEARD "rxts:2", "tt ptt", "txid=3100 txct=0", 2, false },
+	{ "3 Reply beside a TS1 contact alone: that row stays", "twin:1 " HEARD "rxts:2", "tt up",
+	  "focus=TG_3100_USA_TS1 shows=TS1", 2, false },
+	{ "3 Reply takes no later contact on the other slot", "ctslot:3,1 call:9991234,93,g wait:11000 rxts:2", "tt ptt",
+	  "txid=93 txct=0", 2, false },
+	{ "3 Reply takes a contact without an override", "call:9991234,93,g wait:11000 rxts:1", "tt ptt", "txid=93 txct=3",
+	  2, false },
+	{ "3 Reply on the other slot than a contact without an override", "call:9991234,93,g wait:11000 rxts:2", "tt ptt",
+	  "txid=93 txct=0", 2, false },
+	{ "3 Reply takes the TS2 twin after one without an override", "ctslot:1,0 twin " HEARD "rxts:2", "tt ptt",
+	  "txid=3100 txct=2", 2, false },
+	{ "3 Reply on a TS2 channel takes the TS1 contact", "ctslot:1,0 twin ctslot:2,1 " HEARD "chts:2 rxts:1", "tt ptt",
+	  "txid=3100 txct=2", 2, false },
+	{ "3 Reply with a Quick settings slot takes the contact", "call:9991234,93,g wait:11000 rxts:1",
+	  "quick 2 back tt ptt", "ts=2 txid=93 txct=3", 5, false },
+	{ "3 Reply in the VFO stays on the current row", "dlvfo:438800000 dlmode:dmr call:9991234,9,g wait:11000 rxts:2",
+	  "tt up", "focus=Select_contact...", 2, false },
+	{ "3 a talk target that can't be saved is used for now", "talkfail twin", "tt down long:ok",
+	  "talk=3100 talkct=2 toast=For_now_only", 3, false },
+	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },
+	{ "3 Find picks the second contact by ID", "twin 3 1 0 0", "down ok", "talk=3100 talkct=2 shows=USA_TS2", 2, false },
+	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
+	  "talk=3100 talkct=2", 1, false },
+	{ "3 Up steps past a repeated list entry", "repeatct ok 7 8 down down ok ok long:back up", "up", "talkct=4", 1, false },
+	{ "3 Up/Down goes on from a typed talkgroup", "ok 7 8 down down ok ok long:back 9 1 ok expect:talk=91 expect:talkct=0", "up",
+	  "talk=93", 1, false },
+	{ "3 twin contacts: Up/Down goes on from it", "twin ok 7 8 down down ok ok long:back up", "up", "talk=93", 1, false },
+	{ "3 twin contacts: Up/Down from the chosen first one", "twin ok 7 8 down down ok ok long:back tt ok", "up",
+	  "talk=3100 talkct=2", 1, false },
+	{ "3 twin contacts: Up/Down goes back to the first", "twin ok 7 8 down down ok ok long:back up", "down", "talk=3100 talkct=1", 1, false },
+	{ "3 twin contacts: Up/Down wraps over both", "twin ok 7 8 down down ok ok long:back up up up up up", "up", "talk=3100 talkct=2", 1, false },
+	{ "3 twin contacts: Up/Down with a Quick settings slot", "twin ok 7 8 down down ok ok long:back quick 2 back up", "up",
+	  "talk=93 ts=2", 1, false },
 	{ "4 reply in the window", "call:9991234,91,g", "ptt", "txid=91", 1, false },
 	{ "4 call back after the window", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "4 3rd station in Recent", "call:9991234,91,g call:9995678,3100,g call:9992222,93,g wait:11000",
@@ -544,6 +594,7 @@ static const flow_t flows[] = {
 	{ "11 dual watch: B in another zone", "", "quick 7 ctx 1 zone+", "dual=1 sel=B bzone=1 screen=home", 5, false },
 	{ "11 dual watch: B on the VFO", "", "quick 7 ctx 1 vfokey", "dual=1 bvfo=1 sel=B", 5, false },
 	{ "11 dual watch: talk on B from #", "quick 7 ctx 3 5 ok", "ctx 1", "dual=1 sel=B uipos=5", 2, false },
+	{ "11 dual watch: a DMR channel without a contact", "nocontact:5 quick 7 ctx 3 5 ok ctx 1", "", "sel=B uitalk=g0", 0, false },
 	{ "11 dual watch: the A/B key", "quick 7 ctx 3 5 ok", "abkey", "dual=1 sel=B", 1, false },
 	{ "11 dual watch: PTT keeps it on", "quick 7 ctx 3 5 ok ctx 1", "pttdown wait:1000 pttup wait:1000", "dual=1 sel=B pos=5", 2, false },
 	// The selected channel's level before the receiver has been there, which a typed level is counted from (#1310): B's
@@ -3182,6 +3233,21 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+static int check_private_target(void)
+{
+	char text[32];
+	sbuf_t b;
+	for (int full = 0; full <= 1; full++) {
+		sb_init(&b, text, sizeof text);
+		ui_sb_address(&b, 9991234, true, "Joe", full);
+		if (strcmp(text, full ? "Joe 9991234" : "Joe") != 0) {
+			printf("FAIL private target (full=%d) got %s\n", full, text);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 #if CONFIG_DMR
 // The TX time-out bar shows on every display: where its own line doesn't fit above the hint row (128x64), it goes
 // beside the time. Something is drawn right of the time's text, on the time's rows
@@ -3207,6 +3273,8 @@ static int check_tx_tot_bar(void)
 
 int main(void)
 {
+	if (check_private_target() != 0)
+		return 1;
 	if (check_name_is_id() != 0)
 		return 1;
 #if CONFIG_DMR

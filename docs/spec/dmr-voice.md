@@ -25,7 +25,7 @@ A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 | Call | Played when |
 |---|---|
-| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, the talkgroup a one-shot target stands in for (section 2, item 0), or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it, nor does a pause that comes back to the channel: an FM APRS beacon or a roam probe (#2112). A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
+| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, the talkgroup a one-shot target stands in for, on the one-shot's timeslot (section 2, item 0), or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it, nor does a pause that comes back to the channel: an FM APRS beacon or a roam probe (#2112). A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
 | Private (FLCO 3) | addressed to our ID (the channel's DMR ID override, else the radio's), or all call, or hear all |
 | Our own ID as source | not while we transmit. Through a repeater or as an SFR user, also not for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our call ended or was cut short (the repeater's echo of our call), unless the echo has already ended with its terminator. On plain simplex nothing echoes us, so the window does not apply: a hotspot's parrot can answer within 700 ms. Otherwise our ID is judged as any other call, so a parrot's playback of our call plays (#294). A terminator from our ID ends only the call with its LC, never another station's |
 | Encrypted | with the applicable privacy key; AES requires the opening PI header and a matching key (section 5) |
@@ -66,15 +66,23 @@ emergency calls carry the option (`dmr-emergency.md`).
 
 PTT sends to, in order:
 
-0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over
-   by the UI as the focus moves). The focused row takes precedence even when it names the configured target
-   and a reply would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and
-   sends to it on PTT) for the reply window, then goes back to the channel's target. The target the one-shot stands
-   in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
-   on the one-shot's timeslot (the channel's; #1814). A call played meanwhile starts its own reply window (item 1),
-   which PTT answers first; the one-shot comes back after it while its own window runs. A channel
-   change, Reply cancel, a new manual target, or the focus moving to the talk target itself end it (`dmr.one_shot`,
-   `dmr.focus_id`).
+0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over by
+   the UI as the focus moves). The focused row takes precedence even when it names the configured target and a reply
+   would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and sends to it on
+   PTT) for the reply window, then goes back to the channel's target. A focused row that is a contact
+   (`radio_req_dmr_focus` carries its index) uses that contact's timeslot override at PTT down. If the index no longer
+   holds the same ID and kind, the first matching contact supplies the override. A row without an index or a match
+   uses the channel's slot. The Quick settings timeslot beats the override, and the VFO ignores it.
+   For a contact, "where PTT goes already" means the same ID, kind and slot, so the same talkgroup
+   on the other slot starts a one-shot. The exception is a contact without an override while a reply
+   window runs for its ID and kind: PTT is not a new one-shot and answers on the slot in force. An answer on the talk
+   target itself has no reply window. The picker's Reply row therefore carries a contact only if that contact goes out
+   on the slot the call was heard on (`ui.md`). The target the one-shot stands in for (the chosen or the channel's talk
+   target, never a reply target), when a talkgroup, is still heard meanwhile on the one-shot's timeslot only (#1814).
+   When the contact's override puts the one-shot on the other slot, that talkgroup is not heard until the reply window
+   ends: the radio does not receive both slots. A call played meanwhile starts its own reply window (item 1), which PTT
+   answers first; the one-shot comes back after it while its own window runs. A channel change, Reply cancel, a new
+   manual target, or the focus moving to the talk target itself end it (`dmr.one_shot`, `dmr.focus_id`).
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
@@ -83,9 +91,17 @@ PTT sends to, in order:
    ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
-   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
-   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
-   or it is cleared.
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen. Where the
+   target was picked as a contact (a list row, the picker, Up / Down stepping), `radio_req_dmr_target` carries its
+   codeplug index, and that contact's override applies if the index holds the same ID and kind when the target is
+   chosen. The override is read then, so a later edit or deletion of the contact does not move the slot. Without an
+   index (a typed ID, call back, a reply, Recent), or if it does not match then, the first contact with the ID and
+   kind counts. Saving the target as the channel's default follows the same rule. `dmr.target_contact` in the radio view
+   is the index PTT's target came from (the channel's own contact when nothing is chosen, 0 for none or a reply to
+   someone else, including a Tier III reply), and `dmr.target_name` is that contact's name
+   (on a trunked system a gateway with digits to dial is named by its number, [dmr-trunking.md](dmr-trunking.md)). The chosen target lasts
+   until the channel changes or it is cleared. The VFO keeps the target's ID and kind only, so it shows the name of
+   the first contact with them.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 

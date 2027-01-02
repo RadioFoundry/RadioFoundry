@@ -327,9 +327,9 @@ void ui_bands_text(char *out, size_t len, bool tx);
 const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
+void ui_sb_address(sbuf_t *b, uint32_t id, bool private_call, const char *name, bool full);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
-bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
 #if CONFIG_DMR
 // A caller's name as long as the radio keeps it: the DMR ID database's whole text (ui_svc_caller_text) where the view's

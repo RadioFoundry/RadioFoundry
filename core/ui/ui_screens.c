@@ -1223,26 +1223,39 @@ static bool sending_data(const radio_view_t *v)
 #endif
 }
 
-// A private call to a telephone gateway: "Phone 209" with the digits dialed (the radio names the gateway by them),
-// "Phone" without
-bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits)
+// Home also shows a named private contact's number. Lists and toasts use the name alone.
+void ui_sb_address(sbuf_t *b, uint32_t id, bool private_call, const char *name, bool full)
 {
-#if CONFIG_DMR_TRUNK_GW
-	if (!private_call || !t3_is_phone_gw(id))
-		return false;
-	sb_str(b, TR(TRUNK_WORD_PHONE, "Phone"));
-	if (digits[0] != '\0') {
-		sb_chr(b, ' ');
-		sb_str(b, digits);
+	if (id == 0xFFFFFFu) {
+		sb_str(b, TR(VALUE_ALL_CALL, "All call"));
+		return;
 	}
-	return true;
-#else
-	(void)b;
-	(void)id;
-	(void)private_call;
-	(void)digits;
-	return false;
+#if CONFIG_DMR_TRUNK_GW
+	if (private_call && t3_is_phone_gw(id)) {
+		sb_str(b, TR(TRUNK_WORD_PHONE, "Phone"));
+		if (name[0]) {
+			sb_chr(b, ' ');
+			sb_str(b, name);
+		}
+		return;
+	}
 #endif
+	if (private_call) {
+		if (name[0] != '\0') {
+			sb_str(b, name);
+			if (!full)
+				return;
+			sb_chr(b, ' ');
+		}
+		sb_u32(b, id, 1);
+		return;
+	}
+	sb_str(b, "TG ");
+	sb_u32(b, id, 1);
+	if (name[0] != '\0') {
+		sb_chr(b, ' ');
+		sb_str(b, name);
+	}
 }
 
 // Outside the DMR block: the event banners call it in every build
@@ -1293,26 +1306,7 @@ void ui_sb_dmr_target(sbuf_t *b, uint32_t id, bool private_call, const char *nam
 {
 	if (ui_name_is_id(name, id, private_call))
 		name = "";
-	if (id == 0xFFFFFFu) {
-		sb_str(b, TR(VALUE_ALL_CALL, "All call"));
-		return;
-	}
-	if (ui_sb_phone(b, id, private_call, name))
-		return;
-	if (private_call) {
-		if (name[0] != '\0') {
-			sb_str(b, name);
-			sb_chr(b, ' ');
-		}
-		sb_u32(b, id, 1);
-		return;
-	}
-	sb_str(b, "TG ");
-	sb_u32(b, id, 1);
-	if (name[0] != '\0') {
-		sb_chr(b, ' ');
-		sb_str(b, name);
-	}
+	ui_sb_address(b, id, private_call, name, true);
 }
 
 // The target's short form, for when the whole doesn't fit: a talkgroup keeps its number ("TG 123"), a private contact

@@ -273,6 +273,14 @@ typedef struct {
 	bool iddb;		// the name is the DMR ID database's text cut short (radio_caller_t has it whole), not a contact's
 	char name[CODEPLUG_NAME_LEN + 1];
 } radio_name_t;
+
+// Keep the picked contact and its slot together across channel changes and one-shot calls.
+typedef struct {
+	uint32_t id;
+	bool private_call;
+	uint8_t ts;
+	uint16_t contact;
+} radio_target_t;
 #endif
 
 #if CONFIG_DUAL_WATCH
@@ -295,9 +303,10 @@ typedef struct {
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
 	uint8_t split;			// talkaround or reverse
-	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
-	uint8_t manual_ts;
-	uint32_t manual_id;
+#if CONFIG_DMR
+	bool manual, manual_saving, hear_all_latch;
+	radio_target_t chosen;
+#endif
 } radio_dual_keep_t;
 #endif
 
@@ -568,21 +577,20 @@ typedef struct {
 	uint32_t dmr_rx_hz;		// the frequency the call stack's receiver searched for slot timing on
 	uint32_t own_id;		// the radio's DMR ID (codeplug, else RADIO_DMR_ID_DEFAULT)
 	uint32_t dmr_serial;		// call stack view serial last copied
-	uint32_t talk_id;		// the channel's talk target
-	bool talk_private;
-	uint8_t talk_ts;		// the contact's timeslot override, 0 = none
+	radio_target_t talk;	// the channel's talk target
 	uint32_t listen[CODEPLUG_LIST_LEN];	// the channel's listen list (talkgroup IDs)
 	uint16_t listen_count;
 	radio_name_t names[RADIO_NAMES_MAX];
 	uint8_t name_count;
+	// The contact view.dmr.target_contact named last and its record, so a publish doesn't read the flash
+	uint16_t named_contact;
+	contact_t named;	// read into directly: no contact_t on the stack
 	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
 	radio_caller_t caller;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
-	bool manual;
-	uint32_t manual_id;
-	bool manual_private, manual_saving;
-	uint8_t manual_ts;
+	bool manual, manual_saving;
+	radio_target_t chosen;
 	uint16_t manual_ch;
 	bool manual_vfo;
 	// Hear all latched (RREQ_DMR_HEAR_ALL) on channel latch_ch
@@ -593,11 +601,9 @@ typedef struct {
 	bool dmon_press;	// the monitor key went down on DMR: its release toggles digital monitor
 	// The focused row's target (RREQ_DMR_FOCUS) and the one-shot target PTT took from it: the talk target until
 	// one_shot_until (0 = while the call goes on), on channel one_shot_ch
-	uint32_t focus_id;
-	bool focus_private;
+	uint16_t focus_contact;	// the row's contact (0: none)
 	bool one_shot;
-	uint32_t one_shot_id;
-	bool one_shot_private;
+	radio_target_t shot;
 	uint16_t one_shot_ch;
 	uint32_t one_shot_until;
 	uint8_t win_group_s, win_private_s;	// reply windows in effect (dmr_configure)

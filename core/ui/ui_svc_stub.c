@@ -34,11 +34,11 @@ WEAK uint32_t ui_svc_features(void)
 		ui_svc_feat_ext();
 }
 
-WEAK bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life) { (void)id; (void)private_call; (void)life; return false; }
+WEAK bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact) { (void)id; (void)private_call; (void)life; (void)contact; return false; }
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 WEAK void ui_svc_p25_pattern(uint8_t id) { (void)id; }
 #endif
-WEAK void ui_svc_focus_target(uint32_t id, bool private_call) { (void)id; (void)private_call; }
+WEAK void ui_svc_focus_target(uint32_t id, bool private_call, uint16_t contact) { (void)id; (void)private_call; (void)contact; }
 
 WEAK bool ui_svc_dmr_timeslot(uint8_t ts) { (void)ts; return false; }
 WEAK bool ui_svc_dmr_color_code(uint8_t cc) { (void)cc; return false; }
@@ -76,7 +76,7 @@ WEAK bool ui_svc_write_contact(uint16_t index, const contact_t *c) { (void)index
 WEAK bool ui_svc_zone_edit(const zone_op_t *op) { (void)op; return false; }
 WEAK void ui_svc_zone_poll(void) { }
 WEAK bool ui_svc_zone_pending(void) { return false; }
-WEAK bool ui_svc_save_talk_target(uint32_t id, bool private_call) { (void)id; (void)private_call; return false; }
+WEAK bool ui_svc_save_talk_target(uint32_t id, bool private_call, uint16_t contact) { (void)id; (void)private_call; (void)contact; return false; }
 
 WEAK bool ui_svc_scan(bool on) { (void)on; return false; }
 WEAK bool ui_svc_roam(uint8_t cmd) { (void)cmd; return false; }

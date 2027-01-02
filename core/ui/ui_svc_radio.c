@@ -123,17 +123,17 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 
 #if CONFIG_DMR
 // Only changes go to the radio core (the UI calls this on every redraw of a list's focus)
-void ui_svc_focus_target(uint32_t id, bool private_call)
+void ui_svc_focus_target(uint32_t id, bool private_call, uint16_t contact)
 {
-	static uint32_t last_id;
-	static bool last_private, sent;
-	if (sent && id == last_id && private_call == last_private) {
+	static uint32_t last = UINT32_MAX;
+	static uint16_t last_contact;
+	uint32_t target = id | (private_call ? 1u << 24 : 0u);
+	if (target == last && contact == last_contact) {
 		return;
 	}
-	sent = true;
-	last_id = id;
-	last_private = private_call;
-	radio_req_dmr_focus(id, private_call);
+	last = target;
+	last_contact = contact;
+	radio_req_dmr_focus(id, private_call, contact);
 }
 
 bool ui_svc_dmr_timeslot(uint8_t ts)
@@ -310,18 +310,18 @@ uint32_t ui_svc_feat_radio(void)
 }
 
 #if CONFIG_DMR
-bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
+bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call, false);
+		radio_req_dmr_target(id, private_call, false, contact);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
 		// The radio uses this choice until it reads the saved contact or the user picks another target.
-		return ui_svc_save_talk_target(id, private_call);
+		return ui_svc_save_talk_target(id, private_call, contact);
 	default:
 		return false;
 	}
