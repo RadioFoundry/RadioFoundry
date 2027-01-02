@@ -177,8 +177,9 @@ radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before t
 - A build without the crash log (2027-01-02): an install's restart, the debug link's reboot and the watchdog reset
   come back without a press, a press starts the radio after switching off, and it stays off when the supply is
   connected with the key up.
-- With `KEY_SETTLE` at 20000 a press had to last about a second; at 2000 a short press starts the radio
-  (2027-01-02). The time a read takes isn't measured.
+- With `KEY_SETTLE` at 20000 a press had to last about a second; at 2000 a short press starts the radio, and the
+  radio still stays off when the supply is connected with the key up, tried several times (2027-01-02). The time a
+  read takes isn't measured.
 
 Unverified on the radio:
 
