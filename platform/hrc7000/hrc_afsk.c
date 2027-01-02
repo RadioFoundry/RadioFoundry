@@ -107,6 +107,7 @@ void hrc_afsk_attach(hrc7000_t *m, const hrc_afsk_board_t *b)
 		m->fm_tx_limit[0] = m->fm_tx_limit[1] = 0x0Fu;
 	}
 	hrc_fm_rx_listen_hook(b->listen);
+	hrc_fm_rx_aprs_hook(b->aprs_rx);
 }
 
 void hrc_afsk_modem_tx(bool on, bool wide)

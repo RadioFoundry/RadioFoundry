@@ -18,8 +18,8 @@ reaches it at run time through the board descriptor, `board_t` in [hal/board.h](
  boards/<b>/  the radio: board_t, pins, key map, how its build differs from the platform's, codec hosting, chip glue;
               radios of one board design share it in a family directory (adding-a-radio.md)
    |  uses
- drivers/     chips shared by several radios: AT1846S, BK4819, FD6818, SKY72310, HR_C6000, HR_C7000, ST7735, ST7789,
-              RDA5807M, SPI NOR, key matrix, encoder, NMEA GPS, USB; and the math they share (mic level, battery)
+ drivers/     chips shared by several radios: AT1846S, BK4819, BK4829, FD6818, SKY72310, HR_C6000, HR_C7000, ST7735,
+              ST7789, RDA5807M, SPI NOR, key matrix, encoder, NMEA GPS, USB; and the math they share (mic level, battery)
  platform/<p>/ the SoC: start-up, clocks, interrupts, time base, FreeRTOS port glue, and the build defaults its
               boards share (stm32f4, hrc7000)
  third_party/ FreeRTOS, TinyUSB, ST HAL and CMSIS (submodules, permissive licenses)
@@ -40,7 +40,9 @@ of the application; the crash capture in `core/crash` calls it too. It must work
 RTOS and before the clocks are set up ([crash-log.md](../spec/crash-log.md) 8).
 
 Start-up order in the first task: `board_init`, then the display and the boot splash, then `hal_flash_t.init` when the
-board sets `late_init` (a NAND mount reads every block of its ranges and takes seconds), then `storage_init`. A board with such a flash only sets it up in `board_init`
+board sets `late_init` (a NAND mount reads every block of its ranges and takes seconds), then `storage_init`, the
+settings and the codeplug. The splash is then drawn again with the codeplug's boot text (`ui_boot_text`), before the
+radio's set-up and the UI task. A board with a late flash only sets it up in `board_init`
 (`nand_store_init` probes the chip) and does not mount there. A flash with a quick probe (SPI NOR) runs its init in
 `board_init` and leaves `late_init` off.
 

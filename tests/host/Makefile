@@ -23,6 +23,10 @@ export ASAN_OPTIONS ?= abort_on_error=0:detect_stack_use_after_return=1:strict_s
 export UBSAN_OPTIONS ?= print_stacktrace=1:halt_on_error=1
 CFLAGS  := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/drivers -Iout/gen '-D__attribute__(x)='  # the firmware's linker section attributes are ARM ELF only;
 # out/gen: the language tables and the text keys i18n.h includes (below)
+# For the few tests that take minutes at -O0. Optimizing turns on _FORTIFY_SOURCE where the compiler defaults it (Ubuntu's
+# GCC: the CI runners), and its printf wrappers rely on always_inline, which CFLAGS' -D__attribute__(x)= removes, so they
+# fail to compile: hence no fortify
+TESTOPT := -O1 -U_FORTIFY_SOURCE
 
 DATA    := $(CORE)/dmr/dmrData.c
 FRAME   := $(CORE)/hotspot/dmrDataFrame.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
@@ -183,16 +187,12 @@ run-nxdn-scramble: nxdnScrambleTest
 nxdnTest: nxdnTest.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
-	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
+	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 # YSF frames, their FEC, calls through the framer and the engine on two made-up providers (core/ysf)
 YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_call.c $(CORE)/ysf/ysf_id.c $(CORE)/ysf/ysf_wx.c $(CORE)/ysf/ysf_pos.c
 TESTS   += ysfTest
 ysfTest: ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(wildcard $(CORE)/ysf/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
-# The same with NXDN's receive filter in the soft modem (AIR_SOFTMODEM_NXDN_RX), as the boards that turn it on build
-TESTS   += nxdnEngineTestNxdnRx
-nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/air/air_softmodem.h $(CORE)/config.h $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
-	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DAIR_SOFTMODEM_NXDN_RX=1 -DWANT_NXDN_RX -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
@@ -255,13 +255,18 @@ fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 TESTS   += airSoftmodemTest
 airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/radio/tones.c $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(FEC) -lm
+TESTS   += airRxChannelTest
+# -O2 (not for coverage): 8 s instead of 18; -U_FORTIFY_SOURCE as TESTOPT (above). -ffp-contract=off: steadier frame counts
+airRxChannelTest: airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
+	$(CC) $(CFLAGS) $(if $(filter 1,$(COVERAGE)),,-O2) -U_FORTIFY_SOURCE -ffp-contract=off -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
+
 # The soft modem's transmitter against floating point pulses, and sent through it to its receiver
 TESTS   += airSoftmodemTxTest
 airSoftmodemTxTest: airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -o $@ airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
 TESTS   += airTapTest
 airTapTest: airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_tap.h $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.h $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) $(ROOT)/hal/hal_baseband.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DMR=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_AIR_RAW=1 -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ airFramerTest.c $(CORE)/air/air_framer.c
@@ -344,13 +349,13 @@ run: $(TESTS)
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest > airSoftmodemTest.out || { cat airSoftmodemTest.out; exit 1; }; tail -1 airSoftmodemTest.out
+	./airRxChannelTest > airRxChannelTest.out || { cat airRxChannelTest.out; exit 1; }; tail -1 airRxChannelTest.out
 	./airSoftmodemTxTest > airSoftmodemTxTest.out || { cat airSoftmodemTxTest.out; exit 1; }; tail -1 airSoftmodemTxTest.out
 	./airTapTest > airTapTest.out || { cat airTapTest.out; exit 1; }; tail -1 airTapTest.out
 	./p25EngineTest
 	./nxdnTest > nxdnTest.out || { cat nxdnTest.out; exit 1; }; tail -1 nxdnTest.out
 	./nxdnEngineTest > nxdnEngineTest.out || { cat nxdnEngineTest.out; exit 1; }; tail -1 nxdnEngineTest.out
 	./ysfTest > ysfTest.out || { cat ysfTest.out; exit 1; }; tail -1 ysfTest.out
-	./nxdnEngineTestNxdnRx > nxdnEngineTestNxdnRx.out || { cat nxdnEngineTestNxdnRx.out; exit 1; }; tail -1 nxdnEngineTestNxdnRx.out
 	./p25TrunkTest
 	./p25p2Test
 	./imbeVoiceTest
@@ -429,11 +434,13 @@ radioTaskTestModes: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE
 	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 \
 		-DCONFIG_DMR=1 -DCONFIG_DMR_PRIVACY=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ radioTaskTest.c
 
-# The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
+# The same with a modem that plays the voice itself (CAP_MODEM_VOICE, so no MCU voice): the speaker path during a call,
+# and no voice test signal or capture over the debug link, though capture is built
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                          $(CORE)/ui/ui_svc.h
-	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DFAKE_MODEM_VOICE=1 -o $@ $(RCORE) -lm $(CRC16)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 \
+		-DCONFIG_VOICE_CAPTURE=1 -o $@ $(RCORE) -lm $(CRC16)
 # The same with air band receive off (CONFIG_AM_RX=0) and without the volume knob's filter (BOARD_KNOB_FILTER)
 TESTS   += radioCoreTestNoAm
 radioCoreTestNoAm: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -500,7 +507,7 @@ radioCoreTestNxdnModemVoice: $(RCNXDN) $(wildcard $(CORE)/radio/*.h) $(wildcard 
                              $(CORE)/dmr/dmrDataService.h $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) \
                              $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -o $@ $(RCNXDN) -lm
+		-DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 -o $@ $(RCNXDN) -lm
 
 # P25 and NXDN together, no lending vocoder: one engine at a time, NXDN in the memory P25 keeps for itself. With the
 # detour (CONFIG_RADIO_DETOUR, docs/spec/debuglink.md 7.4), whose return covers the P25 and NXDN settings too
@@ -530,7 +537,7 @@ radioCoreTestAirModemVoice: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(
                             $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/ysf/*.h) \
                             $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 \
 		-o $@ $(RCAIR) -lm
 
 # YSF with APRS (a caller's position goes into the station list) and a vocoder that lends all its memory, as the HR_C7000
@@ -855,14 +862,15 @@ at1846sTest: at1846sTest.c $(ROOT)/drivers/rf/at1846s/at1846s.c $(ROOT)/drivers/
 subaudioTest: subaudioTest.c $(SUBAUDIO) $(ROOT)/drivers/rf/subaudio/subaudio.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ subaudioTest.c $(SUBAUDIO)
 
-# The QA4818-class transceiver: pure helpers and register sequences on a fake bus
-TESTS   += qa4818Test
+# The FD6818 family's transceiver and LO jobs: pure helpers and register sequences on a fake bus
+TESTS   += fd6818JobTest
+FD6818_IO := $(ROOT)/drivers/rf/fd6818/fd6818_io.c
 
-qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/qa4818/qa4818.h \
-            $(ROOT)/drivers/rf/superhet/superhet.h $(RFBUS) $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(RFBUS) $(SUBAUDIO)
+fd6818JobTest: fd6818JobTest.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(ROOT)/drivers/rf/fd6818/fd6818_job.h \
+            $(ROOT)/drivers/rf/fd6818/fd6818_io.h $(FD6818_IO) $(ROOT)/drivers/rf/superhet/superhet.h $(RFBUS) $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818JobTest.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
-# The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
+# The WX4818N-class transceiver: the bus's two address formats, the probe beside the 0x7813 part's, pure helpers and
 # register sequences on a fake bus
 TESTS   += wx4818nTest rssiCalTest
 rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
@@ -870,15 +878,15 @@ rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/driver
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
-             $(ROOT)/drivers/rf/qa4818/qa4818.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/qa4818/qa4818.c \
-		$(RFBUS) $(SUBAUDIO)
+             $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(FD6818_IO) $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c \
+		$(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
+run-rf: at1846sTest subaudioTest fd6818JobTest wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
-	./qa4818Test
+	./fd6818JobTest
 	./wx4818nTest
 	./rssiCalTest
 .PHONY: run-rf
@@ -902,7 +910,7 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
 	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
 	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c \
-	$(CORE)/dmr/fec/dmrFec.c
+	$(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
@@ -997,18 +1005,24 @@ startUpTest: startUpTest.c $(CORE)/app/app.c $(CORE)/app/power_off.c $(CORE)/app
 		-DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_CRASH_LOG=1 -DRFOUNDRY_POWER_BUTTON=0 -Wshadow -o $@ startUpTest.c $(CORE)/app/power_off.c
 
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
+# The theme fitted to every simulated display, as the firmware build fits it to a board's panels (tools/theme.py)
+THEME_H := out/gen/theme_pack.inc out/gen/theme_cfg.h out/gen/theme_panels.inc $(wildcard $(CORE)/ui/theme/*.h)
+ifneq ($(filter theme-failed,$(shell python3 $(ROOT)/tools/theme.py --theme $(ROOT)/themes/default/theme.toml \
+	--sim sim/ui_sim.c --out out/gen --cfg FONT_XL=1 FONT_BIG=1 LANG_ZH=1 || echo theme-failed)),)
+$(error tools/theme.py failed (above))
+endif
 UI      := $(CORE)/app/image_stamp.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
-           $(CORE)/dmr/trunk/t3_sys.c
+           $(CORE)/ui/theme/theme.c $(CORE)/ui/theme/theme_fields.c $(CORE)/dmr/trunk/t3_sys.c
 TESTS   += gfxTest
 
-gfxTest: gfxTest.c $(UI) $(LANG_H) $(CORE)/support/name_utf8.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
+gfxTest: gfxTest.c $(UI) $(LANG_H) $(THEME_H) $(CORE)/support/name_utf8.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DGFX_MAX_ROWS=240u -DCONFIG_NET_WEBCTL=1 -o $@ gfxTest.c $(UI)
 
 # The same with a CJK catalog (CONFIG_LANG_ZH): text is UTF-8, a character of it is a 16 px glyph of the CJK face, widths
 # add up in pixels, and a cut keeps whole characters (core/ui/cjk_font.h, docs/spec/ui.md 2.5)
 CJK     := $(CORE)/ui/cjk_font.c $(CORE)/ui/cjk_font_data.c
 TESTS   += gfxTestZh
-gfxTestZh: gfxTest.c $(UI) $(CJK) $(LANG_H) $(CORE)/support/name_utf8.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
+gfxTestZh: gfxTest.c $(UI) $(CJK) $(LANG_H) $(THEME_H) $(CORE)/support/name_utf8.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DGFX_MAX_ROWS=240u -DCONFIG_NET_WEBCTL=1 -DCONFIG_LANG_ZH=1 -o $@ gfxTest.c $(UI) $(CJK)
 
 # The frame buffer's last bytes with a GFX_FB_BYTES that is not a multiple of 4 (the DM-32UV's, sized from its insets):
@@ -1046,7 +1060,7 @@ $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm3
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
            -DCONFIG_BT=1 -DCONFIG_FOTA=1
-UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
+UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(THEME_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite uiSimLangs
 
@@ -1065,8 +1079,9 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
+# With the Computer link over Bluetooth too: its pairing question has a row more
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
@@ -1129,7 +1144,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
-TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest
+TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest
 
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
@@ -1142,6 +1157,12 @@ ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/a
 	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
 	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
+# The same interface on a board whose modem plays the voice
+ambeVoiceNoneTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c
+# and on one without the packet modem, which has no voice frames to count
+ambeVoiceNoneNoPmTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DRFOUNDRY_PACKET_MODEM=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook
 TESTS   += dmrAesTest
@@ -1161,8 +1182,9 @@ micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(R
 # The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits a reply at its widest
 TESTS   += t3ViewTest
 t3ViewTest: t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c $(wildcard $(CORE)/debuglink/*.h) \
-	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c
+	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h $(CORE)/ui/ui_svc_trunk.c $(CORE)/ui/ui_svc.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c \
+		$(CORE)/ui/ui_svc_trunk.c
 
 run: run-t3view
 run-t3view: t3ViewTest
@@ -1251,10 +1273,12 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
+	./ambeVoiceNoneTest
+	./ambeVoiceNoneNoPmTest
 	./sigToneTest
 	./micGainTest
 	./miclimitTest
@@ -1580,7 +1604,7 @@ run-f4stub: f4stubTest f4stubSim
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 # The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
-GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4 -DSTUBENG_XPEEK -DSTUBNAND_COUNT_BAD
 GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/gd32f30x/gd32stub_board.c \
 	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
 GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h \
@@ -1599,7 +1623,7 @@ run: run-gd32stub
 # cache read, the ID
 TESTS   += stubnandTest
 stubnandTest: stubnandTest.c stubnand_sim.c stubnand_sim.h $(ROOT)/stub/common/stubnand.c $(ROOT)/stub/common/stubnand.h
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
+	$(CC) $(CFLAGS) -DSTUBNAND_COUNT_BAD -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
 
 run: run-stubnand
 run-stubnand: stubnandTest
@@ -1703,10 +1727,10 @@ run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxLargeTest bootGfxNoBatt
 # column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder
 # (modem-hrc7000.md)
 HRC7    := $(ROOT)/drivers/modem/hrc7000
-TESTS   += fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
+TESTS   += bk48xxTest st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
 
-fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(SUBAUDIO)
+bk48xxTest: bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk48xx/bk48xx.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(ROOT)/drivers/rf/bk4819/bk4819_setup.h $(ROOT)/drivers/rf/bk4829/bk4829_setup.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(SUBAUDIO)
 
 st7567Test: st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c $(ROOT)/drivers/display/st7567/st7567.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c
@@ -1787,7 +1811,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c
 
 run: run-drivers
-run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
+run-drivers: bk48xxTest st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
              lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test hrc7000AirPcmTest
 	./ili9341Test
 	./hrc7000BsTest
@@ -1795,7 +1819,7 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./hrc7000DmrTestSplit
 	./lis3dhTest
 	./rda5807mTest
-	./fd6818Test
+	./bk48xxTest
 	./st7567Test
 	./st7735Test
 	./st7789Test
@@ -1817,7 +1841,7 @@ TESTS   += bk4819Test
 TESTS   += at1141Test
 
 # The FD6818 in a superhet (main transceiver and LO, also the 0x7813 LO): words and write orders
-TESTS   += fd6818shTest
+TESTS   += fd6818Test
 
 # The superhet chip ops each of those drivers provides: filled in, and the same writes as the driver's own calls
 TESTS   += superhetTest
@@ -1831,24 +1855,24 @@ TESTS   += rfbusI2cTest
 rfbusI2cTest: rfbusI2cTest.c $(ROOT)/drivers/rf/rfbus/rfbus_i2c.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus_i2c.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ rfbusI2cTest.c $(ROOT)/drivers/rf/rfbus/rfbus_i2c.c $(RFBUS)
 
-fd6818shTest: fd6818shTest.c $(ROOT)/drivers/rf/fd6818/fd6818sh.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818sh.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818shTest.c $(ROOT)/drivers/rf/fd6818/fd6818sh.c $(RFBUS) $(SUBAUDIO)
+fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(FD6818_IO) $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
 at1141Test: at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) $(ROOT)/drivers/rf/at1141/at1141.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) -lm
 
-SUPERHET_SRC := $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
-	$(ROOT)/drivers/rf/fd6818/fd6818sh.c $(ROOT)/drivers/rf/fd6818/fd6818sh_superhet.c \
+SUPERHET_SRC := $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
+	$(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/fd6818/fd6818_superhet.c $(FD6818_IO) \
 	$(ROOT)/drivers/rf/at1141/at1141.c $(ROOT)/drivers/rf/at1141/at1141_superhet.c $(RFBUS) $(SUBAUDIO)
 superhetTest: superhetTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superhet/superhet.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ superhetTest.c $(SUPERHET_SRC) -lm
 
 superhetChipsTest: superhetChipsTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superhet/superhet_chips.c \
-		$(ROOT)/drivers/rf/superhet/superhet_chips.h $(ROOT)/drivers/rf/superhet/superhet.h
+		$(ROOT)/drivers/rf/superhet/superhet_chips.h $(ROOT)/drivers/rf/superhet/superhet.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ superhetChipsTest.c $(ROOT)/drivers/rf/superhet/superhet_chips.c $(SUPERHET_SRC) -lm
 
-bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(RFBUS) $(SUBAUDIO)
+bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(SUBAUDIO)
 
 # The HR_C7000 clock arithmetic (platform/hrc7000/clock_math.h): the PLL words, UART divisor, bit-bang phase length
 TESTS   += hrc7000ClockTest
@@ -1918,12 +1942,12 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000CodecSlotTest.c
 
 run: run-platform
-run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
+run-platform: bk4819Test at1141Test fd6818Test superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
 		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest timeFoldTest \
 		div64Test rfbus3wTest
 	./bk4819Test
 	./at1141Test
-	./fd6818shTest
+	./fd6818Test
 	./superhetTest
 	./superhetChipsTest
 	./rfbusI2cTest
@@ -2036,7 +2060,8 @@ run-settings: settingsTest spiNorTest dataFlashStm32Test dataFlashHrc7000Test sp
 	./spiNandTest
 	./spiNandLutTest
 	./spiNandBbtTest
-	./nandSectorsTest
+	@# its two page sizes at once; fails if either does
+	./nandSectorsTest 2048 & p=$$!; ./nandSectorsTest 4096; r=$$?; wait $$p && exit $$r
 	./nandBlocksTest
 	./nandStoreTest
 .PHONY: run-settings
@@ -2132,13 +2157,14 @@ spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages
 # of several kinds), then core/storage and core/settings on top across reboots and cuts
 # and the open-firmware CPS writing a whole codeplug through the DB25-D's sector replace, with cuts
+# Optimized: most of its time is the CRC of every page the layer programs and checks
 NSECT   := $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(CORE)/storage/storage.c $(CORE)/settings/settings.c \
            $(CORE)/cps/cps_openfw.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c
 TESTS   += nandSectorsTest
 
 nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
+	$(CC) $(CFLAGS) $(TESTOPT) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)
@@ -2153,7 +2179,7 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 # the ID database's edges, erase and replace routed by owner, the range refusing foreign data while the sectors keep
 # working, the late mount, sector_blocks, a board's own range, the mutex around every chip access
 NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
-           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
 TESTS   += nandStoreTest
 nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
                $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
@@ -2387,6 +2413,14 @@ run: run-t3access
 run-t3access: t3AccessTest
 	./t3AccessTest
 .PHONY: run-t3access
+# The same without telephone calls (CONFIG_DMR_TRUNK_GW off, as on a radio whose default leaves them out)
+TESTS   += t3AccessNoGwTest
+t3AccessNoGwTest: t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_DMR_TRUNK_GW=0 -o $@ t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(CRC16)
+run: run-t3access-nogw
+run-t3access-nogw: t3AccessNoGwTest
+	./t3AccessNoGwTest
+.PHONY: run-t3access-nogw
 # The engine with the radio's receive chain (CACH, short LC, slot type, BPTC) on raw control channel bursts
 TESTS   += t3SiteTest
 t3SiteTest: t3SiteTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h) data/t3_site_tscc.jsonl
@@ -2543,16 +2577,13 @@ run-httpassets: httpAssetsTest
 
 # core/dsp/fxp.h's products from 16-bit halves (what a C-SKY build without HI/LO runs) against the 64-bit ones, as the
 # host builds it and as that core does (-DFXP_SPLIT16); and the full-rate codec's output the same either way
-# -O1 because its 137 million checks take minutes at -O0. Optimizing turns on _FORTIFY_SOURCE where the compiler
-# defaults it (Ubuntu's GCC: the CI runners), and its printf wrappers rely on always_inline, which CFLAGS'
-# -D__attribute__(x)= removes, so they fail to compile: these are the only tests built optimized, hence no fortify
-FXPOPT  := -O1 -U_FORTIFY_SOURCE
+# Optimized because its 137 million checks take minutes at -O0
 TESTS   += fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest mbeExactOptsTest mbeExactOptsSplitTest
 fxpHalvesTest: fxpHalvesTest.c $(CORE)/dsp/fxp.h
-	$(CC) $(CFLAGS) -Wshadow $(FXPOPT) -o $@ fxpHalvesTest.c
+	$(CC) $(CFLAGS) -Wshadow $(TESTOPT) -o $@ fxpHalvesTest.c
 
 fxpHalvesSplitTest: fxpHalvesTest.c $(CORE)/dsp/fxp.h
-	$(CC) $(CFLAGS) -Wshadow $(FXPOPT) -DFXP_SPLIT16 -o $@ fxpHalvesTest.c
+	$(CC) $(CFLAGS) -Wshadow $(TESTOPT) -DFXP_SPLIT16 -o $@ fxpHalvesTest.c
 
 mbeExactTest: mbeExactTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ mbeExactTest.c $(MBE) -lm
@@ -2631,6 +2662,16 @@ run-hrc-lcdc: hrc7000LcdcTest
 	./hrc7000LcdcTest
 .PHONY: run-hrc-lcdc
 
+TESTS += fmRxHooksTest
+# The FM receive readers' board hooks: a host stream runs the listen route but never the APRS set (the test includes
+# fm_rx_audio.c)
+fmRxHooksTest: fmRxHooksTest.c $(ROOT)/platform/hrc7000/fm_rx_audio.c $(ROOT)/platform/hrc7000/fm_rx_audio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -Iwatchdog_stub -Wshadow -o $@ $<
+run: run-fm-rx-hooks
+run-fm-rx-hooks: fmRxHooksTest
+	./fmRxHooksTest
+.PHONY: run-fm-rx-hooks
+
 TESTS += hrc7000PcmTest
 # The harness supplies the RTOS calls; existing empty headers keep it independent of target submodules.
 hrc7000PcmTest: hrc7000PcmTest.c $(ROOT)/platform/hrc7000/audio_pcm.c $(ROOT)/platform/hrc7000/audio_pcm.h \
@@ -2640,3 +2681,17 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+# The theme interpreter alone (core/ui/theme/theme.c): a small test theme fitted by tools/theme.py, drawn with the real
+# fonts, each field in a color of its own so the test finds where it landed
+THEME_ENGINE := out/gen-engine/theme_pack.inc
+$(THEME_ENGINE): data/theme_engine.toml $(ROOT)/tools/theme.py $(CORE)/ui/theme/registry.toml sim/ui_sim.c
+	python3 $(ROOT)/tools/theme.py --theme data/theme_engine.toml --sim sim/ui_sim.c --out out/gen-engine --cfg FONT_XL=1
+TESTS   += themeEngineTest
+run: run-theme-engine
+run-theme-engine: themeEngineTest
+	./themeEngineTest
+.PHONY: run-theme-engine
+themeEngineTest: themeEngineTest.c $(THEME_ENGINE) $(CORE)/ui/theme/theme.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/theme/*.h)
+	$(CC) $(CFLAGS) -iquote out/gen-engine -I$(ROOT)/hal -Wshadow -DCONFIG_FONT_XL=1 -o $@ themeEngineTest.c \
+		$(CORE)/ui/theme/theme.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c

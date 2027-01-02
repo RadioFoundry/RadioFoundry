@@ -8,7 +8,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rf/rfbus/rfbus.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "rf/superhet/superhet_chips.h"
 
 #define IF_HZ		51550000u
@@ -92,9 +92,9 @@ void db25d_rf_variant(char out[4])
 	out[3] = '\0';
 }
 
-const char *db25d_rf_chip_name(bool lo)
+void db25d_rf_chip_text(bool lo, char out[BK48XX_ID_TEXT])
 {
-	return superhet_chip_name(lo ? rf.lo_kind : rf.main_kind);
+	superhet_chip_text(&rf, lo, out);
 }
 
 uint32_t db25d_rf_writes(void)
@@ -134,6 +134,7 @@ bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear)
 
 void db25d_main_af(db25d_af_t af) { rf.main.ops->af(rf.main.chip, sh_af(af)); }
 void db25d_main_af_gain(uint8_t gain) { rf.main.ops->af_gain(rf.main.chip, gain); }
+void db25d_main_rx_hpf_off(bool off) { superhet_main_rx_hpf_off(&rf.main, off); }
 
 void db25d_main_status(uint16_t *r67, uint16_t *r65, uint16_t *r0c)
 {
@@ -149,7 +150,7 @@ bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool
 
 uint16_t db25d_main_glitch(void)
 {
-	return rfbus_read(&bus_main.bus, FD6818_REG_GLITCH);
+	return superhet_chips_main_glitch(&rf);
 }
 
 void db25d_main_tx_prepare(uint8_t type, uint16_t value, uint32_t hz, radio_bw_t bw)

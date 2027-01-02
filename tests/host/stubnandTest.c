@@ -44,8 +44,27 @@ static void one(uint32_t page, bool gd, uint8_t flags, const char *what)
 	CHECK(stubnand_read(addr, buf, 64) && same(addr, 64), msg);
 }
 
+// Only the maker's own "more errors than it corrects" value counts, once a page load; the data comes as the chip sends it
+static void ecc(bool gd, uint8_t status, unsigned want, const char *what)
+{
+	stubnand_sim_reset(2048, gd, gd ? 0xC8u : 0x98u);
+	stubnand_cfg_t c = { { 0x25, 0x4F, 0x1A, 0x18 }, STUBNAND_DUAL, 512 };
+	uint8_t id[3];
+	CHECK(stubnand_init(&c, id), what);
+	stubnand_sim_bad_page(5, status);
+	stubnand_bad_pages = 0;
+	CHECK(stubnand_read(4u * 2048u, buf, 4096) && same(4u * 2048u, 4096) && stubnand_bad_pages == want, what);
+	CHECK(stubnand_read(6u * 2048u, buf, 2048) && stubnand_bad_pages == want, what);
+}
+
 int main(void)
 {
+	ecc(false, 0x20, 1, "ECC failed is counted");
+	ecc(false, 0x10, 0, "corrected bits are not");
+	ecc(false, 0x30, 0, "nor corrected bits at the threshold");
+	ecc(true, 0x70, 1, "GigaDevice: ECC failed is counted");
+	ecc(true, 0x20, 0, "GigaDevice: corrected bits are not");
+
 	one(2048, false, 0, "2 KB single");
 	one(2048, true, STUBNAND_DUAL, "2 KB dual, GigaDevice");
 	one(4096, false, STUBNAND_PAGE_4K, "4 KB single");

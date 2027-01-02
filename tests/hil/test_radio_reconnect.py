@@ -139,7 +139,8 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
 @pytest.mark.parametrize("reopen,interrupted", [(False, False), (True, False), (True, True)],
                          ids=["same-link", "reopened-link", "interrupted-after-reopen"])
 @pytest.mark.parametrize("rx_tone,tx_tone", [("dcs:23", "ctcss:1000"), ("none:0", "none:0")])
-def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrupted, rx_tone, tx_tone):
+@pytest.mark.parametrize("digital", [False, True], ids=["left-in-fm", "left-in-p25"])
+def test_vfo_session_restores_the_frequency(bench, monkeypatch, digital, reopen, interrupted, rx_tone, tx_tone):
     saved = {"vfo": "1", "mode": "dmr", "rx_hz": "446500000", "ch.tx_tone": tx_tone, "ch.rx_tone": rx_tone}
     state = saved.copy()
 
@@ -161,8 +162,9 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             self.write("mode", mode)
 
         def tone(self, which, kind, value):
-            key = {1: "ch.tx_tone", 2: "ch.rx_tone"}[which]
-            self.write(key, f"{kind}:{value}")
+            if state["mode"] == "fm":       # the radio takes a tone only in FM
+                key = {1: "ch.tx_tone", 2: "ch.rx_tone"}[which]
+                self.write(key, f"{kind}:{value}")
 
         def vfo(self, on):
             self.write("vfo", "1" if on else "0")
@@ -174,6 +176,8 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             assert state["mode"] == "fm" and state["ch.tx_tone"] == state["ch.rx_tone"] == "none:0"
             r.link.vfo_set(hz + 12500)
             r.link.tone(2, "ctcss", 1000)
+            if digital:
+                r.link.dmr_fields(mode="p25")
             r.link.vfo(False)
             if reopen:
                 r.reconnect(timeout=1)
@@ -273,6 +277,8 @@ def _vfo_radio(bench, monkeypatch, state, sent):
             for k, x in (("mode", mode), ("dmr.cc", cc), ("dmr.ts", ts)):
                 if x is not None:
                     state[k] = str(x)
+            if "ch.sfr" in state:           # the view has the channel's fields too
+                state["ch.color_code"] = state["dmr.cc"]
 
         def dmr_target(self, dmr_id, private=False):
             sent.append("target")
@@ -281,6 +287,23 @@ def _vfo_radio(bench, monkeypatch, state, sent):
         def vfo(self, on):
             sent.append("vfo")
             state["vfo"] = "1" if on else "0"
+
+        def vfo_sfr(self, role, inbound_ts=1):
+            self.vfo_sfr_byte(role)
+
+        def vfo_sfr_byte(self, a):
+            sent.append("sfr")
+            if state.get("lost"):           # taken, its answer lost
+                state["lost"] -= 1
+                state["ch.sfr"] = f"{a},0"
+                raise DebugLinkError("no answer")
+            if state.get("missed"):         # never arrived
+                state["missed"] -= 1
+                raise DebugLinkError("no answer")
+            if state.get("busy", 0):        # transmitting: answered, not acted on
+                state["busy"] -= 1
+            else:
+                state["ch.sfr"] = f"{a},0"
 
         def power_step(self, d):
             sent.append("power")
@@ -330,6 +353,79 @@ def test_dmr_vfo_on_a_split_vfo(bench, monkeypatch, mode):
     assert (state["rx_hz"], state["tx_hz"], state["mode"]) == ("438500000", "438500000", "dmr")
     r.dmr_vfo_put_back()
     assert state == found
+
+
+def _sfr_vfo(bench, monkeypatch, **more):
+    """A Radio in a DMR VFO with the SFR view keys, and its state"""
+    monkeypatch.setattr(hil_config, "CONFIG", None)
+    state = {"vfo": "1", "rx_hz": "438500000", "tx_hz": "438500000", "mode": "dmr", "hotspot": "0", "power": "0",
+             "ch.color_code": "1", "ch.timeslot": "1", "ch.rx_hz": "438500000", "ch.tx_hz": "438500000",
+             "ch.sfr": "0,0", "dmr.cc": "1", "dmr.ts": "1", "dmr.target_id": "9",
+             "dmr.target_private": "0", "dmr.active": "1", "dmr.state": "idle", "dmr.sfr_role": "3", **more}
+    now = [0.0]             # wait_for's time-outs, without waiting
+    monkeypatch.setattr(rfoundry_hil.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rfoundry_hil.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    r = _vfo_radio(bench, monkeypatch, state, [])
+    monkeypatch.setattr(r, "skip_out_of_band", lambda hz, note="": None)
+    monkeypatch.setattr(r, "features", lambda: {"VFO", "DMR"})
+    monkeypatch.setattr(r, "vfo_session", lambda: nullcontext())
+    return r, state
+
+
+@pytest.mark.parametrize("busy", [0, 2])
+def test_dmr_vfo_clears_a_stored_sfr_role(bench, monkeypatch, busy):
+    """A repeater role left on the VFO by a run cut short: dmr_vfo takes it off and says so"""
+    r, state = _sfr_vfo(bench, monkeypatch, **{"ch.sfr": "3,0", "busy": busy})
+    with pytest.warns(UserWarning, match="ch.sfr=3,0"):
+        r.dmr_vfo(hz=438500000)
+    assert state["ch.sfr"] == "0,0"
+
+
+def test_dmr_vfo_on_a_build_without_the_sfr(bench, monkeypatch):
+    """The role is in the view, the request is unavailable and the role does nothing: dmr_vfo goes on"""
+    r, state = _sfr_vfo(bench, monkeypatch, **{"ch.sfr": "3,0"})
+
+    def unavailable(a):
+        raise DebugLinkError("unavailable", status=rfoundry_hil.ST_UNAVAILABLE)
+    monkeypatch.setattr(r.link, "vfo_sfr_byte", unavailable)
+    assert r.dmr_vfo(hz=438500000) == (1, 9, False) and state["ch.sfr"] == "3,0"
+
+
+@pytest.mark.parametrize("found, fault", [("0,0", None), ("3,0", None), ("0,0", "busy"), ("0,0", "missed"),
+                                          ("0,0", "lost")])
+def test_the_sfr_role_never_outlives_its_test(bench, monkeypatch, found, fault):
+    """The SFR tests' teardown clears the VFO's role: over a role found there, on a radio still transmitting (which
+    ignores the request), with the clearing request lost, and after a role request whose answer was lost; the talk
+    target and color code go back too"""
+    import contextlib
+
+    import test_sfr_standalone as sfr
+    r, state = _sfr_vfo(bench, monkeypatch, **{"ch.sfr": found})
+    with contextlib.ExitStack() as stack:
+        monkeypatch.setattr(sfr, "_vfo_back", stack)
+        if fault == "lost":
+            state["lost"] = 1
+            with pytest.raises(DebugLinkError):
+                sfr._vfo_role(r, 438500000, 3, 2, 91)
+        else:
+            sfr._vfo_role(r, 438500000, 3, 2, 91)
+        assert state["ch.sfr"] == "3,0" and state["dmr.cc"] == "2"
+        if fault in ("busy", "missed"):
+            state[fault] = 2
+    assert (state["ch.sfr"], state["dmr.target_id"], state["dmr.cc"]) == ("0,0", "9", "1")
+
+
+def test_a_role_found_goes_when_the_test_skips(bench, monkeypatch):
+    """A split VFO with a role left on it: the SFR test skips before it sets its own, and the role is cleared"""
+    import contextlib
+
+    import test_sfr_standalone as sfr
+    r, state = _sfr_vfo(bench, monkeypatch, **{"ch.sfr": "3,0", "ch.tx_hz": "430500000"})
+    with contextlib.ExitStack() as stack:
+        monkeypatch.setattr(sfr, "_vfo_back", stack)
+        with pytest.raises(Skipped):
+            sfr._vfo_role(r, 438500000, 3, 1)
+    assert state["ch.sfr"] == "0,0"
 
 
 def test_dmr_call_ended_waits_for_the_counters(bench, monkeypatch):

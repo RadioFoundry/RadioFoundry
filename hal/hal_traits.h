@@ -21,6 +21,12 @@
 #define RFOUNDRY_NO_PCM		1
 #endif
 
+// The DMR voice runs through the MCU (core/dmr/ambe/ambeVoice.h): its frames, queues and vocoder calls between the call
+// stack and hal_audio_t. The Makefile gives 0 with BOARD_NO_PCM, where no audio callback could empty the queues
+#ifndef RFOUNDRY_MCU_VOICE
+#define RFOUNDRY_MCU_VOICE	1
+#endif
+
 // The air tap gives the derivative of the deviation (hal_baseband_t.rx_slope_hz): the soft modem integrates it
 #ifndef RFOUNDRY_SLOPE_TAP
 #define RFOUNDRY_SLOPE_TAP	1
@@ -76,6 +82,12 @@
 // docs/spec/modem-hrc7000.md 10.3): the pulse filter in the modem's driver
 #ifndef RFOUNDRY_AIR_PCM_TX
 #define RFOUNDRY_AIR_PCM_TX	1
+#endif
+
+// An RF chip whose ID read isn't confirmed on the board: an answered ID not in BOARD_RF_CHIPS picks the set-up by the
+// synthesizer lock alone, as for a chip that doesn't answer, instead of blocking transmit
+#ifndef RFOUNDRY_RF_ID_BY_LOCK
+#define RFOUNDRY_RF_ID_BY_LOCK	1
 #endif
 
 #endif

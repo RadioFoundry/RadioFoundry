@@ -10,6 +10,9 @@
 #define CMD_READ_ID		0x9Fu
 #define FEATURE_STATUS		0xC0u
 #define STATUS_OIP		0x01u
+#define ECC_MASK		0x30u	// the ECC field and its "more bit errors than it corrects" value; GigaDevice's has
+#define ECC_FAILED		0x20u	// 3 bits (drivers/flash/spi_nand/spi_nand.c)
+#define ECC_GD			0x70u
 #define MFR_GIGADEVICE		0xC8u
 #define BUSY_POLLS		20000u	// a page read takes at most about 100 us; each poll is a few us
 
@@ -81,6 +84,11 @@ static bool wait_ready(void)
 		uint8_t st = xfer(0xFFu);
 		stubnand_hi(STUBNAND_CS);
 		if (!(st & STATUS_OIP)) {
+#ifdef STUBNAND_COUNT_BAD
+			if (gigadevice ? (st & ECC_GD) == ECC_GD : (st & ECC_MASK) == ECC_FAILED) {
+				stubnand_bad_pages++;
+			}
+#endif
 			return true;
 		}
 	}

@@ -207,7 +207,14 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
    level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
    the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
-   muted. A board whose receive audio reaches an
+   muted. A second hook (`hrc_afsk_board_t.aprs_rx`) runs only while the APRS decoder reads, never for a host audio
+   stream that opens the same path, and turns off the RF chip's 300 Hz receive high-pass where the chip has one to
+   turn off (`superhet_main_ops_t.rx_hpf_off`), so the speaker then hears sub-audible tones on the APRS frequency.
+   The filter's skirt is steep (the decoder's audio about 40 dB down under 250 Hz, measured), and a steep high-pass delays 1200 Hz
+   more than 2200 Hz, which moves the tone edges the one-bit correlators decide on. With it on, a radio decoded 13 of 20
+   third-party messages from the SDR bench, 18 of them with FCS errors on a path; with it off, 22 of 22, 3 with FCS
+   errors (measured). The demodulator's high passed path (below) keeps audio under the tones out of its
+   decisions. A board whose receive audio reaches an
    MCU ADC pin samples it from a timer interrupt into `drivers/audio/adc_pcm`, a ring that `rx_read` returns as
    signed PCM with the pin's bias tracked out; such a path is not squelch gated either. The optional `rx_stats` counts the
    blocks taken and the blocks lost because the radio task read too late (`aprs.rx_src_blocks`, `aprs.rx_src_lost`).
@@ -349,10 +356,15 @@ selected channel (or a second receiver holds the other one). A beacon due elsewh
 channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
 receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
-(`<MCC>999`) is recommended. The old 5057 was
-retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
-<https://wiki.brandmeister.network/index.php/APRS>). A radio that already saved its APRS settings keeps the stored
-value: run `aprs set dmr_dst <MCC>999` (US: `aprs set dmr_dst 310999`).
+(`<MCC>999`) is recommended. The old 5057 is retired (<https://news.brandmeister.network/gps-5057-destination/>,
+<https://wiki.brandmeister.network/index.php/APRS>). The default is stored as 0 (`aprs_dmr_dst`), so a radio that kept
+it follows a later default; any other ID is stored as it is.
+
+5057 was the default of earlier builds, and they stored it. Other networks have listed it as their own position
+destination, and the radio can't tell a leftover from a choice, so it never changes a stored 5057. The destination is a
+key of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md) 3), so a CPS can show and set it. At
+start-up the radio writes the key of a stored destination other than the default (`aprs_dst_publish`), and the
+Codeplug Editor warns about 5057. Set it there, or over the debug link: `aprs set dmr_dst <MCC>999`.
 
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola

@@ -905,6 +905,21 @@ test("Systems tab: the recommended ham system's button is there for a type that 
 	assert.deepEqual(labels.find(([x]) => x === "editor.modes.add_ham"), ["editor.modes.add_ham", false]);
 });
 
+
+test("recommended ham Tier III: the site number has no default and the form says why", () => {
+	const t = (key) => key;
+	const site = t3System.ham.asks.find((x) => x.key === "site");
+	assert.equal(site.required, true);
+	assert.deepEqual(parseSpec(site, "", t), { error: "editor.err.required" });
+	assert.deepEqual(parseSpec(site, "  ", t), { error: "editor.err.required" });
+	assert.deepEqual(parseSpec(site, "0", t), { value: 0 });
+	assert.deepEqual(parseSpec(site, "1022", t), { value: 1022 });
+	assert.ok(parseSpec(site, "1023", t).error);
+	assert.equal(t3System.ham.note, "editor.t3.ham_note");
+	// a field that isn't required still reads a blank as its blank value
+	assert.deepEqual(parseSpec({ type: "int", min: 0, max: 9 }, "", t), { value: 0 });
+});
+
 // --- Systems the radio never transmits on (core/p25/p25.h: P25_WACN_NO_TX, P25_SYSID_NO_TX) ---
 
 import { systemTx } from "../static/js/codeplug/channelmodes.js";
@@ -988,4 +1003,13 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(live({ "sys.wacn": "" }).wacn, null, "a cleared field reads as blank");
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
+});
+
+test("Systems tab: a radio that runs no mode with systems gets the tab, with no Add and the reason", () => {
+	const m = empty();
+	const h = (tag, attrs, ...children) => ({ tag, attrs, children });
+	const labels = [];
+	const page = systemsTab({ model: m, t: (key) => key, h, button: (text) => (labels.push(text), h("button")) }, "FM,DMR");
+	assert.deepEqual(labels, []);
+	assert.ok(page.children.some((part) => part?.children?.[0] === "editor.modes.none_offered"));
 });

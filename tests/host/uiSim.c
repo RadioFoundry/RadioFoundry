@@ -220,6 +220,8 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "emergency", "emergency:9991234" },
 	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
+	{ "home_t3_requesting", "t3 dlpos:3 wait:500 t3state:requesting" },
+	{ "tx_denied_trunked", "tscc pttdown" },
 	{ "volume", "softvol volkey up up" },
 	// A knob radio: the knob turned, over Home and over a call (#354)
 	{ "volume_bar", "knob:50 knob:62" },

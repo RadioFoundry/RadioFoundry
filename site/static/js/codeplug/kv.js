@@ -26,6 +26,7 @@ export const KEYS = [
 	{ name: "totWarnTone", key: 0x0004, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "batteryTone", key: 0x0005, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "txDenyTone", key: 0x0006, type: "bool", size: 1, min: 0, max: 1 },
+	{ name: "aprsDmrDst", key: 0x0011, type: "id", size: 4, min: 1, max: ID_MAX },
 ];
 export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
 
@@ -74,6 +75,13 @@ export function decodeArea(bytes) {
 		o += 4 + n;
 	}
 	return { state: "valid", entries };
+}
+
+// Whether a radio keeps its own area when a write sends another (codeplug-settings.md 6): its area is valid and the
+// sent one isn't, or its area is of a newer version. own, sent: the two images' bytes
+export function keepsOwnArea(own, sent) {
+	const s = decodeArea(own).state;
+	return s === "newer" || (s === "valid" && decodeArea(sent).state !== "valid");
 }
 
 // A key's value: the first entry's (4, "one entry per key"), or null when absent

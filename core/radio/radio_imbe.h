@@ -19,8 +19,9 @@ void radio_imbe_pcm_block(int16_t *blk);
 // A transmission on the modem stream's microphone, from before key-up to after the board's tx_off
 void radio_imbe_pcm_tx(bool on);
 // The encoder on (imbeVoiceTx) for a transmission, without the microphone of the air's settle (hal_air_t.tx_settle_ms),
-// or off. reserve_ms: that much of the settle is kept, so the engine's queue rides out a pause of the encoder
-void radio_imbe_tx(bool on, uint16_t reserve_ms);
+// or off. reserve_ms: that much of the settle is kept, so the engine's queue rides out a pause of the encoder. Returns
+// false when turning on fails to start the modem's PCM stream (leaving the encoder off)
+bool radio_imbe_tx(bool on, uint16_t reserve_ms);
 #endif
 
 #endif

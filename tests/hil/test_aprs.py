@@ -87,6 +87,7 @@ def allowed_test_hz(hz):
 
 
 PATHS = ["", "WIDE1-1", "WIDE1-1,WIDE2-1", "WIDE2-1", "WIDE2-2"]
+KEY_APRS_DMR_DST = 0x0011    # the codeplug settings area's key (docs/spec/codeplug-settings.md 3)
 VIAS = {"rf": 0, "dmr": 1, "both": 2}
 REGION_CUSTOM, POS_FIXED, PATH_NONE = 6, 3, 0
 RF_TRIES, MSG_TRIES = 3, 3
@@ -180,6 +181,8 @@ class AprsSession:
                      "path": PATHS.index(v["set.aprs_path"]), "rx": _n(v, "set.aprs_rx"),
                      "digi": _n(v, "set.aprs_digi"), "power": _n(v, "set.aprs_power"),
                      "ambiguity": _n(v, "set.pos_ambiguity"), "mute": _n(v, "set.aprs_mute")}
+        # the DMR destination is a key of the codeplug too: absent before, it goes again (restore)
+        self.dst_key = L.cpkv_get(KEY_APRS_DMR_DST)
         self.v0 = v
         self.expected_rf = 0
         self.message = False
@@ -265,6 +268,8 @@ class AprsSession:
         for f in ("ssid", "path", "via", "dmr_dst", "dmr_udt", "pos_src", "rx", "digi", "power", "ambiguity", "mute"):
             if f in self.changed:
                 L.aprs_set(f, k[f])
+        if "dmr_dst" in self.changed and self.dst_key is None and L.cpkv_get(KEY_APRS_DMR_DST) is not None:
+            L.cpkv_remove(KEY_APRS_DMR_DST)
         if self.custom_hz is not None:
             L.aprs_set("freq_hz", self.custom_hz)          # region still custom here
         if "region" in self.changed:
@@ -394,13 +399,33 @@ def send_and_capture(radio, sdr_bench, s, send):
     for f in res["frames"]:
         print_frame(f)
     assert len(ours) == 1, f"expected one frame from {s.call}-{s.ssid} with a valid FCS, got {res['frames']} " \
-                           f"(segments {res.get('segments')})"
+                           f"(segments {res.get('segments')}){_path_hint(res)}"
     f = ours[0]
     tocall = v0.get("aprs.tocall")     # aprs_set, read before keying
     assert tocall and re.fullmatch(r"APRDF[0-9A-Z]", tocall), f"aprs.tocall {tocall!r}: firmware too old?"
     assert f["fcs_ok"] and f["dst"] == tocall and f["digis"] == [], f
     assert f["control"] == 0x03 and f["pid"] == 0xF0, f
     return f
+
+
+# A bench board that hears the radio this little over its noise floor cuts the frame into pieces and decodes nothing:
+# the radio and the board are too far apart on the bench's RF path (one board heard a radio 5-11 dB over its floor and
+# failed every frame, another the same transmission 40 dB over and decoded all of them)
+WEAK_PATH_DB = 20
+
+
+def _path_hint(res):
+    """Why the bench board may have missed the frame: no carrier seen, or the radio barely over the board's floor"""
+    segs, floor = res.get("segments") or [], res.get("floor_dbfs")
+    if not segs:
+        return "; the bench board saw no carrier: is its path to the radio connected (--bench-api)?"
+    if floor is None:
+        return ""
+    snr = max(seg["level_dbfs"] for seg in segs) - floor
+    if snr < WEAK_PATH_DB:
+        return (f"; the bench board heard the radio only {snr:.0f} dB over its floor: a weak RF path to that board, "
+                f"not a bad frame (try the board nearest the radio, --bench-api)")
+    return ""
 
 
 def print_capture(res):
@@ -615,6 +640,8 @@ def test_aprs_dmr_position(radio, sdr_bench, pytestconfig, form):
     with aprs_session(radio) as s:
         s.set("via", VIAS["dmr"])
         s.set("dmr_dst", dst)
+        key = radio.link.cpkv_get(KEY_APRS_DMR_DST)     # where a CPS reads it; None: firmware without the key
+        assert key is None or int.from_bytes(key, "little") == dst, key
         s.set("dmr_udt", 1 if form == "udt" else 0)
         s.set("ambiguity", 0)       # a DMR report gets the ambiguity's blur (position_blur): the exact position here
         s.position()
@@ -664,6 +691,26 @@ def bench_frame(call, own, info=BENCH_RX_INFO):
     return src, [{"kind": "fsk", "hex": hexs, "bits": len(bits), "nrzi": True, "level": 1.0}]
 
 
+def _wait_rx_frame(radio, v0):
+    """Wait for the bench's frame decoded (aprs.rx_frames up) and print how the receive path took it. When it isn't
+    decoded, say how far the path got: no bits or a low peak is missing audio, bits with FCS errors or aborts a damaged
+    frame, src_lost audio the radio task read too late. FCS errors beside a decoded frame are one of the demodulator's
+    two paths failing: the audio has little margin"""
+    keys = ("aprs.rx_bits", "aprs.rx_hdlc_frames", "aprs.rx_fcs_errors", "aprs.rx_aborts", "aprs.rx_bad",
+            "aprs.rx_peak", "aprs.rx_src_blocks", "aprs.rx_src_lost")
+
+    def counts():
+        v = _aprs(radio)
+        return " ".join(f"{k}={_n(v0, k)}->{_n(v, k)}" for k in keys)
+    try:
+        v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
+                           sections=("aprs", "aprs_rx"), what="the bench's frame decoded")
+    except AssertionError:
+        raise AssertionError("no frame decoded: " + counts())
+    print("receive:", counts())
+    return v
+
+
 def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
     """The bench's frame on --fm-mhz, decoded in the FM VFO there (test_aprs_rx_on_air); mute: with Mute APRS audio
     on, as the APRS frequency's speaker is silent"""
@@ -692,14 +739,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
         print(f"bench: {done}")
-        try:
-            v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
-                               sections=("aprs", "aprs_rx"), what="the bench's frame decoded")
-        except AssertionError:
-            v = _aprs(radio)
-            raise AssertionError("no frame decoded: " + " ".join(
-                f"{k}={_n(v0, k)}->{_n(v, k)}" for k in ("aprs.rx_bits", "aprs.rx_hdlc_frames", "aprs.rx_fcs_errors",
-                                                         "aprs.rx_aborts", "aprs.rx_bad", "aprs.rx_peak")))
+        v = _wait_rx_frame(radio, v0)
         print(" ".join(f"{k}={_n(v0, k)}->{_n(v, k)}" for k in ("aprs.rx_frames", "aprs.rx_fcs_errors",
                                                                "aprs.rx_bad", "aprs.stations", "aprs.rx_peak")))
         assert _n(v, "aprs.rx_frames") == _n(v0, "aprs.rx_frames") + 1, f"one frame expected: {v}"
@@ -772,8 +812,7 @@ def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
         print(f"bench: {src}: {info}: {done}")
-        v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
-                           sections=("aprs",), what="the bench's frame decoded")
+        _wait_rx_frame(radio, v0)
         v = radio.wait_for(lambda x: x.get("aprs.msg_text") == text, timeout=2, sections=("aprs", "aprs_rx"),
                            what="the wrapped message kept")
         assert v.get("aprs.msg_from") == inner, f"the message isn't from the inner sender {inner}: {v}"

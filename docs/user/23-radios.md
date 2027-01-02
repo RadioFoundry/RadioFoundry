@@ -111,8 +111,9 @@ top on a screen that uses its bottom row, such as Quick settings): a bar of 16 s
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
-otherwise its lowest step is 1.
+and a PC can't set the volume. While such a radio transmits, the bar doesn't follow the knob: a turn made then shows
+just after the transmission ends. The bar goes down to 0 only where the bottom of the knob's travel is known to be
+silent; otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
 
@@ -274,6 +275,11 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 
 ### Verified on the DM-1701
 
@@ -472,6 +478,11 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
@@ -554,7 +565,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   available.
 - The GPS module is checked at start-up (it must answer within 5 s) and is then powered only while **Settings >
   Location > GPS** is on, which takes effect at once. Outdoors, the first fix took 17 to 51 seconds in three tests.
-- While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
+- While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different. The
+  receiver's low cut is off there for the decoder, so a station's sub-audible tone can be heard.
 - Air band AM receive is not implemented on the GD-88. FM broadcast receive works on the radio and covers 65 to
   108 MHz ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)).
 - No VOX yet: the board code that reads the microphone level isn't written.
@@ -738,6 +750,9 @@ If RadioFoundry finds data there it didn't write, it leaves it alone and keeps n
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
 
+While APRS listens, the receiver's low cut is off on the APRS frequency for the decoder, so a station's sub-audible
+tone can be heard.
+
 Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
 PPP link as ADPCM, with DMR and FM in both directions, checked on the radio. The standard installation leaves audio
 linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build.
@@ -853,6 +868,15 @@ The install needs no original firmware file: the image runs DMR as released. The
 model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
 
+The web installer can bring the radio's channels over. It reads them before the install, with the radio switched on
+normally, and lists what it can't keep. Check the channels after the install. A channel left in talkaround or reverse
+comes over the way the radio used it:
+
+- **Talkaround:** the channel transmits on its receive frequency, with its receive tone. Its separate transmit
+  frequency and tone aren't kept, so write them down before you install if you use the channel with a repeater.
+- **Reverse**, on a channel that transmits FM: the receive and transmit frequencies and tones stay swapped. To use the
+  channel with a repeater, swap them back in the Codeplug Editor.
+
 If an install stops part way, leave the radio on and connected, and run the same command again or select **Write
 Again**. If the radio was switched off, the radio seems dead: the screen stays dark and the computer doesn't find the
 radio. The update mode is still there. To start it:
@@ -915,6 +939,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
   A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
   data block ([DMR data](../spec/modem-sct.md)).
+- Your position goes into DMR calls ([Position in calls](09-dmr.md#position-in-calls)) only when the radio's DMR
+  chip runs a software version RadioFoundry knows to send it. With another version, and for the first moments after
+  power-on while the radio asks the chip, calls go out without your position. Talker alias and voice are unchanged.
 - With **Accept Invalid CRC** on, the AT-D578UV hears a DMR call from a system that alters the caller checksum only
   when the radio receives the call from its start. A call joined partway through stays silent until the next call,
   because the radio's DMR chip doesn't report such a call.
@@ -1176,6 +1203,8 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
+
+No TFTP in the default image: `CONFIG_TFTP` is off to make room. The Codeplug Editor still reads and writes the codeplug and the DMR ID database over the programming cable. To have it, build with `CONFIG_TFTP=y` and turn off another feature to make room.
 
 ## Planned radios
 
