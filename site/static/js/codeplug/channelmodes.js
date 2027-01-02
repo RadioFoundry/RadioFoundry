@@ -183,15 +183,15 @@ export function unitIdsSent(have, dmrId) {
 	}));
 }
 
-// The image's radio-wide unit IDs replaced by those of the radio (have: its bytes). A radio without one gets none:
+// The image's radio-wide unit IDs replaced by those of the radio (radio: its bytes). A radio without one gets none:
 // with the file's it would transmit another radio's ID. base: the bytes the image was opened from; an ID edited since
-// stays
-export function keepUnitIds(bytes, have, base = null) {
-	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes), was = base && unitIds(base);
+// stays, and so does one this radio had after an earlier write (held: the bytes written)
+export function keepUnitIds(bytes, radio, base = null, held = []) {
+	const area = decodeArea(bytes), own = unitIds(radio), now = unitIds(bytes), was = base && unitIds(base), had = held.map(unitIds);
 	if (area.state !== "valid") return;
 	let entries = area.entries;
 	for (const k of unitKinds()) {
-		if (own[k.token] === now[k.token] || (was && was[k.token] !== now[k.token])) continue;
+		if (own[k.token] === now[k.token] || (was && was[k.token] !== now[k.token]) || had.some((x) => x[k.token] === now[k.token])) continue;
 		const key = MODE_KEY.setting + k.id;
 		const v = k.module.settings.encode({ unitId: own[k.token] }, getValue(entries, key));
 		entries = v ? setValue(entries, key, v) : deleteValue(entries, key);
