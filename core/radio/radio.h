@@ -726,10 +726,10 @@ typedef enum {
 	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (with CONFIG_VFO: FM with CONFIG_FM, DMR with CONFIG_DMR)
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
-	VFO_COPY_KIND,		// a channel of a kind the VFO can't be (trunked, AES), or one not running in its kind's mode
+	VFO_COPY_KIND,		// a kind the VFO can't be (trunked, AES, NXDN ciphered or scrambled), or parked out of its mode
 } radio_vfo_copy_t;
 // Whether the VFO can take ch (the channel on view); implemented in radio_sm.c, safe to call from any task
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo);
+radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo);
 // The check on the shared view, then the request when it passes (the debug link); returns the check's answer
 radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact

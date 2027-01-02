@@ -1667,7 +1667,7 @@ static bool vfo_holds(uint8_t mode)
 	}
 }
 
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
+radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo)
 {
 	if (!VFO_AVAILABLE) {
 		return VFO_COPY_NO_VFO;
@@ -1679,6 +1679,12 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 	bool kind_ok = ch->kind == CODEPLUG_KIND_NONE || (ch->kind == CODEPLUG_KIND_P25 && ch->mode == RADIO_MODE_P25) ||
 		       (ch->kind == CODEPLUG_KIND_NXDN && ch->mode == RADIO_MODE_NXDN) ||
 		       (ch->kind == CODEPLUG_KIND_YSF && ch->mode == RADIO_MODE_YSF);
+#if CONFIG_NXDN
+	// Nor an NXDN channel that scrambles or enciphers: the VFO has neither and would send its voice in the clear
+	kind_ok = kind_ok && (ch->kind != CODEPLUG_KIND_NXDN || radio_nxdn_vfo_can(ch, number));
+#else
+	(void)number;
+#endif
 	if (!kind_ok) {
 		return VFO_COPY_KIND;
 	}
@@ -1708,7 +1714,7 @@ static void vfo_sfr_set(channel_t *c, uint8_t a)
 static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *c = &sm->view.ch;
-	if (radio_vfo_copy_check(c, sm->view.vfo) != VFO_COPY_OK) {
+	if (radio_vfo_copy_check(c, sm->view.channel_number, sm->view.vfo) != VFO_COPY_OK) {
 		return;
 	}
 	channel_t *v = &sm->vfo_ch;

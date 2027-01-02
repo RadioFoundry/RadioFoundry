@@ -187,7 +187,7 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 |---|---|---|
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_DMR`, or an FM channel without `CONFIG_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
-| A channel of a kind the VFO can't be (trunked, AES), or one of a kind not running in its mode (parked: the board or the band can't carry it) | "VFO: can't copy this channel" | REFUSED |
+| A channel of a kind the VFO can't be (trunked, AES, an NXDN channel that scrambles or enciphers), or one of a kind not running in its mode (parked: the board or the band can't carry it) | "VFO: can't copy this channel" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 

@@ -91,6 +91,8 @@ bool radio_nxdn_in_force(radio_nxdn_settings_t *out);
 // Radio task, Copy to VFO: channel ch at number's parameters become the settings (the VFO's); the unit ID and the
 // emergency bit stay
 void radio_nxdn_vfo_copy(const channel_t *ch, uint16_t number);
+// Whether channel ch at number can go to the VFO: not when its system scrambles or its tag enciphers
+bool radio_nxdn_vfo_can(const channel_t *ch, uint16_t number);
 
 // Radio task. begin: the board tuned in its digital mode, its DMR stack stopped; the audio stream starts. number: the
 // stored channel ch is (0: the VFO, or none): a live NXDN channel's tag gives the parameters, else the settings. False:

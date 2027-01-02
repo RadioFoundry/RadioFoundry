@@ -1419,7 +1419,7 @@ static void test_parked_kind(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE && hw.tx_calls == 0);
 	req(RREQ_PTT, 0);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) != VFO_COPY_OK);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) != VFO_COPY_OK);
 	// P25 trunked and NXDN the same where the board can't carry them (with their switches on or off), unknown ids too.
 	// A board that carries the mode runs it: test_p25_stored, test_nxdn_stored
 	static const uint8_t kinds[] = { CODEPLUG_KIND_P25_TRUNK, CODEPLUG_KIND_NXDN };
@@ -3062,7 +3062,7 @@ static void test_vfo_copy(void)
 	req(RREQ_ZONE_POS, 1);
 	req(RREQ_ZONE_POS, 0);
 	run(20);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OUT_OF_BAND);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_OUT_OF_BAND);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
 	req(RREQ_VFO_COPY, 0);
 	run(20);
@@ -3079,7 +3079,7 @@ static void test_vfo_copy(void)
 	run(20);
 	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_tone.type == TONE_NONE);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_UNAVAILABLE);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, true) == VFO_COPY_ALREADY);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, true) == VFO_COPY_ALREADY);
 	// The DTMF op (radio-features.md 3.7): a key's edges, refused unless a key would send now
 	CHECK(debuglink_is_feature_op(DL_OP_DTMF));
 	CHECK(debuglink_radio_feature_op(DL_OP_DTMF, (const uint8_t[]){ '5', 1 }, 2) == DL_ST_REFUSED);
@@ -3116,22 +3116,22 @@ static void test_vfo_copy(void)
 		channel_t c = sm.view.ch;
 		c.kind = CODEPLUG_KIND_DMR_TRUNK;
 		c.mode = RADIO_MODE_DMR;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_KIND);
 		c.kind = CODEPLUG_KIND_DMR_AES;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_KIND);
 		c.kind = CODEPLUG_KIND_P25_TRUNK;
 		c.mode = RADIO_MODE_P25;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_KIND);
 		c.kind = CODEPLUG_KIND_YSF;
 		c.mode = RADIO_MODE_DMR;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_KIND);
 		c.kind = CODEPLUG_KIND_NXDN;
 		c.mode = RADIO_MODE_FM;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_KIND);
 #if !CONFIG_YSF
 		c.kind = CODEPLUG_KIND_NONE;
 		c.mode = RADIO_MODE_YSF;
-		CHECK(radio_vfo_copy_check(&c, false) == VFO_COPY_NO_MODE);
+		CHECK(radio_vfo_copy_check(&c, 0, false) == VFO_COPY_NO_MODE);
 #endif
 	}
 	// An FM channel leaves the VFO's DMR values alone
@@ -3227,7 +3227,7 @@ static void test_vfo_copy_dmr(void)
 {
 	// Without the DMR VFO a DMR channel is refused, nothing changes
 	dmr_start(true);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_NO_MODE);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_NO_MODE);
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_NO_MODE);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
 	req(RREQ_VFO_COPY, 0);
@@ -5497,7 +5497,7 @@ void radio_req_p25_settings(const radio_p25_settings_t *s) { radio_p25_set_setti
 void radio_req_vfo_copy(void) { req(RREQ_VFO_COPY, 0); }
 radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&sm.view.ch, sm.view.vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, sm.view.vfo);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}
@@ -10415,7 +10415,7 @@ static void test_p25_vfo_copy(void)
 	req(RREQ_VFO, 0);
 	req(RREQ_ZONE_POS, 2);
 	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_P25);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OK);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_OK);
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
 	run(50);
 	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.kind == CODEPLUG_KIND_NONE &&
@@ -10436,7 +10436,7 @@ static void test_p25_vfo_copy(void)
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_ZONE_POS, 2);
 	CHECK(sm.view.ch.kind == CODEPLUG_KIND_P25 && sm.view.ch.mode != RADIO_MODE_P25);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_KIND);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_KIND);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
 	run(50);
 	CHECK(!sm.view.vfo && sm.view.channel_number == 3);
@@ -13074,6 +13074,20 @@ static void test_nxdn_vfo_copy(void)
 	      !(sm.view.nxdn.flags & RADIO_NXDN_9600));
 	req(RREQ_MODE, RADIO_MODE_FM);
 	req(RREQ_VFO, 0);
+	// One that enciphers, or whose system scrambles, stays on the channel: the VFO would send its voice in the clear
+	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_NXDN);
+	stored_nxdn[3].tx_cipher = NXDN_CIPHER_AES;
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_KIND);
+	stored_nxdn[3].tx_cipher = NXDN_CIPHER_SCRAMBLE;
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_KIND);
+	stored_nxdn[3].tx_cipher = NXDN_CIPHER_NONE;
+	{
+		channel_t c = sm.view.ch;
+		c.system = 1;
+		CHECK(radio_vfo_copy_check(&c, 3, false) == VFO_COPY_KIND);
+	}
+	run(50);
+	CHECK(!sm.view.vfo);
 	nxdn_defaults();
 	settings_defaults(settings_begin());
 	settings_end(now);
@@ -13931,7 +13945,7 @@ static void test_ysf_vfo_copy(void)
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_YSF);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OK);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_OK);
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
 	run(200);
 	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && hw.rx_hz == 446100000 &&

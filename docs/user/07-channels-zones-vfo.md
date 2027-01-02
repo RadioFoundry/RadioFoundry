@@ -265,8 +265,8 @@ key "Copy to VFO", on a press or a hold.
 - Not copied: the RX group list, the privacy key, roaming, the data and emergency settings, and the squelch level.
   The VFO uses the radio's own values for these.
 - A channel the VFO can't hold is refused with a short message and nothing changes: a DMR channel on a radio build
-  whose VFO is FM only (or the other way round), a frequency outside the radio's bands, or a trunked or AES channel
-  ("VFO: can't copy this channel").
+  whose VFO is FM only (or the other way round), a frequency outside the radio's bands, a trunked or AES channel, or
+  an NXDN channel that scrambles or encrypts ("VFO: can't copy this channel").
 - In the VFO the same key says "Already in VFO".
 
 ### Typing a frequency

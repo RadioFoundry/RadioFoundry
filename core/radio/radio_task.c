@@ -834,7 +834,7 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	radio_vfo_copy_t r = VFO_COPY_NO_VFO;
 	if (view_lock != NULL) {
 		xSemaphoreTake(view_lock, portMAX_DELAY);
-		r = radio_vfo_copy_check(&shared_view.ch, shared_view.vfo);
+		r = radio_vfo_copy_check(&shared_view.ch, shared_view.channel_number, shared_view.vfo);
 		xSemaphoreGive(view_lock);
 	}
 	if (r == VFO_COPY_OK) {

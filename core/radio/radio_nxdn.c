@@ -314,6 +314,14 @@ bool radio_nxdn_in_force(radio_nxdn_settings_t *out)
 	return true;
 }
 
+bool radio_nxdn_vfo_can(const channel_t *ch, uint16_t number)
+{
+	nxdn_conv_cfg_t cc;
+
+	return ch->system == CODEPLUG_SYSTEM_NONE &&
+	       (number == 0 || !nxdn_conv_load(number, ch, &cc) || cc.tx_cipher == NXDN_CIPHER_NONE);
+}
+
 void radio_nxdn_vfo_copy(const channel_t *ch, uint16_t number)
 {
 	nxdn_engine_cfg_t c;
