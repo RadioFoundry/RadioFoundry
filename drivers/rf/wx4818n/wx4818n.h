@@ -147,7 +147,7 @@ uint16_t wx4818n_sub_level(uint16_t level, bool wide);
 // The factory's transmit words for a channel (WX4818N_CAL_*): the drive for hz's band and the tone's level, one
 // octave up on a 25 kHz channel. Every board keying the chip from those words picks them here
 void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, uint16_t *drive, uint16_t *level);
-// The analog microphone level (0x10 = 0xA380 | word) and the transmit audio words (0x11 = 0, 0x18 = 0x0068); digital
+// The analog microphone level (0x10 = 0xA380 | word) and the transmit audio words (0x11 = 0x041A, 0x18 = 0x0068); digital
 // transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // The line's input words: gain at its linear top (0x10), the line input (0x11), 0x18 bit 13 around the voice filters
@@ -158,7 +158,7 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // What a board's line input changes besides 0x10, 0x11 and 0x18 (zero: nothing)
 typedef struct {
 	uint16_t mic_word;	// 0x10 when the line goes off; 0 keeps the line word (its gain settles over hundreds of ms)
-	bool digital_bit;	// 0x19 bit 2 with the line, the analog word without it
+	bool digital_bit;	// 0x19 bits 2 and 5 with the line, the voice's word without it
 	uint16_t r30_line;	// 0x30 with the line and without it; 0 leaves 0x30 alone
 	uint16_t r30_mic;
 } wx4818n_line_t;
