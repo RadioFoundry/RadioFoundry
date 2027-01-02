@@ -12,10 +12,11 @@
 #define BL_CH		3u
 #define BL_HZ		10000u	// well above flicker, within what the backlight's switch follows
 #define BL_STEPS	1000u
-// Duty where the panel first reads (1 %), where 10 % sits, and 90 %: above about 400 it looks almost as bright as full
+// Duty per 10 % of brightness. The light starts near 170 and the eye sees it by ratio, so the duty above that rises
+// by one factor a step: 10 % at 210 (the least a user wants), 100 % full. Below 10 % (the idle dim) down to 180, the
+// least that reads
 #define BL_FLOOR	180u
-#define BL_10		200u
-#define BL_90		400u
+static const uint16_t bl_steps[10] = { 210, 226, 248, 280, 324, 386, 472, 593, 763, BL_STEPS };
 
 static bool ready;
 static bool bl_pwm;	// the timer took the pin: else the level is only on or off
@@ -33,19 +34,19 @@ static void bl_raw(uint16_t v)
 
 static uint16_t bl_raw_now(void) { return bl_duty; }
 
-// The level as the eye sees it: 1-10 % from the floor, 10-90 % across the range that visibly changes, the rest to full
 static uint16_t bl_duty_of(uint8_t pct)
 {
 	if (pct == 0u) {
 		return 0;
 	}
+	if (pct > 100u) {
+		pct = 100u;
+	}
 	if (pct <= 10u) {
-		return (uint16_t)(BL_FLOOR + (BL_10 - BL_FLOOR) * (pct - 1u) / 9u);
+		return (uint16_t)(BL_FLOOR + (bl_steps[0] - BL_FLOOR) * (pct - 1u) / 9u);
 	}
-	if (pct <= 90u) {
-		return (uint16_t)(BL_10 + (BL_90 - BL_10) * (pct - 10u) / 80u);
-	}
-	return (uint16_t)(BL_90 + (BL_STEPS - BL_90) * ((pct > 100u ? 100u : pct) - 90u) / 10u);
+	uint8_t i = (uint8_t)(pct / 10u - 1u), r = (uint8_t)(pct % 10u);
+	return r == 0u ? bl_steps[i] : (uint16_t)(bl_steps[i] + (bl_steps[i + 1u] - bl_steps[i]) * r / 10u);
 }
 
 void d168uv_backlight(uint8_t percent)
