@@ -397,12 +397,12 @@ msgstr "已输完：OK 或 # 调谐"
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_ON"
 msgid "Digital monitor on"
-msgstr "数字监听开"
+msgstr "监听开"
 
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_OFF"
 msgid "Digital monitor off"
-msgstr "数字监听关"
+msgstr "监听关"
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "LOCK_HINT_HOLD_STAR"
@@ -1422,7 +1422,7 @@ msgstr "正在断开"
 #: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "HINT_OK_CHANGE_BACK"
 msgid "OK change  Back"
-msgstr "OK 改  返回"
+msgstr "OK 编辑  返回"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_ROW_SEARCH_AGAIN"
@@ -1757,12 +1757,12 @@ msgstr "在 A 通话"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_A"
 msgid "Change A"
-msgstr "改 A"
+msgstr "编辑 A"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_B"
 msgid "Change B"
-msgstr "改 B"
+msgstr "编辑 B"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CALLER"
@@ -2977,7 +2977,7 @@ msgstr "空信道"
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHANGE_HOLD_OK_SAVE"
 msgid "{OK change  hold OK save  Back|OK change  hold OK save}"
-msgstr "{OK 改  长按 OK 保存  返回|OK 改  长按 OK 保存}"
+msgstr "{OK 编辑  长按 OK 保存  返回|OK 编辑  长按OK保存}"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_HINT_TUNE"
@@ -3167,7 +3167,7 @@ msgstr "所有信道已在其中"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_VALUE_IN"
 msgid "In"
-msgstr "在"
+msgstr "已加入"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_RENAME"
@@ -4947,7 +4947,7 @@ msgstr "麦克风 AGC：本版本无"
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMON_NOT_IN_BUILD"
 msgid "Digital monitor: not in this build"
-msgstr "数字监听：本版本无"
+msgstr "监听：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TALKER_ALIAS_NOT_IN_BUILD"
@@ -6037,7 +6037,7 @@ msgstr "漫游"
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_DMON"
 msgid "DMon"
-msgstr "数听"
+msgstr "监听"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"
@@ -6062,7 +6062,7 @@ msgstr "松开 PTT 停止"
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
-msgstr "MON：数字监听"
+msgstr "MON：监听"
 
 #: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
@@ -6087,7 +6087,7 @@ msgstr "# 来电方  返回 结束回复"
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_DMON"
 msgid "Digital monitor  Back off"
-msgstr "数字监听  返回 关闭"
+msgstr "监听  返回 关闭"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_UNSAVED"
@@ -6277,7 +6277,7 @@ msgstr "{双守候|双守}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_WIDTH"
 msgid "Width"
-msgstr "宽度"
+msgstr "带宽"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_BRIGHT"
@@ -6292,12 +6292,12 @@ msgstr "{时隙|时隙}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_COLOR"
 msgid "Color"
-msgstr "颜色"
+msgstr "色码"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DMON"
 msgid "{Digital monitor|DMon}"
-msgstr "{数字监听|数听}"
+msgstr "{监听|监听}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"
@@ -6372,7 +6372,7 @@ msgstr "快捷"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT"
 msgid "1-9 change  Hold OK save"
-msgstr "1-9 更改  长按 OK 保存"
+msgstr "1-9 编辑  长按OK保存"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_ALL_SETTINGS"

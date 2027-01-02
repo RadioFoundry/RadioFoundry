@@ -873,6 +873,67 @@ static void test_scan_wait(void)
 }
 
 #if CONFIG_LANG_ZH
+// The top and bottom inked rows of a text drawn at the frame's top left
+static void cjk_ink_rows(const font_t *f, const char *s, bool latin_metrics, int *top, int *bot)
+{
+	gfx_clear(0);
+	if (latin_metrics)
+		gfx_text_latin_metrics(f, 0, 0, s, 1);
+	else
+		gfx_text(f, 0, 0, s, 1);
+	*top = -1;
+	*bot = -1;
+	for (int y = 0; y < f->h; y++)
+		for (int x = 0; x < gfx_width(); x++)
+			if (gfx_get_pixel(x, y) != 0) {
+				if (*top < 0)
+					*top = y;
+				*bot = y;
+			}
+}
+
+// Latin metrics (docs/spec/ui.md 2.5): a CJK glyph on a cell at least 16 px high keeps its 16 rows and centers on
+// the font's digits and capitals; gfx_text_latin_metrics gives the same rows, where a short cell would clip
+static void test_cjk_latin_metrics(void)
+{
+	const font_t *fonts[] = { &font_12x24, &font_8x16 };
+	for (size_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
+		const font_t *f = fonts[i];
+		int dtop, dbot, ctop, cbot, mtop, mbot;
+		cjk_ink_rows(f, "0", false, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);	// 信: ink fills its 16 rows
+		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &mtop, &mbot);
+		CHECK(dtop >= 0 && ctop >= 0 && cbot < f->h);
+		CHECK(ctop == mtop && cbot == mbot);
+		CHECK(cbot - ctop == CJK_FONT_H - 1);
+		int cent = (ctop + cbot) - (dtop + dbot);
+		CHECK(cent >= -2 && cent <= 2);
+	}
+#if CONFIG_FONT_BIG
+	// Lists and Quick tiles: the 9x18 label font and the 12x24 value font, all 16 rows centered on '0'
+	const font_t *quick_fonts[] = { &font_9x18, &font_12x24 };
+	for (size_t i = 0; i < sizeof quick_fonts / sizeof quick_fonts[0]; i++) {
+		const font_t *f = quick_fonts[i];
+		int dtop, dbot, ctop, cbot;
+		cjk_ink_rows(f, "0", true, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);
+		CHECK(cbot - ctop == CJK_FONT_H - 1);
+		int cent = (ctop + cbot) - (dtop + dbot);
+		CHECK(cent >= -1 && cent <= 1);
+	}
+#endif
+#if CONFIG_FONT_XL
+	// Large Home channel names: digits taller than 16 rows stretch the glyph to match them
+	{
+		const font_t *f = &font_16x32;
+		int dtop, dbot, ctop, cbot;
+		cjk_ink_rows(f, "0", false, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);
+		CHECK(ctop == dtop && cbot == dbot);
+	}
+#endif
+}
+
 // A CJK catalog's text (CONFIG_LANG_ZH): UTF-8 decoded one character at a time, 16 px a character, widths in pixels, and
 // a cut that keeps whole characters (docs/spec/ui.md 2.5, core/ui/cjk_font.h)
 static void test_cjk_text(void)
@@ -1210,6 +1271,7 @@ int main(void)
 	render_set("128x64");
 #if CONFIG_LANG_ZH
 	test_cjk_text();
+	test_cjk_latin_metrics();
 	test_cjk_layout();
 #endif
 

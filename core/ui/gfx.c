@@ -598,7 +598,8 @@ size_t gfx_text_alt(const char *s, int level, char *out, size_t cap, bool *more)
 // sequence is UTF-8: a Chinese catalog has nothing below U+0800, so every other byte is one character the Latin font
 // draws (ASCII, one of font.h's glyphs, or a Latin-1 letter: a channel name, a received message and the Spanish and
 // Italian catalogs are Latin-1, and must not turn into boxes in a build with the CJK face). A CJK glyph is 16 px wide,
-// the height of the 8x16 font, and sits at the bottom of the cell so it shares the Latin baseline.
+// the height of the 8x16 font, and sits at the bottom of the cell so it shares the Latin baseline (gfx_text centers it
+// on the digit rows when the cell is at least 16 px high).
 uint32_t gfx_utf8_next(const char *s, int *len)
 {
 	return name_utf8_next(s, len);
@@ -623,8 +624,11 @@ static int text_w(const font_t *f, const char *s)
 }
 #endif
 
-static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool opaque, color_t bg)
+static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool opaque, color_t bg, bool latin_cjk)
 {
+#if !CONFIG_LANG_ZH
+	(void)latin_cjk;
+#endif
 	char first[ALT_TEXT_MAX];
 	if (strchr(s, TEXT_ALT_OPEN[0])) {
 		bool more;
@@ -652,15 +656,37 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 			gfx_fill(x, y, adv, f->h, bg);
 		const uint8_t *g;
 		int top = 0, rows = 0;
+		bool scale_cjk = false;
 		if (cp > 0xFF) {
 			g = cjk_font_glyph(cp);
-			top = f->h - CJK_FONT_H;	// the bottom of the cell: on the Latin baseline
-			rows = CJK_FONT_H;
-			if (top < 0) {			// a cell shorter than the glyph (a layout that must not hold Chinese): clip it to the cell
-				rows += top;		// top is negative: the rows above the cell go
-				if (g != NULL)
-					g += (size_t)(CJK_FONT_H - rows) * CJK_FONT_ROW_BYTES;
-				top = 0;
+			int dtop = 0, drows = 0;
+			bool digit_rows = g != NULL && font_glyph(f, '0', &dtop, &drows) != NULL && drows > 0;
+			if (digit_rows && (latin_cjk || f->h >= CJK_FONT_H)) {
+				if (f->h >= CJK_FONT_H && drows <= CJK_FONT_H) {
+					// keep the 16 glyph rows, centered on the rows '0' inks, so Chinese is not made shorter
+					// than the face drawn at the cell's bottom; shift within the cell only where it fits
+					top = dtop + (drows - CJK_FONT_H) / 2;
+					if (top < 0)
+						top = 0;
+					if (top > f->h - CJK_FONT_H)
+						top = f->h - CJK_FONT_H;
+					rows = CJK_FONT_H;
+				} else {
+					// a digit taller than the 16 px glyph, or a short cell that only gfx_text_latin_metrics
+					// handles: stretch to the digit rows
+					top = dtop;
+					rows = drows;
+					scale_cjk = true;
+				}
+			} else {
+				top = f->h - CJK_FONT_H;	// the bottom of the cell: on the Latin baseline
+				rows = CJK_FONT_H;
+				if (top < 0) {			// a cell shorter than the glyph (a layout that must not hold Chinese): clip it to the cell
+					rows += top;		// top is negative: the rows above the cell go
+					if (g != NULL)
+						g += (size_t)(CJK_FONT_H - rows) * CJK_FONT_ROW_BYTES;
+					top = 0;
+				}
 			}
 			if (g == NULL)
 				gfx_rect(x + 1, y + 1, adv - 2, f->h - 2, fg);	// no glyph: a box
@@ -671,17 +697,19 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 		}
 		if (g != NULL) {
 			int bytes = cp > 0xFF ? CJK_FONT_ROW_BYTES : (f->w * f->bpp + 7) / 8;
+			const uint8_t *row_g = g, *orig_g = g;
 			for (int r = 0; r < rows; r++, g += bytes) {
 				int yy = py + top + r;
 				if (yy < clip_y0 || yy >= clip_y1)
 					continue;
+				row_g = scale_cjk ? orig_g + (size_t)((2 * r + 1) * CJK_FONT_H / (2 * rows)) * CJK_FONT_ROW_BYTES : g;
 				for (int col = 0; col < adv; col++) {
 #if CONFIG_FONT_AA
 					unsigned a = (cp <= 0xFF && f->bpp == 2) ?
 						     (g[col >> 2] >> (6 - 2 * (col & 3))) & 3u :
-						     (g[col >> 3] & (0x80u >> (col & 7))) ? 3u : 0;
+						     (row_g[col >> 3] & (0x80u >> (col & 7))) ? 3u : 0;
 #else
-					unsigned a = (g[col >> 3] & (0x80u >> (col & 7))) ? 3u : 0;
+					unsigned a = (row_g[col >> 3] & (0x80u >> (col & 7))) ? 3u : 0;
 #endif
 					int xx = px + col;
 					if (a == 0 || xx < clip_x0 || xx >= clip_x1)
@@ -751,12 +779,17 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 
 int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg)
 {
-	return text(f, x, y, s, fg, false, 0);
+	return text(f, x, y, s, fg, false, 0, false);
+}
+
+int gfx_text_latin_metrics(const font_t *f, int x, int y, const char *s, color_t fg)
+{
+	return text(f, x, y, s, fg, false, 0, true);
 }
 
 int gfx_text_bg(const font_t *f, int x, int y, const char *s, color_t fg, color_t bg)
 {
-	return text(f, x, y, s, fg, true, bg);
+	return text(f, x, y, s, fg, true, bg, false);
 }
 
 int gfx_text_width(const font_t *f, const char *s)
