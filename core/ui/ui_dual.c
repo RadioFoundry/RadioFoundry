@@ -27,6 +27,9 @@
 #include "ysf/ysf_codeplug.h"
 #endif
 #include "radio/radio_bands.h"
+#if CONFIG_SFR
+#include "radio/radio_sfr.h"
+#endif
 
 // The modes with a squelch code of their own in a pane, where FM has the tone and DMR the slot
 #define DUAL_CODE	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
@@ -360,6 +363,9 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+#if CONFIG_SFR
+	p->sfr_rpt = sfrRoleIsRepeater(radio_sfr_role(&ui_tmp_ch));
+#endif
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF) {
@@ -509,6 +515,10 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->dmr.target_id = s->target_id;
 	memcpy(v->dmr.target_name, s->target_name, sizeof v->dmr.target_name);
 	v->dmr.reply_active = false;	// the reply window is the tuned channel's
+#if CONFIG_SFR
+	v->dmr.sfr_role = radio_sfr_role(&s->ch);
+	v->dmr.sfr_inbound = v->dmr.sfr_role != SFR_ROLE_OFF && (s->ch.sfr_a & SFR_CHANNEL_A_INBOUND_TS2) != 0;
+#endif
 #endif
 }
 
@@ -655,6 +665,24 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 	return false;
 }
 
+// The toast text (NULL: none) about pane i. A repeater channel doesn't repeat while the watch runs (docs/spec/sfr.md 4),
+// which nothing else on Home shows, so that is said instead
+static void toast_pane(uint8_t i, const char *text)
+{
+#if CONFIG_SFR
+	if (dual()->pane[i].sfr_rpt)
+		text = TR(DUAL_TOAST_SFR_OFF, "SFR off in dual watch");
+#endif
+	(void)i;
+	if (text != NULL)
+		ui_toast(text);
+}
+
+static void toast_on(void)
+{
+	toast_pane(dual()->pane[1].sfr_rpt, TR(DUAL_TOAST_ON, "Dual watch on"));	// B when it is a repeater, else A
+}
+
 bool ui_dual_start(const ui_dual_ref_t *b)
 {
 	ui_dual_t *d = dual();
@@ -683,7 +711,7 @@ bool ui_dual_start(const ui_dual_ref_t *b)
 	}
 	b_known = true;
 	watch_on(d);
-	ui_toast(TR(DUAL_TOAST_ON, "Dual watch on"));
+	toast_on();
 	return true;
 }
 
@@ -804,6 +832,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 	d->calls = keep;
 	pane_fill(pane);
 	state_save();
+	toast_pane(pane, NULL);
 }
 
 // Pane `pane` becomes r (a channel of any zone, or the VFO); starts the watch when it is off. False (with a toast)
@@ -884,6 +913,7 @@ static void step_selected(int dir)
 		*r = old;
 		return;
 	}
+	ui_st.toast = NULL;	// it can be about the channel left (toast_pane)
 	pane_changed(d->sel, &old);
 }
 
@@ -964,7 +994,7 @@ static bool zone_enter_first(uint16_t zi)
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
 	sb_str(&b, z->name);
-	if (ref_same(&r, &ref[d->sel]) || set_pane(d->sel, &r))
+	if (ref_same(&r, &ref[d->sel]) || (set_pane(d->sel, &r) && !d->pane[d->sel].sfr_rpt))
 		ui_toast(msg);
 	return true;
 }
@@ -1262,7 +1292,7 @@ static bool resume_poll(ui_dual_t *d, const radio_view_t *v)
 	started_ms = ui_st.now_ms;
 	b_known = true;
 	watch_on(d);
-	ui_toast(TR(DUAL_TOAST_ON, "Dual watch on"));
+	toast_on();
 	return true;
 }
 
@@ -1280,7 +1310,7 @@ static bool adopt_poll(ui_dual_t *d, const radio_view_t *v)
 	b_known = true;
 	started_ms = ui_st.now_ms;
 	watch_on(d);
-	ui_toast(TR(DUAL_TOAST_ON, "Dual watch on"));
+	toast_on();
 	return true;
 }
 
@@ -1295,13 +1325,13 @@ bool ui_dual_vfo_key(void)
 	if (!ref[sel].vfo) {
 		ui_dual_ref_t vfo = vfo_for(sel);
 		if (set_pane(sel, &vfo))
-			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
+			toast_pane(sel, sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
 		return true;
 	}
 	if (chan_ok[sel] && !ref_same(&chan[sel], &ref[!sel])) {
 		ui_dual_ref_t r = chan[sel];
 		if (set_pane(sel, &r))
-			ui_toast(TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
+			toast_pane(sel, TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
 		return true;
 	}
 	zone_to(ui_view()->zone_index, 1);	// the first channel of the last zone that isn't the other one

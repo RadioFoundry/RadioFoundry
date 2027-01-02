@@ -26,12 +26,7 @@ uint8_t radio_sfr_channel(const channel_t *ch, sfrConfig_t *cfg)
 	sfrChannelSettings_t s;
 
 	memset(cfg, 0, sizeof(*cfg));	// SFR_ROLE_OFF reads as a cleared configuration (the view's inbound slot)
-	if (ch->mode != RADIO_MODE_DMR || !sfrChannelDecode(ch->sfr_flag1, ch->sfr_a, ch->sfr_b, &s)) {
-		return SFR_ROLE_OFF;
-	}
-	// One frequency: a repeater needs it to send on; a user may have no TX frequency (receive only)
-	bool simplex = ch->tx_hz == ch->rx_hz || (ch->tx_hz == 0 && sfrRoleIsUser(s.role));
-	if (!simplex || (sfrRoleIsRepeater(s.role) && ch->rx_only)) {
+	if (radio_sfr_role(ch) == SFR_ROLE_OFF || !sfrChannelDecode(ch->sfr_flag1, ch->sfr_a, ch->sfr_b, &s)) {
 		return SFR_ROLE_OFF;
 	}
 	uint32_t tot15 = (ch->tot_s + 14u) / 15u;

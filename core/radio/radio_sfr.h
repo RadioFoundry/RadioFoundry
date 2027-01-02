@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Standalone SFR (CONFIG_SFR, docs/spec/sfr.md 4): what a channel's SFR settings make of it. A repeater role hands the
 // modem to a single frequency repeater (core/dmr/sfrRunner.c) instead of the call stack, with no host; a user role
-// is the call stack's SFR user mode (dmr_call_config_t.sfr_user). The radio task calls everything here.
+// is the call stack's SFR user mode (dmr_call_config_t.sfr_user). The radio task calls everything here, and the UI calls
+// radio_sfr_role() too.
 #ifndef RADIO_SFR_H
 #define RADIO_SFR_H
 
@@ -16,8 +17,12 @@
 // Modem events between the driver's task and the radio task (power of two): two per slot at most, taken every tick
 #define RADIO_SFR_EVQ_DEPTH	8
 
-// The channel's SFR role (sfrRole_t, SFR_ROLE_OFF without one) and its run configuration. A role needs a simplex
-// channel (RX = TX, or no TX frequency for a user), else it is off. The VFO's role is in its channel_t too
+// The channel's SFR role (sfrRole_t, SFR_ROLE_OFF without one). A role needs a simplex channel (RX = TX, or no TX
+// frequency for a user) of a kind that runs as conventional DMR, else it is off: a P25, NXDN or YSF channel's record
+// says DMR too. The VFO's role is in its channel_t too. The UI asks it of a channel the receiver isn't on
+uint8_t radio_sfr_role(const channel_t *ch);
+
+// That role and its run configuration (cleared without a role)
 uint8_t radio_sfr_channel(const channel_t *ch, sfrConfig_t *cfg);
 
 // The call stack's SFR user settings from a user role's configuration: the inbound slot (1 or 2), the sync our bursts

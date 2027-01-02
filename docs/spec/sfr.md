@@ -24,7 +24,7 @@ the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for ea
 | Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, PI header hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
 | Runner | `core/dmr/sfrRunner.c` | the repeater roles on any modem behind `hal_dmr_modem_t`: received bursts filtered and fed to the engine, the outbound slot kept fed, an optional uplink to a host |
 | MMDVM SFR | `core/hotspot/hotspotSfr.c` | the MMDVM extension (version suffix, status flag 0x80, the space bytes, 108 extra status bytes, command 0xD5) and `hotspot.c`'s other mode (`hotspot_alt_t`) |
-| Standalone SFR | `core/radio/radio_sfr.c`, `core/radio/radio_sm.c`, `core/dmr/call/dmr_call.c` | a channel's role from its codeplug bytes; the repeater roles run the runner instead of the call stack; the user roles are the call stack's SFR user mode |
+| Standalone SFR | `core/radio/radio_sfr.c`, `core/radio/radio_sfr_role.c`, `core/radio/radio_sm.c`, `core/dmr/call/dmr_call.c` | a channel's role from its codeplug bytes; the repeater roles run the runner instead of the call stack; the user roles are the call stack's SFR user mode |
 
 The HR_C6000 glue in `drivers/modem/hrc6000/sfr_glue/` is not built; it documents what a driver
 level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra status bytes' layout.
@@ -137,8 +137,9 @@ headers, and the gap left two placeholders queued ahead of the voice (gotchas 14
 A channel's role comes from its codeplug bytes (`sfrChannelDecode`, `docs/spec/open-firmware-cps.md` 7.3.3: flag 1
 bit 1, SFR bytes A and B; the CPS keeps them as read, the Codeplug Editor sets them). `codeplug.c` hands them to the
 core as read (`channel_t.sfr_flag1 / sfr_a / sfr_b`); `radio_sfr_channel()` turns them into a role and an
-`sfrConfig_t`. A role needs one frequency: RX = TX (a user may have no TX frequency). On a two-frequency channel the
-bytes are ignored and the channel is an ordinary one.
+`sfrConfig_t`. A role needs one frequency: RX = TX (a user may have no TX frequency). It also needs a channel that runs
+as conventional DMR: a P25, NXDN, YSF or trunked channel can keep the bytes of the channel it was made from. On any
+other channel the bytes are ignored and the channel is an ordinary one.
 
 The VFO has a role of its own: byte A only, stored per VFO in the settings (`vfo_sfr`, `vfo2_sfr`,
 [settings-store.md](settings-store.md) 3), with no byte B, so the outbound color code is the VFO's color code. It is
@@ -213,8 +214,9 @@ Not built: the HR_C6000 driver level parts (raw RX RAM classification, `sfrRawCl
 command 0xD5); a setting on the radio for a channel's role (the Codeplug Editor sets it; the VFO's is set on the radio,
 above), and the framing and hang time of the VFO's role on the radio (the debug link sets them). On the radio, Tools >
 Single-freq repeater shows the
-channel's role, slots and the repeater's state, and a repeater channel's Home screen says "SFR repeater" or "Repeating"
-where a DMR channel shows its talk target.
+channel's role, slots and the repeater's state, or why it is off (dual watch, a scan, transmit not allowed), and a
+repeater channel's Home screen says "SFR repeater" or "Repeating" where a DMR channel shows its talk target. Dual watch
+says that the repeater is off when it starts with a repeater channel as A or B, or when one is picked while it runs.
 
 A two-frequency repeater made of two radios is the split duplex extension (`split-duplex.md`, `CONFIG_HOTSPOT_SPLIT`),
 not the SFR: it registers in mmdvm.c and hotspot.c ahead of the SFR (a priority extension), so while a split role
@@ -227,7 +229,7 @@ is active the SFR stays off, and without a role the SFR works exactly as describ
   stream, RF priority, echo, late entry, DMR_LOST1, command 0xD5, DMR_ABORT, back to simplex),
   `tests/host/dmrCallTest.c` test_sfr_user (both copies played once, the talker fading out, TX slot, sync and timing,
   ERDM color code), `tests/host/radioCoreTest.c` test_sfr_roles (the repeater role from the codeplug bytes repeats a
-  call on TS2, PTT refused, hotspot mode and a scan take over and give it back, the keying refused, TX inhibit,
+  call on TS2, PTT refused, hotspot mode, a scan and dual watch take over and give it back, the keying refused, TX inhibit,
   two-frequency channel refused; the user role's TX slot and sync), test_sfr_cwid (the ID schedule and callsign, an ID
   after a call in FM on the channel's frequency, the role back after it, a retune cutting it, no callsign);
   `tests/host/roamTest.c` (the `sfr_cwid` bits stored and clamped).

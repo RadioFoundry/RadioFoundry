@@ -20,10 +20,10 @@ const uint8_t SFR_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0x
 static const uint16_t HANG_MS[SFR_HANG_NUM] = { 1000, 2000, 4000, 0 };
 
 #define FLAG1_ENABLED				SFR_CHANNEL_FLAG1_ENABLED
-#define A_ROLE_MASK					0x07
+#define A_ROLE_MASK					SFR_CHANNEL_A_ROLE
 #define A_FRAMING_SHIFT				3
 #define A_FRAMING_MASK				0x03
-#define A_INBOUND_TS2				0x20
+#define A_INBOUND_TS2				SFR_CHANNEL_A_INBOUND_TS2
 #define A_HANG_SHIFT				6
 #define B_OUTBOUND_CC_SET			0x80
 
@@ -36,13 +36,7 @@ bool sfrChannelDecode(uint8_t flag1, uint8_t byteA, uint8_t byteB, sfrChannelSet
 		return false;
 	}
 
-	s->role = byteA & A_ROLE_MASK;
-
-	if (s->role >= SFR_ROLE_NUM_STORED)
-	{
-		s->role = SFR_ROLE_OFF;// not a value this firmware wrote
-	}
-
+	s->role = sfrChannelRole(flag1, byteA);
 	s->framing = (byteA >> A_FRAMING_SHIFT) & A_FRAMING_MASK;
 	s->inboundSlot = ((byteA & A_INBOUND_TS2) != 0) ? 1 : 0;
 	s->hangIndex = byteA >> A_HANG_SHIFT;

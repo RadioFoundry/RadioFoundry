@@ -39,6 +39,7 @@
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
 //   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
+//   chsfr:<n>,<a>       channel n on one frequency in DMR with the SFR byte A (sfr.h; 0 = current channel)
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
@@ -114,6 +115,9 @@
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
+#if CONFIG_SFR
+#include "radio/radio_sfr.h"
+#endif
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/dmr_iddb.h"
 #if CONFIG_P25
@@ -1440,18 +1444,26 @@ static uint32_t vfo_rx_hz = 146520000, vfo_tx_hz = 146520000;
 static subtone_t vfo_rx_tone, vfo_tx_tone;
 static uint32_t vfo_talk;
 static bool vfo_talk_private;
+static uint8_t vfo_sfr;		// its SFR byte A (radio_sm.c vfo_sfr_set)
+static void sfr_bytes(channel_t *c, uint8_t a)
+{
+	c->sfr_flag1 = a != 0 ? 0x02u : 0;
+	c->sfr_a = a;
+	c->sfr_b = 0;
+}
 // The other VFO (dual watch gives each channel its own), swapped with the ones above by sim_vfo_use
 typedef struct {
 	uint8_t mode, cc, ts, bw;
 	uint32_t rx_hz, tx_hz, talk;
 	subtone_t rx_tone, tx_tone;
 	bool talk_private;
+	uint8_t sfr;
 } sim_vfo_t;
 static sim_vfo_t vfo_other;
 static void sim_vfo_get(sim_vfo_t *o)
 {
 	*o = (sim_vfo_t){ vfo_mode, vfo_cc, vfo_ts, vfo_bw, vfo_rx_hz, vfo_tx_hz, vfo_talk, vfo_rx_tone, vfo_tx_tone,
-			  vfo_talk_private };
+			  vfo_talk_private, vfo_sfr };
 }
 static void sim_vfo_use(uint8_t idx)
 {
@@ -1479,6 +1491,7 @@ static void sim_vfo_use(uint8_t idx)
 	vfo_rx_tone = t.rx_tone;
 	vfo_tx_tone = t.tx_tone;
 	vfo_talk_private = t.talk_private;
+	vfo_sfr = t.sfr;
 	view.vfo_index = idx;
 }
 static uint8_t sim_sel;
@@ -1496,6 +1509,12 @@ static void changed(void)
 	view.vfo_step_hz = sim_step == 833 ? 8333u : sim_step > 0 ? (uint32_t)sim_step * 10u :
 			   view.ch.bw == RADIO_BW_25K ? 25000u : 12500u;
 	view.vfo_step_auto = sim_step == 0;
+#if CONFIG_SFR
+	// The tuned channel's role; a repeater runs unless a scan or dual watch does (radio_sm.c, sfr_rpt_wait)
+	view.dmr.sfr_role = radio_sfr_role(&view.ch);
+	view.dmr.sfr_inbound = view.dmr.sfr_role != SFR_ROLE_OFF && (view.ch.sfr_a & SFR_CHANNEL_A_INBOUND_TS2) != 0;
+	view.dmr.sfr_rpt = sfrRoleIsRepeater(view.dmr.sfr_role) && view.scan == 0;
+#endif
 	serial++;
 }
 
@@ -1739,6 +1758,7 @@ static void sim_vfo(bool on)
 		view.ch.mode = vfo_mode;
 		view.ch.color_code = vfo_cc;
 		view.ch.timeslot = vfo_ts;
+		sfr_bytes(&view.ch, vfo_sfr);
 		view.dmr.active = vfo_mode == RADIO_MODE_DMR;
 		view.dmr.cc = view.dmr.rx_cc = vfo_cc;
 		view.dmr.ts = vfo_ts;
@@ -2263,13 +2283,8 @@ bool ui_svc_vfo_sfr(uint8_t a)
 {
 	if (!view.vfo)
 		return true;	// the radio core refuses it quietly
-	bool on = (a & 0x07u) != 0;
-	view.ch.sfr_flag1 = on ? 0x02u : 0;
-	view.ch.sfr_a = on ? a : 0;
-	view.ch.sfr_b = 0;
-	bool simplex = view.ch.tx_hz == view.ch.rx_hz || view.ch.tx_hz == 0;
-	view.dmr.sfr_role = on && view.ch.mode == RADIO_MODE_DMR && simplex ? (uint8_t)(a & 0x07u) : 0;
-	view.dmr.sfr_inbound = (a & 0x20u) != 0;
+	vfo_sfr = (a & 0x07u) != 0 ? a : 0;
+	sfr_bytes(&view.ch, vfo_sfr);
 	changed();
 	return true;
 }
@@ -2522,6 +2537,7 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 	out->mode = o.mode;
 	out->color_code = o.cc;
 	out->timeslot = o.ts;
+	sfr_bytes(out, o.sfr);
 	return true;
 }
 uint16_t ui_svc_msg_count(void) { return n_inbox; }
@@ -3251,7 +3267,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	vfo_talk = 0;
 	vfo_talk_private = false;
 	vfo_other = (sim_vfo_t){ RADIO_MODE_FM, 1, 1, RADIO_BW_25K, 146520000, 146520000, 0, { TONE_NONE, 0 },
-				 { TONE_NONE, 0 }, false };
+				 { TONE_NONE, 0 }, false, 0 };
+	vfo_sfr = 0;
 	view.vfo_step_hz = 12500;
 	view.tot_s = 180;
 	view.rssi_dbm = -95;
@@ -4185,6 +4202,29 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 		sim_edits[e].air_set = true;
 		sim_rec.codeplug_writes = writes;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+#endif
+#if CONFIG_SFR
+	if (strcmp(t, "chsfr") == 0) {		// stored channel n's SFR role
+		unsigned n = 0, a = 0;
+		channel_t c;
+		bool parsed = arg != NULL && sscanf(arg, "%u,%u", &n, &a) == 2 && a <= 0xFFu;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.mode = RADIO_MODE_DMR;
+		c.tx_hz = c.rx_hz;
+		c.sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+		c.sfr_a = (uint8_t)a;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
 #endif
