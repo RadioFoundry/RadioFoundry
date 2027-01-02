@@ -982,6 +982,113 @@ ENG_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 }
 #endif
 
+// A voice burst of the call on this slot that the chip gave no number, or a wrong one (modem-hrc7000.md 5.3b): the slot
+// count since the last one says which it is. After one misread burst the chip can go on for the rest of the call
+// without numbers and without writing the voice RAM, while the sync and the EMB it reports stay good. Dropped, those
+// bursts ended in the 390 ms loss and a restart: 0.5 to 1 s without voice (bench, 2026-12-29).
+// The burst confirms the count with its sync (burst A) or a good EMB with the call's color code and the LCSS of its place
+// (B-F: first, middle, middle, last, single; noise passes the first two at times). Without that only VOICE_BLIND_MAX in
+// a row are taken, so a sender that left without a terminator isn't followed into noise.
+// The chip can also lose the slot timing and find only the bursts A, by their sync. The second one in a row with no good
+// burst between isn't taken: the loss and its restart bring the call back, where the bursts A alone kept it open
+#define VOICE_BLIND_MAX	1u
+ENG_FLASHFUNC static bool voice_by_count(hrc7000_dmr_t *e, uint32_t rti, hrc7000_rx_status_t *s)
+{
+	hrc_voice_seq_t *q = &e->voice_seq[s->chip_slot];
+	uint32_t gap = e->tick - q->tick;
+	uint32_t sync = rti & 0x3u;	// 0 EMB, 1 voice sync
+	bool numbered = s->kind == DMR_BURST_VOICE;
+	uint8_t want = 0;
+
+	if (tx_ticking(e) || !q->active || sync > 1u || (!numbered && s->kind != HRC7000_KIND_NONE)) {
+		return false;
+	}
+	if (q->last == HRC_VOICE_INDEX_UNKNOWN) {	// a header so far: only the voice sync starts the count
+		q->lone = 0;
+		if (numbered || sync != 1u) {
+			return false;
+		}
+	} else {
+		if (gap < 2u || (gap & 1u) != 0u || gap > VOICE_LOST_TICKS) {
+			return false;
+		}
+		want = (uint8_t)((q->last + gap / 2u) % 6u);
+	}
+	if (sync == 1u && want != 0u) {
+		return false;	// a superframe of its own: a numbered A starts the count again
+	}
+	bool emb = (rti & RTI_QR) == 0u;
+	bool ours = q->cc == HRC_VOICE_CC_UNKNOWN || s->cc == q->cc;
+	static const uint8_t lcss[6] = { 0xFF, 1, 3, 3, 2, 0 };
+	bool sure = sync == 1u || (emb && ours && s->lcss == lcss[want]);
+	if (sure) {
+		q->blind = 0;
+		q->lone = sync != 1u ? 0u : q->lone < 2u ? (uint8_t)(q->lone + 1u) : 2u;
+		if (q->lone == 2u && !numbered) {
+			q->blind = VOICE_BLIND_MAX;	// nor the one after it
+			return false;
+		}
+	}
+	if (numbered && s->voice_index == want && (sure || !emb || ours)) {
+		return false;	// the chip has it right
+	}
+	if (!sure) {
+		if (q->blind >= VOICE_BLIND_MAX) {
+			return false;
+		}
+		q->blind++;
+		s->cc = q->cc != HRC_VOICE_CC_UNKNOWN ? q->cc : s->cc;
+	}
+	s->kind = DMR_BURST_VOICE;
+	s->voice_index = want;
+	s->crc_ok = sure || want == 0u;
+	e->st.rx_counted++;
+	return true;
+}
+
+// The voice of the burst just deframed from the receive tap (5.4), for one the chip kept out of its voice RAM. The hard
+// bits of chip slot 1 are whole; the soft values overwrite the end of chip slot 0's, so its voice comes from those
+#define TAP_HARD_1	(C7_RX_RAM + 0x60u + 9u)	// after the CACH (3 bytes) and the sync / EMB field (6)
+#define TAP_SOFT_VOICE	(C7_RX_RAM + 0x48u + 48u)
+ENG_FLASHFUNC static void tap_voice(const hrc7000_dmr_t *e, uint8_t chip_slot, uint8_t v[DMR_VOICE_BYTES])
+{
+	if (chip_slot != 0u) {
+		for (uint32_t i = 0; i < DMR_VOICE_BYTES; i++) {
+			v[i] = e->dev->buf[TAP_HARD_1 + i];
+		}
+		return;
+	}
+	memset(v, 0, DMR_VOICE_BYTES);
+	for (uint32_t i = 0; i < DMR_VOICE_BYTES * 8u; i++) {
+		if ((e->dev->buf[TAP_SOFT_VOICE + i] & 0x20u) != 0u) {
+			v[i / 8u] |= (uint8_t)(0x80u >> (i & 7u));
+		}
+	}
+}
+
+// A voice burst taken: its voice, from the tap where the chip kept it back, and the count for the next one
+ENG_FLASHFUNC static void voice_note(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s, bool counted, uint16_t sum,
+				     uint8_t v[DMR_VOICE_BYTES])
+{
+	hrc_voice_seq_t *seq = &e->voice_seq[s->chip_slot];
+	if (counted && sum == seq->sum) {
+		tap_voice(e, s->chip_slot, v);
+	}
+	if (s->voice_index != 0u && s->crc_ok) {
+		seq->cc = s->cc;
+	} else if (!seq->active) {
+		seq->cc = HRC_VOICE_CC_UNKNOWN;	// burst A has none on air: the one reported is noise
+	}
+	if (!seq->active) {
+		seq->lone = 0;
+	}
+	seq->active = true;
+	seq->last = s->voice_index;
+	seq->next = (uint8_t)((s->voice_index + 1u) % 6u);
+	seq->sum = sum;	// the RAM's own, so the next burst shows whether the chip wrote it
+	seq->tick = e->tick;
+}
+
 static void rx_burst(hrc7000_dmr_t *e)
 {
 	uint32_t rti = r(e, C7_RX_TYPE_INFO);
@@ -1002,6 +1109,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		s.voice_index = e->voice_seq[s.chip_slot].last;
 		s.crc_ok = (rti & RTI_QR) == 0u;
 	}
+	bool counted = voice_by_count(e, rti, &s);
 	open_call_track(e, &s, rti);
 	if (s.kind == HRC7000_KIND_NONE) {
 		e->st.rx_unusable++;
@@ -1020,12 +1128,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 				    HRC_VOICE_SEQ_STALE)) {
 			return;
 		}
-		seq->active = true;
-		seq->last = s.voice_index;
-		seq->next = (uint8_t)((s.voice_index + 1u) % 6u);
-		seq->cc = s.cc;
-		seq->sum = sum;
-		seq->tick = e->tick;
+		voice_note(e, &s, counted, sum, voice_payload);
 	}
 	track_tc(e, &s);	// first: the burst that completes the TC lock gets its slot number
 	int8_t dmo = 0;

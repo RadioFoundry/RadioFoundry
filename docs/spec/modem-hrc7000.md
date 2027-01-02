@@ -788,6 +788,40 @@ burst A after that: 0.8 s lost. So the listen slots are open from the key-up on:
 A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went wrong in a gap
 stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.
 
+### 5.3b Voice bursts without a number
+
+One misread burst (often a missed burst A sync) can leave the chip without voice burst numbers for the rest of the call.
+Every burst is still deframed on time. RX_TYPE_INFO then reads as below, and SYS_ABNORMAL is not needed for it
+(measured on the air between two radios, 446.5 MHz, 2026-12-29):
+
+| Field | In that state |
+|---|---|
+| b14:12 voice burst number | 0 |
+| b1:0 sync type | 1 on burst A, 0 on B-F, as normal |
+| b7:4 color code, b16:15 LCSS, b28 QR error | as sent: first, middle, middle, last, single on B-F |
+| Voice RAM | in some calls still written while TXRX_CTRL has the voice-access flag, in others left as it was |
+| Receive tap (5.4) | the burst's voice, whole: 101 of 102 AMBE frames decoded, 1 corrected bit per frame as in numbered bursts |
+
+Without handling, these bursts count as unusable: 390 ms later the call is lost, the receiver restarts, and voice comes
+back at the next burst A, 0.5 to 1 s after the misread burst.
+
+The engine numbers them from the slot count (`voice_by_count`): bursts of a call come two slots apart, so the last
+number and the slots since give the next. A voice sync where burst A is due, or an EMB without error with the call's
+color code and the LCSS of its place, confirms it. One burst in a row is taken without that. The chip can also lose the
+slot timing in a call and find only the bursts A: the second in a row with no good burst B-F between is not taken, so
+the call is lost and the receiver restarts (seen on the air: without this rule 5.5 s of a 10 s call were lost). The same
+count corrects a single burst with a wrong number or color code. When the voice RAM still holds the last burst, the
+voice comes from the tap: chip slot 1 from the hard bits at RX 0x69, chip slot 0 from the soft values at RX 0x78. Not
+while sending (5.3 has the rule there). Diagnostics: `vc` counts the bursts numbered this way.
+
+| 10 s calls between two radios, 446.5 MHz, about -95 dBm | Calls | With 12 or more voice bursts lost | Voice bursts lost |
+|---|---|---|---|
+| Before | 20 | 5 | 111 of 3360 |
+| With the count | 40 | 0 | 0 of 6720 |
+
+The chip can also take noise for a TDMA direct mode sync in a call and move the slot timing. That still restarts the
+receiver at times: an earlier build with the count, before the rule about bursts A alone, lost 38 bursts in one of 20 calls.
+
 ### 5.4 The receive tap
 
 In layer 2 mode the RX RAM also holds each burst received as bits, not documented (measured):

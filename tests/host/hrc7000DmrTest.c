@@ -2722,6 +2722,127 @@ static void test_rx_voice_ram_call(void)
 	}
 }
 
+// The receive tap as the chip fills it for a voice burst of one byte value (modem-hrc7000.md 5.4)
+static void tap_fill(uint8_t chip_slot, uint8_t v)
+{
+	memset(buf + C7_RX_RAM + 0x30, 0x55, 0x54);
+	for (int i = 0; i < 264; i++) {
+		buf[C7_RX_RAM + 0x48 + i] = i >= 48 && (v & (0x80u >> (i & 7))) ? 0x3F : 0x01;
+	}
+	if (chip_slot == 1) {
+		memset(buf + C7_RX_RAM + 0x60 + 9, v, 27);
+	}
+}
+
+// One voice burst report, two slots after the last: its event, or false
+static bool voice_report(uint32_t info, uint8_t cs, dmr_burst_t *b)
+{
+	tick(false);
+	tick(false);
+	deframe((info & ~(1u << 19)) | (uint32_t)cs << 19);
+	return count_kind(DMR_EV_BURST_RX, b) == 1 && b->kind == DMR_BURST_VOICE;
+}
+
+// After one misread burst the chip gave a good call no voice numbers and left the voice RAM as it was: the bursts were
+// dropped until the 390 ms loss and its restart, 0.5-1 s without voice. The reports are a DM-32UV's (2026-12-29)
+static void test_rx_voice_by_count(void)
+{
+	static const uint32_t good[6] = { 0x000C1011, 0x000CA010, 0x000DB010, 0x000DC010, 0x000D5010, 0x000C6010 };
+	static const uint32_t bare[6] = { 0x000C0001, 0x000C8010, 0x000D8010, 0x000D8010, 0x000D0010, 0x000C0010 };
+	static const uint32_t noise[] = { 0x10CE80A0, 0x00AD00C0, 0x008D0010, 0x10BC0030, 0x000D8080, 0x100E00D0, 0x10BC0030 };
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+	dmr_burst_t b;
+
+	for (uint8_t cs = 0; cs < 2; cs++) {
+		setup();
+		hrc7000_dmr_configure(&eng, &cfg);
+		hrc7000_dmr_run(&eng);
+		uint32_t restarts = eng.st.rx_restarts;
+		for (int i = 0; i < 12; i++) {
+			memset(buf + C7_VOICE_RAM, 0x10 + i, 27);
+			CHECK(voice_report(good[i % 6], cs, &b) && b.voice_index == i % 6 && b.payload[26] == 0x10 + i);
+		}
+		CHECK(eng.st.rx_counted == 0);
+		// A's sync missed: its EMB is junk. Then no numbers, the voice RAM as it was: the voice comes from the tap
+		tap_fill(cs, 0x77);
+		CHECK(voice_report(0x100F8030, cs, &b) && b.voice_index == 0 && b.payload[0] == 0x77 && b.payload[26] == 0x77);
+		for (int i = 1; i < 60; i++) {
+			tap_fill(cs, (uint8_t)(0x80 + i));
+			CHECK(voice_report(bare[i % 6], cs, &b) && b.voice_index == i % 6 && b.crc_ok && b.cc < 2 &&
+			      b.payload[0] == 0x80 + i && b.payload[26] == 0x80 + i);
+			CHECK((REG(C7_LAYER2_TXRX_CTRL) & 0x40u) != 0);
+		}
+		// The RAM written again: it is the one read
+		memset(buf + C7_VOICE_RAM, 0x3C, 27);
+		CHECK(voice_report(bare[0], cs, &b) && b.voice_index == 0 && b.payload[0] == 0x3C);
+		CHECK(eng.st.rx_counted == 61 && eng.st.rx_restarts == restarts);
+		// The sender gone without a terminator: one burst at most, then the loss
+		int n = 0;
+		for (unsigned i = 0; i < sizeof noise / sizeof noise[0]; i++) {
+			n += voice_report(noise[i], cs, &b);
+		}
+		CHECK(n == 1);
+		tick(false);
+		tick(false);
+		CHECK(eng.st.rx_restarts == restarts + 1);
+		count_kind(0xFF, NULL);
+	}
+
+	// The slot timing lost: only the bursts A are found, by their sync. They must not keep the call open (a call lost
+	// 5.5 s that way, 2026-12-29): the loss and its restart come within two superframes
+	setup();
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	uint32_t before = eng.st.rx_restarts;
+	for (int i = 0; i < 18; i++) {
+		CHECK(voice_report(bare[i % 6] | (i < 6 ? good[i % 6] : 0u), 1, &b));
+	}
+	CHECK(eng.st.rx_restarts == before);
+	int heard_a = 0;
+	for (int i = 0; i < 14; i++) {
+		heard_a += voice_report(i % 6 == 0 ? bare[0] : 0x100F8030, 1, &b) && b.voice_index == 0;
+	}
+	CHECK(heard_a == 1);
+	CHECK(eng.st.rx_restarts == before + 1);
+	count_kind(0xFF, NULL);
+
+	// One burst with a wrong number, or a color code that isn't the call's: the count's number, the call's code
+	setup();
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	for (int i = 0; i < 9; i++) {
+		CHECK(voice_report(good[i % 6], 1, &b) && b.voice_index == i % 6);
+	}
+	CHECK(voice_report(0x000C6090, 1, &b) && b.voice_index == 3 && b.cc == 1 && !b.crc_ok);
+	CHECK(voice_report(good[4], 1, &b) && b.voice_index == 4 && b.cc == 1 && b.crc_ok);
+	// Another station's call, on another code: after that one burst it goes up as the chip has it
+	CHECK(voice_report(0x000C6090, 1, &b) && b.voice_index == 5 && b.cc == 1);
+	CHECK(voice_report(0x000C1091, 1, &b) && b.voice_index == 0);
+	CHECK(voice_report(0x000CA090, 1, &b) && b.cc == 1);
+	CHECK(voice_report(0x000DB090, 1, &b) && b.voice_index == 2 && b.cc == 9);
+	// A superframe of its own: the numbered A starts the count again
+	CHECK(voice_report(good[0], 1, &b) && b.voice_index == 0);
+	CHECK(voice_report(good[1], 1, &b) && b.voice_index == 1);
+
+	// A header, then a call the chip never numbers: the voice sync starts the count. Not before it
+	setup();
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	tick(false);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 0, 1, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+	CHECK(!voice_report(bare[1], 1, &b));
+	tap_fill(1, 0x42);
+	CHECK(voice_report(bare[0], 1, &b) && b.voice_index == 0);
+	CHECK(voice_report(bare[1], 1, &b) && b.voice_index == 1);
+	// After the terminator nothing is counted
+	tick(false);
+	tick(false);
+	deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 0, 1, 0));
+	count_kind(0xFF, NULL);
+	CHECK(!voice_report(bare[3], 1, &b) && !voice_report(bare[0], 1, &b));
+}
+
 // LAYER2_BS_MODE survives a chip reset (modem-hrc7000.md 2.9): the power-on set-up writes it back to its reset value
 // Lost interrupts (gotchas 2.9): a receiver restart drops every pending modem request but the board's and the
 // audio's, and the poll drops a system request left pending with no handler run
@@ -2817,6 +2938,7 @@ int main(void)
 	test_rx_emb_lc_per_slot();
 	test_rx_slot_arg();
 	test_rx_voice_ram_call();
+	test_rx_voice_by_count();
 	test_rx_late_entry_slots();
 	test_bs_mode_cleared();
 	test_rx_resync();

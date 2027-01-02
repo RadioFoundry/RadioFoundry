@@ -9,6 +9,7 @@
 #include "hal_dmr_modem.h"
 
 #define HRC_VOICE_INDEX_UNKNOWN	0xFFu
+#define HRC_VOICE_CC_UNKNOWN	0xFFu
 
 typedef struct {
 	bool active;
@@ -16,6 +17,8 @@ typedef struct {
 	uint8_t next;
 	uint8_t cc;
 	uint16_t sum;
+	uint8_t blind;	// bursts in a row numbered with nothing on air to confirm it
+	uint8_t lone;	// bursts A in a row with no good burst B-F between them, 2 at most
 	uint32_t tick;
 } hrc_voice_seq_t;
 
