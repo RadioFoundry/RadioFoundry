@@ -1368,12 +1368,13 @@ bool radio_p25_poll(radio_p25_view_t *v)
 }
 
 // The voice path encodes the mic from the header on, so the first voice frames are ready when the engine asks
-static void voice_tx(bool on)
+static bool voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	radio_imbe_tx(on, TX_RESERVE_MS);
+	return radio_imbe_tx(on, TX_RESERVE_MS);
 #else
 	(void)on;
+	return true;
 #endif
 }
 
@@ -1406,10 +1407,13 @@ bool radio_p25_tx_prepare(void)
 	if (pattern)
 		return p25_engine_tx_pattern(&mem->eng, pattern);
 #endif
-	if (!p25_engine_tx_prepare(&mem->eng)) {
+	if (!voice_tx(true)) {
 		return false;
 	}
-	voice_tx(true);
+	if (!p25_engine_tx_prepare(&mem->eng)) {
+		voice_tx(false);
+		return false;
+	}
 	modem_pcm_tx(true);
 	return true;
 }
