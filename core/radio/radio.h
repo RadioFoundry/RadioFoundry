@@ -311,8 +311,8 @@ typedef struct {
 	bool refused;		// the system refused the registration (t3_ms_reg_refused)
 	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
+	bool asleep;		// hunting from a hibernating TSCC (waking it included); in ring_src's padding
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
-	bool asleep;		// hunting from a hibernating TSCC (waking it included)
 } radio_t3_brief_t;
 
 // ... and all of it, for the debug link: radio_get_t3_view, one copy (the view itself is copied by every task)
