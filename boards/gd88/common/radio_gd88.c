@@ -907,6 +907,7 @@ static bool afsk_tx_route(bool on)
 static void aprs_listen(bool on)
 {
 	aprs_on = on && mode == RADIO_MODE_FM;
+	superhet_main_rx_hpf_off(rf_main, aprs_on);	// aprs.md 5.3: the decoder's audio without the voice high-pass
 	hrc_fm_rx_copy(aprs_on, rx_bw == RADIO_BW_25K);
 	if (supported && !transmitting) {
 		volume_apply();	// the chip's fixed level and AF on, the modem's playback at the squelch

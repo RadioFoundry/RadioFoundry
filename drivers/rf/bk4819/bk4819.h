@@ -33,6 +33,7 @@ typedef struct {
 	bool tx_dcs;		// the transmission bk4819_tx_prepare() set up sends DCS, so it has a turn-off tail
 	bool tail_on;		// bk4819_tx_tail_start() is in effect
 	bool mic_muted;		// bk4819_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
+	bool rx_hpf_off;	// bk4819_rx_hpf_off(true): analog receive without the 300 Hz high-pass
 } bk4819_t;
 
 // Registers with a known meaning
@@ -61,7 +62,9 @@ typedef struct {
 #define BK4819_REG_TONE2_FREQ	0x72	// tone 2 frequency word (the stock DTMF digit's second word)
 #define BK4819_REG_NOISE	0x65
 #define BK4819_REG_RSSI		0x67
-#define BK4819_REG_AF_FILTER	0x2B	// AF filter bypass bits (RX: 15 HPF, 14 LPF, 13 de-emphasis; TX: 10, 9, 8)
+#define BK4819_REG_AF_FILTER	0x2B	// AF filters, 1 = off: RX 10 300 Hz high-pass, 9 3 kHz low-pass, 8 de-emphasis; TX 2, 1, 0
+#define BK4819_AF_FILTER_FM	0xC000u	// analog mode: every filter on
+#define BK4819_AF_RX_HPF_OFF	0x0400u
 #define BK4819_REG_AGC_DC	0x7E	// AGC fix mode and index, DC filter bandwidths
 #define BK4819_REG_AFC		0x73	// bit 4 = AFC off
 #define BK4819_REG_SQ_RSSI	0x78	// RSSI squelch: open threshold << 8 | close threshold, half dB + 160 dB
@@ -150,6 +153,9 @@ void bk4819_init_lo(bk4819_t *dev, uint16_t pa);
 // Analog mode set of the main chip, as the stock firmware on entering an analog channel: 0x2A, AFC on (0x73 bit 4
 // clear), AF select 0, 0x7E, 0x2B, 0x50 live microphone. Task level, idle chip
 void bk4819_analog_mode(bk4819_t *dev);
+// Analog receive without the chip's 300 Hz high-pass (off true), or with it again; kept across bk4819_analog_mode().
+// For a data demodulator: the filter's steep skirt delays 1200 Hz more than 2200 Hz (docs/spec/aprs.md 5.3)
+void bk4819_rx_hpf_off(bk4819_t *dev, bool off);
 // Idle, then the frequency. The state stays idle: set_state next
 void bk4819_set_freq(bk4819_t *dev, uint32_t hz);
 // Never RX <-> TX directly: through idle

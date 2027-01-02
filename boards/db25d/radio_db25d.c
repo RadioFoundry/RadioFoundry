@@ -842,6 +842,7 @@ static void modem_fm(void)
 static void aprs_listen_route(bool on)
 {
 	aprs_listen = on;
+	db25d_main_rx_hpf_off(on);	// aprs.md 5.3: the decoder's audio without the voice high-pass
 	modem_fm();
 	volume_apply();		// the chip's gain: the decoder's level while listening, the volume's after
 	speaker_pins();		// the speaker's source: the modem's line out while listening

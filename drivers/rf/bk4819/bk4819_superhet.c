@@ -52,6 +52,7 @@ static bool tone_on(void *c) { return ((bk4819_t *)c)->tone_hz != 0; }
 static void tone_key(void *c, bool down) { bk4819_tone_key(c, down); }
 static void dtmf(void *c, uint16_t lo, uint16_t hi) { bk4819_dtmf_start(c, lo, hi); }
 static void mic_off(void *c, bool off) { bk4819_mic_off(c, off); }
+static void rx_hpf_off(void *c, bool off) { bk4819_rx_hpf_off(c, off); }
 
 static void dmr_enter(void *c, uint8_t g)
 {
@@ -74,7 +75,7 @@ const superhet_main_ops_t bk4819_superhet_main = {
 	.idle = idle, .rx = rx, .to_if = to_if, .bandwidth = bandwidth, .rx_tone = rx_tone, .af = af, .af_gain = af_gain,
 	.tx_prepare = tx_prepare, .tx_tune = tx_tune, .tx_end = tx_end, .tail = tail, .tone = tone_start,
 	.tone_on = tone_on, .tone_key = tone_key, .dtmf = dtmf, .mic_off = mic_off, .dmr_enter = dmr_enter, .dmr_leave = dmr_leave,
-	.dmr_tx_prepare = dmr_tx_prepare, .burst = burst, .gpio = gpio,
+	.dmr_tx_prepare = dmr_tx_prepare, .burst = burst, .gpio = gpio, .rx_hpf_off = rx_hpf_off,
 };
 
 static void lo_tune(void *c, uint32_t hz) { bk4819_lo_tune(c, hz); }

@@ -617,6 +617,40 @@ static void test_dmr_rx(void)
 	CHECK(chips[0].protocol_errors == 0);
 }
 
+// The receive high-pass for a data demodulator (APRS, aprs.md 5.3): 0x2B bit 10 (register list: 1 = the RX 300 Hz
+// high-pass off) written at once in analog, kept by the analog set, left to the digital set in DMR and back after it
+static void test_rx_hpf(void)
+{
+	bk4819_t m;
+	reset_chips();
+	bk4819_attach(&m, main_bus());
+	const chip_t *c = &chips[0];
+	CHECK(BK4819_AF_RX_HPF_OFF == 1u << 10);
+
+	chips[0].n = 0;
+	bk4819_rx_hpf_off(&m, true);
+	CHECK(c->n == 1 && c->log[0].reg == 0x2B && c->log[0].val == 0xC400);
+	bk4819_rx_hpf_off(&m, true);		// no change, no write
+	CHECK(c->n == 1);
+	chips[0].n = 0;
+	bk4819_analog_mode(&m);			// a mode set keeps it off
+	CHECK(c->n == 6 && c->log[4].reg == 0x2B && c->log[4].val == 0xC400);
+
+	bk4819_dmr_rx_enter(&m);		// DMR has every filter off (0x8707)
+	chips[0].n = 0;
+	bk4819_rx_hpf_off(&m, false);		// in DMR: remembered, not written over the digital set
+	CHECK(c->n == 0 && !m.rx_hpf_off);
+	bk4819_rx_hpf_off(&m, true);
+	CHECK(c->n == 0);
+	bk4819_dmr_rx_end(&m);
+	CHECK(c->n == 8 && c->log[4].reg == 0x2B && c->log[4].val == 0xC400);
+
+	chips[0].n = 0;
+	bk4819_rx_hpf_off(&m, false);		// listening ends: the voice band's filter back
+	CHECK(c->n == 1 && c->log[0].reg == 0x2B && c->log[0].val == 0xC000);
+	CHECK(chips[0].protocol_errors == 0);
+}
+
 // DMR transmit (4.5): the digital TX words, one burst's retune in the stock order on the main chip (TX on 438.25 MHz,
 // back to the IF) and the LO's resume, which leaves its frequency alone
 static void test_dmr_tx(void)
@@ -699,6 +733,7 @@ int main(void)
 	test_init();
 	test_sequences();
 	test_dmr_rx();
+	test_rx_hpf();
 	test_dmr_tx();
 	test_gpio();
 	if (failures) {
