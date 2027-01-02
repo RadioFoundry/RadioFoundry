@@ -63,6 +63,7 @@ backlight out of the audio, and returns to its set level when idle. Key beeps le
 when it goes off. `30s/2m` dims after 30 s and goes off after 2 minutes. `30s/dim` dims after 30 s and stays on,
 readable at a glance (on a desk or a bench), at the cost of some battery. Any key brings it back; with the
 backlight off, that key only turns it on, except PTT, Monitor and Emergency, which act at once.
+With **Settings > Display > Keys when dark** On, every key and the channel knob act at once.
 
 The backlight also comes on for what needs you:
 

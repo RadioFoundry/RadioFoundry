@@ -530,6 +530,9 @@ typedef enum {
 	// The fixed position's altitude in meters, POSITION_ALT_NONE = not set (Settings > Location > Fixed position;
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
+	// Keys when dark: 1 a key or the channel knob acts while the backlight is off, 0 the first one only turns it on (the
+	// default; settings_t.sound_flags bit SETTINGS_KEYS_WHEN_DARK)
+	UI_SET_KEYS_WHEN_DARK,
 	UI_SET_COUNT
 } ui_setting_t;
 

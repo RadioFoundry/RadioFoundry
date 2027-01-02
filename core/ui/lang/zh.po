@@ -4495,6 +4495,11 @@ msgid "Hint row"
 msgstr "提示行"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KEYS_WHEN_DARK"
+msgid "Keys when dark"
+msgstr "背光关闭时按键"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
 msgid "Language"
 msgstr "语言"

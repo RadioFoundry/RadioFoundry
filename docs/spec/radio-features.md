@@ -882,6 +882,7 @@ T and never goes off (the "T/dim" choices).
 
 Idle time restarts on input and while `radio_view_wakes(view)` holds: something the user would want to see. With the
 backlight off, a key only wakes it, except the ones `ui_app_key_while_dark` lets through (PTT, Monitor, Emergency).
+With Settings > Display > Keys when dark on (off by default), it lets every key and the channel knob through.
 Emergency sends only its long press, so it must act on the first event.
 
 | State | Wakes | Why |

@@ -146,6 +146,7 @@ typedef struct {
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
 	int8_t volbar_b;	// with a second knob (side B's): its step, both bars stacked (ui_draw_volume_bar); -1 = one bar
 	uint8_t volbar_side;	// ... the side whose knob moved, marked: 0 A, 1 B
+	bool keys_dark;		// keys act while the backlight is off (Keys when dark)
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
