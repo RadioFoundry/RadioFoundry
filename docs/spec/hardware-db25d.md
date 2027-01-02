@@ -170,10 +170,12 @@ radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before t
   `debuglink` and `warm` 1, so the IAP loader left the restart cause's words alone.
 - Switched off, then the supply taken away and returned in under a second with the key up (2027-01-02, the BL2
   still reading the words first): the radio stays off.
+- A watchdog reset (the debug link's `watchdog test irq-off`, 2027-01-02) comes back without a press and reports
+  `warm`.
 
 Unverified on the radio:
 
-- A watchdog restart, and a supply dip with the radio on.
+- A supply dip with the radio on.
 - A build without the crash log. The checks above were made with it on.
 - The shortest press that starts the radio. The IAP loader runs first, then the key has to read low `KEY_SETTLE` times;
   neither time is measured, so a short tap may be missed.
