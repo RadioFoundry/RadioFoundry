@@ -18007,6 +18007,8 @@ static void test_t3_hibernate_cold(void)
 	CHECK(t3_bs_act() == 0 && radio_t3v.fallback == 0 && radio_t3v.hib && sm.view.t3.asleep);
 	sim.wake_repeater_on_csbk = true;
 	req(RREQ_PTT, 1);
+	run(1);
+	CHECK(radio_t3v.why != RADIO_TRUNK_WHY_NO_CC);	// not registered yet: the press wakes it for the registration
 	for (int i = 0; i < 100 && !sim.repeater; i++) {
 		run(10);
 	}

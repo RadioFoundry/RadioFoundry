@@ -944,7 +944,8 @@ to tell a sleeping TSCC from one out of range, so the engine:
   busy, no slot timing yet, the modem restarting) sends the wake again; any other failure of the stack counts as no
   outbound. A retune asked while the wake's bursts are with the stack waits for them, wake-up tries included, so
   none goes out on another channel. TRand_TC running out before the wake went (the channel busy throughout) ends
-  the access with the TSCC still taken as asleep: nothing said it was lost.
+  the access with the TSCC still taken as asleep: nothing said it was lost. Walking the marked control channels
+  (below), it counts as that one failed, and the walk goes on.
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only, killed): no
@@ -984,9 +985,10 @@ channels (`t3.cold`):
   registration's retry, every 30 s (`T3_REG_RETRY_MS`), wakes it once it may, or, with Wake on PTT only, PTT does.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above. A
   registered radio's request carries the first wake, so the call goes once it answers; the others, and the first when
-  the request ended before its wake, go with the registration. A walk ends a strict hunt (6.3.2.3 a): a site woken is
-  taken at any level, its Aloha answering the wake. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
-  and the hunt goes on as before.
+  the request ended before its wake, go with the registration. An unregistered radio's press starts the wake and is
+  refused as "Not registered yet", as on a TSCC awake. PTT again mid-walk doesn't start it again. A walk ends a strict
+  hunt (6.3.2.3 a): a site woken is taken at any level, its Aloha answering the wake. None answers: the fallback channel
+  at once. On a system with none marked, PTT wakes nothing and the hunt goes on as before.
 - **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
   says it is about to hibernate as above.
 

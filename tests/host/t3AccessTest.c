@@ -1851,7 +1851,7 @@ static void test_hib_wake_fails(void)
 		CHECK(nwake == 1, "alarm %d: woken (%u)", k, nwake);
 	}
 
-	// Killed: nothing wakes it
+	// Killed: nothing wakes it, and no access waits on a wake that won't go
 	hib_asleep(&ms, T3_OPT_PRIVATE);
 	quiet(&ms, 600);
 	ms.killed = true;
@@ -1860,6 +1860,10 @@ static void test_hib_wake_fails(void)
 	nwake = 0;
 	quiet(&ms, 3000);
 	CHECK(nwake == 0, "killed: no wake");
+	quiet(&ms, T3_NOSIG_MS);
+	CHECK(ms.state == T3_HUNT && !t3_ms_register_now(&ms, T), "hunting: no registration");
+	quiet(&ms, T3_REG_RETRY_MS + 1000);
+	CHECK(ms.ax.state == T3_AX_IDLE && nwake == 0, "killed: nothing waits (ax %u)", ms.ax.state);
 	ms.killed = false;
 
 	// Back on it from a call, nothing heard yet: not taken as asleep, a request goes by random access
@@ -2070,6 +2074,39 @@ static void test_may_deregister(void)
 	CHECK(ms.state == T3_HUNT && ms.cold == 0, "hunting");
 	ms.hunt_strict = true;
 	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && !ms.hunt_strict, "woken, the strict hunt over (cold %u)", ms.cold);
+
+	// Walking two marked ones, the first one's channel busy until TRand_TC: on to the second. PTT mid-walk (between
+	// two lists it hunts from none for a tick) doesn't start it again
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY, .flags = T3_CHAN_HIB };
+	cfg.nctrl = 2;
+	cfg.nctrl_all = 2;
+	cfg.nctrl_hib = 2;
+	camp_registered(&ms);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && tuned.chan.rx_hz == RX(TSCC_LCN), "walking, the first");
+	nwake = 0;
+	for (int i = 0; i < 3000 && tuned.chan.rx_hz != RX(OTHER_LCN); i++) {
+		quiet(&ms, 10);
+		if (ms.wake == 2) {	// sent: the channel busy
+			t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+		}
+	}
+	CHECK(tuned.chan.rx_hz == RX(OTHER_LCN) && ms.cold == 2, "busy throughout: the second (cold %u)", ms.cold);
+	int wakes = nwake;
+	for (int i = 0; i < 300 && nwake == wakes; i++) {
+		quiet(&ms, 10);
+	}
+	CHECK(nwake > wakes && tuned.chan.rx_hz == RX(OTHER_LCN), "woken there");
+	uint8_t left = ms.cold_left;
+	ms.hib_known = false;
+	t3_ms_wake_site(&ms, T);
+	ms.hib_known = true;
+	quiet(&ms, 10);
+	CHECK(ms.cold_left == left && tuned.chan.rx_hz == RX(OTHER_LCN), "PTT mid-walk: not the first again (left %u, was %u)",
+	      ms.cold_left, left);
 
 	// Wake on PTT only: camped on a hibernating TSCC gone quiet, before T_Nosig, a registration due wakes nothing
 	for (int k = 0; k < 2; k++) {

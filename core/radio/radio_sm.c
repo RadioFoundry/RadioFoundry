@@ -5392,7 +5392,7 @@ static void t3_refuse(radio_sm_t *sm, uint8_t why, bool held)
 static uint8_t t3_why_now(uint32_t now_ms, uint8_t result, bool ended)
 {
 	uint16_t code;
-	if (t3m.state == T3_HUNT) {
+	if (t3m.state == T3_HUNT && !t3_ms_on_site(&t3m)) {	// (hunting from a sleeping TSCC: as camped on it)
 		uint8_t fid;
 		if (t3_ms_other(&t3m, now_ms, &code)) {
 			return RADIO_TRUNK_WHY_OTHER_SYS;

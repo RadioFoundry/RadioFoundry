@@ -3199,8 +3199,8 @@ bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now)
 	if (ms->state != T3_HUNT || !may_wake(ms)) {
 		return false;
 	}
-	if (!hib_hunt(ms) || ms->cold == T3_COLD_PARKED) {
-		cold_begin(ms, now, true);
+	if ((!hib_hunt(ms) && ms->cold != T3_COLD_WAKE) || ms->cold == T3_COLD_PARKED) {
+		cold_begin(ms, now, true);	// (not mid-walk: between two lists it hunts from none for a tick)
 	}
 	if (hib_hunt(ms) && ms->reg == T3_REG_UNKNOWN) {
 		ms->reg = T3_REG_NEEDED;	// never heard: its Aloha, once woken, says whether (6.4.3)
@@ -3250,7 +3250,7 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		return false;
 	}
 	// (not unasked where the system allows only the user's requests to wake it, but on through a walk PTT began)
-	if (hib_hunt(ms) && ms->ax.state == T3_AX_IDLE && ms->reg == T3_REG_NEEDED && !ms->deregistered &&
+	if (hib_hunt(ms) && ms->ax.state == T3_AX_IDLE && ms->reg == T3_REG_NEEDED && !ms->deregistered && !ms->killed &&
 	    (ms->ax.retry_ms == 0 || !before(now, ms->ax.retry_ms)) &&
 	    (ms->cold == T3_COLD_WAKE || !(ms->cfg->opts & T3_OPT_HIB_PTT))) {
 		start_access(ms, now, T3_SVC_REGISTER, 0, false);
@@ -3276,6 +3276,10 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		}
 	}
 	if (!before(now, ms->ax.tc_deadline)) {
+		if (ms->cold == T3_COLD_WAKE) {
+			wake_failed(ms, now);	// walking the marked ones, this one's channel busy throughout: the next
+			return false;
+		}
 		ms->wake = T3_HIB_NONE;
 		finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC (6.2.1.1.7 a: nothing sent)
 		return false;
@@ -3858,7 +3862,7 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
 {
-	bool here = (ms->state == T3_CAMPED && ms->confirmed && ms->aloha_here) || hib_hunt(ms);
+	bool here = (ms->state == T3_CAMPED && ms->confirmed && ms->aloha_here) || (hib_hunt(ms) && !ms->killed);
 	if (!may_send(ms) || !here || ms->reg != T3_REG_NEEDED || ms->deregistered || ms->ax.state != T3_AX_IDLE) {
 		return false;
 	}
