@@ -216,3 +216,40 @@ test("update: a radio of another variant that runs the same board as the running
 	assert.match(box.textContent, /can run RadioFoundry/);
 	assert.equal(p.last().textContent, "Continue");
 });
+
+// A radio of one model, no variants to choose (the first test radio has them): its own model connects, installs and
+// restores; another AnyTone model is refused at connect
+const ONE = json("radios.json").radios.find((r) => r.flash.backend === "anytone-update" && !r.variants?.length);
+const ONE_BOARD = ONE && FB0.boards[ONE.flash.board];
+const ONE_MODEL = ONE_BOARD && Object.values(ONE_BOARD.anytone_models)[0][0];
+const ONE_OTHER = ONE_BOARD && Object.values(models).flat().find((m) => !Object.values(ONE_BOARD.anytone_models).flat().includes(m));
+
+test("one model, no variants: connect, install and restore; another model is refused", { skip: !ONE }, async () => {
+	let p = page(ONE_MODEL, "install", { radio: ONE, firmware: { image: rand(3000, 5), source: "test.bin", manifest: { version: "v0" } } });
+	let box = ui.connectView();
+	await press(p.last());
+	assert.equal(p.last().textContent, "Continue");
+	box = ui.writeView();
+	await press(p.last());
+	await sleep(200);
+	assert.match(box.textContent, /Written/);
+	assert.ok(equal(p.S.fakeAnytone.image().subarray(0, 3000), rand(3000, 5)));
+
+	const img = rand(2000, 13);
+	const set = { addr: ONE_BOARD.app_base, image: img, models: Object.values(ONE_BOARD.anytone_models)[0], names: {} };
+	p = page(ONE_MODEL, "restore", { radio: ONE });
+	p.S.at = { log: { add() {}, el: new El("pre") }, set };
+	ui.connectView();
+	await press(p.last());
+	box = ui.restoreView();
+	await press(p.last());
+	await sleep(200);
+	assert.match(box.textContent, /original firmware/);
+	assert.ok(equal(p.S.fakeAnytone.image().subarray(0, img.length), img));
+
+	if (!ONE_OTHER) return;
+	p = page(ONE_OTHER, "install", { radio: ONE });
+	box = ui.connectView();
+	await press(p.last());
+	assert.notEqual(p.last().textContent, "Continue", "another AnyTone model doesn't pass");
+});

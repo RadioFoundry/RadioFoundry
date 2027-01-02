@@ -76,8 +76,14 @@ def test_send_channel_heard(radio, sdr_bench, pytestconfig):
         radio.press("ok")
         radio.press("4")
         _screen(radio, "zones")
+        # In the VFO (_setup's DMR VFO) the zone list starts with the VFO's row and the zone opens on Add channel
+        vfo = radio.core().get("vfo") == "1"
+        if vfo:
+            radio.press("down")
         radio.press("hash")
         _screen(radio, "zone")
+        if vfo:
+            radio.press("down")
         radio.press("hash")
         radio.press(_send_channel_menu(radio))
         _screen(radio, "zone_share_to")

@@ -2248,6 +2248,11 @@ msgid "New contact"
 msgstr "Novo contato"
 
 #: core/ui/ui_menus.c
+msgctxt "CONTACT_HINT_PICK_MESSAGE"
+msgid "OK write  # more  Back"
+msgstr "OK escrever  # mais  Voltar"
+
+#: core/ui/ui_menus.c
 msgctxt "CONTACT_HINT_LIST"
 msgid "{0-9 find  OK talk  # more|0-9  OK talk  # more}"
 msgstr "{0-9 buscar  OK falar  # mais|0-9  OK falar  # mais}"
@@ -2266,6 +2271,11 @@ msgstr "Sem contatos: adicione no qdmr"
 msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
 msgid "Contacts: not in this build"
 msgstr "Contatos: não incluso"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_NEW_DMR"
+msgid "New DMR message"
+msgstr "Nova mensagem DMR"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"

@@ -1,0 +1,315 @@
+{
+ "board": "d168uv",
+ "commit": "206f158a5d33ef8480d23f964991b6cd7a4c9317",
+ "date": "2026-12-15T04:26:55Z",
+ "dirty": false,
+ "features": [
+  "p25",
+  "beep"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,FM,SUBTONE,DMR,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_TRUNK,DMR_TRUNK_TX,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "206f158a",
+  "proto": "1",
+  "view": "7"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "delete_message",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-rf": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.0375,
+  "dmr-tg": 213,
+  "fm-mhz": 461.0375
+ },
+ "sources": {
+  "beep": {
+   "core/debuglink/debuglink.c": "5de524e74a0f92ca36fbd8518178d08ceb1fc3b1",
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/beep.c": "caa120549114793cf25fdb334d4507ee8dc61ec0",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_keys.h": "924810c44e017b921614d522951d174bb4c0d4df",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "platform/stm32f4/hrc/i2s_pcm.c": "47cb52d28ac68a9839036e06027f02e86d8b76df",
+   "platform/stm32f4/hrc/i2s_pcm.h": "ff340ec381903124f5e2e1b57989961ae5b13c14"
+  },
+  "p25": {
+   "core/air": "e6f3fb922af99dee892ea75cdab4aa020ecc13e5",
+   "core/fec": "3299ff3b27940f44784e4ea1c5d868edc50abb05",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/p25": "7cef828cb7c051a5a6e3833a83334c31959a1903",
+   "core/radio/radio_p25.c": "1e060c664d5df06a09d477903e3919f5e09ad712",
+   "core/radio/radio_p25.h": "87d5042db55b1599e6984c1f01346bb526358c06",
+   "docs/spec/p25.md": "913bc8393d7506a413fc679505efd3f1c8324f49",
+   "hal/hal_air.h": "978bccf59b8d9f78ee615cdb115609ff6b1809dc",
+   "hal/hal_baseband.h": "a8fb478321097100eed56d9d93b2a0feb60d7372"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_call_end_tone_setting",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_host_link_idle_after_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_channel_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_bench_framer",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] the bench board <host> doesn't transmit P25 (its signal modes: ['fm', 'am', 'fsk4'])",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_from_bench",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_speech",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_tx_off_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_p25.py::test_p25_tx_refused_no_codec",
+   "optional": [
+    "p25"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_beep_counts",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_beep_fm_fifo",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[other_board] this radio plays beeps in FM receive without the prompt FIFO",
+   "required": true,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_speaker.py::test_speaker_beep_cold",
+   "optional": [
+    "beep"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beep_modes",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beeps",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beeps_on_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_speaker.py::test_speaker_sweep",
+   "optional": [
+    "beep"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s, or --microphone to listen with it",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_route.py::test_amp_off_after_fm_keyup",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_route.py::test_amp_off_after_restart_keyup",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}

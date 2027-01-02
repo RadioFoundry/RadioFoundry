@@ -301,6 +301,20 @@ static bool data_ready(bool packet, char *buf, size_t len)
 	return false;
 }
 
+#define CONTACTS_TO_MESSAGE	1u	// SCR_CONTACTS' arg from New DMR message: OK opens the composer, not a call
+
+// The composer for a DMR message to t
+static void message_to(const ui_target_t *t)
+{
+	static char msg[40];
+	if (!(feats() & UI_FEAT_SMS)) {
+		ui_toast(TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build"));
+	} else if (data_ready(true, msg, sizeof msg)) {
+		ui_target = *t;
+		ui_push(SCR_COMPOSE, 0);
+	}
+}
+
 static void act_select(uint16_t i, bool hold)
 {
 	static char msg[40];
@@ -327,10 +341,7 @@ static void act_select(uint16_t i, bool hold)
 		ui_talk(&ui_target, true);
 		break;
 	case A_MESSAGE:
-		if (!(feats() & UI_FEAT_SMS))
-			ui_toast(TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build"));
-		else if (data_ready(true, msg, sizeof msg))
-			ui_push(SCR_COMPOSE, 0);
+		message_to(&ui_target);
 		break;
 	case A_CHECK:
 		if (!(feats() & UI_FEAT_SIGNALING)) {
@@ -715,8 +726,19 @@ static void contacts_select(uint16_t i, bool hold)
 		return;
 	}
 #endif
-	if (contacts_list_target(i, &t))
+	if (!contacts_list_target(i, &t))
+		return;
+	if (ui_frame()->arg == CONTACTS_TO_MESSAGE)
+		message_to(&t);
+	else
 		ui_talk(&t, hold);
+}
+
+static const char *contacts_hint(void)
+{
+	return ui_frame()->arg == CONTACTS_TO_MESSAGE ? TR(CONTACT_HINT_PICK_MESSAGE, "OK write  # more  Back") :
+		TR(CONTACT_HINT_LIST, TEXT_ALT_OPEN "0-9 find  OK talk  # more"
+			TEXT_ALT_NEXT "0-9  OK talk  # more" TEXT_ALT_CLOSE);
 }
 
 static void contacts_context(uint16_t i)
@@ -727,9 +749,8 @@ static void contacts_context(uint16_t i)
 }
 
 static const ui_scr_def_t contacts_screen = {
-	.name = "contacts", .flags = SF_LIST | SF_FILTER | SF_FIELD, .prefix = TRN(TITLE_CONTACTS, "Contacts"),
-	.hint = TRN(CONTACT_HINT_LIST, TEXT_ALT_OPEN "0-9 find  OK talk  # more"
-		TEXT_ALT_NEXT "0-9  OK talk  # more" TEXT_ALT_CLOSE),
+	.name = "contacts", .flags = SF_LIST | SF_FILTER | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_CONTACTS, "Contacts"),
+	.hint_fn = contacts_hint,
 	.empty = CONFIG_CONTACT_EDIT ? TRN(CONTACT_EMPTY_NO_MATCH, "No contact matches") :
 		TRN(EMPTY_NO_CONTACTS_USE_QDMR, "No contacts: add them in qdmr"),
 	.count = ui_filter_count, .item = contacts_list_item, .select = contacts_select, .context = contacts_context,
@@ -768,6 +789,7 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
 #define MSG_APRS_ARG	0x8000u
 #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
 #define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
+enum { MSG_ROW_DMR = 1, MSG_ROW_APRS };
 _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
 	       "an inbox index must stay under the arg's flag bits");
 _Static_assert(DMR_DATA_INBOX_ID_MAX < MSG_LONG_ARG, "a DMR inbox ID must stay under the arg's flag bits");
@@ -782,9 +804,24 @@ static bool aprs_new_available(void)
 #endif
 }
 
+// New DMR message: pick a contact, then the composer
+static bool dmr_new_available(void) { return CONFIG_DMR && (feats() & UI_FEAT_SMS); }
+
+// The rows after the messages: New DMR message, then New APRS message
+static uint16_t msgs_new_row(uint16_t i)
+{
+	uint16_t n = (uint16_t)(ui_svc_msg_count() + ui_svc_aprs_msg_count());
+	if (i == n && dmr_new_available())
+		return MSG_ROW_DMR;
+	if (i == n + (dmr_new_available() ? 1u : 0u) && aprs_new_available())
+		return MSG_ROW_APRS;
+	return 0;
+}
+
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	return (uint16_t)(ui_svc_msg_count() + ui_svc_aprs_msg_count() + (dmr_new_available() ? 1u : 0u) +
+		(aprs_new_available() ? 1u : 0u));
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -818,10 +855,10 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
-	uint16_t dmr_count = ui_svc_msg_count();
-	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
-		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+	uint16_t row = msgs_new_row(i);
+	if (row != 0) {
+		str_copy(it->label, sizeof it->label, row == MSG_ROW_DMR ? TR(MSG_ROW_NEW_DMR, "New DMR message") :
+			TR(MSG_ROW_NEW_APRS, "New APRS message"));
 		return;
 	}
 	bool aprs;
@@ -865,7 +902,10 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+	uint16_t row = msgs_new_row(i);
+	if (row == MSG_ROW_DMR)
+		ui_push(SCR_CONTACTS, CONTACTS_TO_MESSAGE);
+	else if (row == MSG_ROW_APRS)
 		ui_aprs_compose("");
 	else {
 		bool aprs;
@@ -5588,8 +5628,9 @@ static void trim_draw(void)
 	}
 
 	// What it comes to at the two bands' calling frequencies
-	// medium where its widest line fits (not on a 128 px wide display), else small
-	const font_t *f = roomy && gfx_text_width(L->medium, "@ 440 MHz -4400 Hz") + 4 <= w ? L->medium : L->small;
+	const font_t *f = roomy ? L->medium : L->small;
+	if (gfx_text_width(f, "@ 440 MHz -4400 Hz") + 4 > w)
+		f = L->small;	// a narrow screen (128 px portrait): the medium rows ran into each other
 	static const uint16_t mhz[2] = { 440, 144 };
 	for (int i = 0; i < 2 && y + f->h <= L->hint_y; i++) {
 		int32_t hz = ref_trim_hz_at(ppb, mhz[i]);

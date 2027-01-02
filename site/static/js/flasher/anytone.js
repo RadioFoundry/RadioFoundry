@@ -27,6 +27,7 @@ export const TIMEOUT = 2000;			// ms for each answer
 export const PROGRAM = new TextEncoder().encode("PROGRAM"), END = new TextEncoder().encode("END");
 export const READ = 0x52, READ_REPLY = 0x57, READ_MAX = 16;
 const SPI_HEADER = 14, SPI_MODEL_LEN = 8, SPI_MODEL2 = SPI_HEADER + 12;
+const SET_SPAN_MAX = 16 << 20; // more than any radio's flash: a damaged .CDI must not size a huge image
 const CDI_ENTRY = 278;
 
 const ascii = (b) => String.fromCharCode(...b);
@@ -142,13 +143,28 @@ export function spiModels(spi) {
 	return out;
 }
 
-// {addr, image, models} of a vendor firmware set's three files ({cdd, cdi, spi} bytes)
+// {addr, image, models} of a vendor firmware set's three files ({cdd, cdi, spi} bytes). A .CDI of several images (one
+// per flash region) gives one image from the first, the gaps between them erased (0xFF)
 export function stockSet({ cdd, cdi, spi }) {
 	if (!cdd || !cdi || !spi) throw new AnytoneError("a firmware set needs its .CDD, .CDI and .spi files");
-	if (cdi.length !== CDI_ENTRY) throw new AnytoneError(`the .CDI holds ${cdi.length % CDI_ENTRY ? `${cdi.length} bytes` : `${cdi.length / CDI_ENTRY} entries`}, not one firmware image`);
-	const addr = u32le(cdi, 256), len = u32le(cdi, 260), off = u32le(cdi, 264);
-	const image = cdd.slice(off, off + len);
-	if (!len || image.length !== len) throw new AnytoneError(`the .CDD is shorter than its .CDI says (${len} bytes from ${off})`);
+	if (!cdi.length || cdi.length % CDI_ENTRY) throw new AnytoneError(`the .CDI holds ${cdi.length} bytes, not whole firmware image entries`);
+	const parts = [];
+	for (let at = 0; at < cdi.length; at += CDI_ENTRY) {
+		const a = u32le(cdi, at + 256), len = u32le(cdi, at + 260), off = u32le(cdi, at + 264);
+		const data = cdd.slice(off, off + len);
+		if (!len || data.length !== len) throw new AnytoneError(`the .CDD is shorter than its .CDI says (${len} bytes from ${off})`);
+		parts.push({ a, data });
+	}
+	parts.sort((x, y) => x.a - y.a);
+	const addr = parts[0].a, last = parts.at(-1);
+	if (last.a - addr > SET_SPAN_MAX) throw new AnytoneError("the .CDI's images are too far apart for one radio's flash");
+	const image = new Uint8Array(last.a + last.data.length - addr).fill(0xff);
+	let end = addr;
+	for (const { a, data } of parts) {
+		if (a < end) throw new AnytoneError(`the .CDI's images overlap at 0x${a.toString(16).toUpperCase().padStart(8, "0")}`);
+		image.set(data, a - addr);
+		end = a + data.length;
+	}
 	const models = spiModels(spi);
 	if (!models.length) throw new AnytoneError("the .spi names no radio model");
 	return { addr, image, models };

@@ -138,6 +138,11 @@ test("detect: the port chooser lists the variants' USB devices and RadioFoundry'
 	assert.deepEqual(portFilters({}).map((f) => usbId(f)), ["1FC9:0094"]);
 });
 
+test("detect: a radio without variants lists its own USB devices", () => {
+	const ids = portFilters({ usb_ids: ["2E3C:5740"] }).map((f) => usbId(f));
+	assert.deepEqual(ids, ["2E3C:5740", "1FC9:0094"]);
+});
+
 test("detect: every probe and via word has its strings", () => {
 	const strings = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
 	for (const id of PROBES) assert.ok(strings[`flash.detect.probe.${id.replace(/-/g, "_")}`], id);

@@ -53,7 +53,7 @@ answer are dropped.
 | Boot | Sequence | Success |
 | --- | --- | --- |
 | `SCT_BOOT_BLOCK` | the board's reset, then exactly 2048 bytes (the boot block) | `ACK_MESSAGE` 0x01 (reset ready) |
-| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting. 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
+| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting (HOBIB says it waits a few ms after the reset; the reset waits for it, 1.5 s at most). 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
 
 The start command is `74 A9 01 hi lo 00`: the flash address of the image to run, divided by 256, big-endian
 (`sct_host_t.app_addr`). The SCT3288 holds two images: the main application at 0x000100 (`00 01`, the default when
@@ -159,11 +159,14 @@ carrier is there. A board that detects the carrier itself gives the engine its v
 (`sct_dmr_carrier`: 0 lost, 1 ready, 2 ready with the phase reversed). The engine sends a change while it receives,
 the current value again after each `WORK_MODE` receive, and nothing while it transmits. A loss goes out only once it
 has lasted `SCT_DMR_CR_HOLD_MS` (360 ms): a direct-mode station is silent between its bursts; a reading taken while
-transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing from the chip (no
-slot found, frame or color code) and no call playing, the engine sends lost and then ready again: the chip seems to
-set itself up on what it hears when ready goes out (below), and a ready sent on noise left it deaf to a later call
-until a transmission. The chip says nothing during a call it plays, so only the board's loss ends one, and a board
-still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
+transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing heard from the chip
+and no call playing, the engine sends lost and then ready again: the chip seems to set itself up on what it hears
+when ready goes out (below), and a ready sent on noise left it deaf to a later call until a transmission. In direct
+mode any slot, frame or color code counts as heard. On a repeater channel a chip locked to noise reports those too, so
+only these do: a frame that passed its check, the channel's color code twice in a row, or a verified slot. Digital
+monitor lets every color code through to the stack, but only the channel's own counts here: with all of them counted,
+the noise kept the receiver from ever starting over. The chip says nothing during a call it plays, so only the board's
+loss ends one, and a board still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
 On a direct mode channel, with the board's ready sent, the terminator of the only call playing sends lost once
@@ -386,16 +389,18 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | NEW_EVENT 14 or 15 | counted (`rx_unsupported`): a call the chip can't play |
 | DIGC_DATA_FRAME | a burst event to the stack |
 
-- LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC)
-  is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
-  as a late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a
-  header or the first embedded LC), not each superframe. After a change from one slot to the other, nothing more came of
-  a call on the slot left, its terminator included. Locked to one slot of a repeater, the chip did report the LC and the
-  terminator of a call on the other, never its voice frames, so code must not count on either. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
-  cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the engine ends the calls it
-  plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
-  entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
-  after it ended.
+- LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC) is
+  reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call as a
+  late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a header
+  or the first embedded LC), not each superframe. After a change from one slot to the other, nothing more came of a call
+  on the slot left, its terminator included. Locked to one slot of a repeater, the chip did report the LC and the
+  terminator of a call on the other, never its voice frames, so code must not count on either. So when the slot lock
+  closes to one slot, the engine ends the other slot's call, and when it opens to both, the receiver starts over and the
+  chip reports a call already on either slot. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade)
+  while it still plays a call, or cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the
+  engine ends the calls it plays and restarts the receiver. A call still on the air comes again with its LC, which the
+  stack takes as a late entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the
+  channel left played on after it ended.
 - CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
   as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so
   the stack sees 12 bytes as from a burst-level modem. An MBC's CRC is in its last block (LB set) and covers every
@@ -503,8 +508,13 @@ while its DMR engine is stopped and the chip is booted; a DMR start ends a playb
 | Step | Packets |
 | --- | --- |
 | Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; then DMR: `WORK_MODE` 03 03 00 (the vocoder looped back on itself); then control: `VOCODER_IO_SET` 0x08 |
-| Frames | control: `CHAN_D` with 36 bytes, four frames (80 ms), sent as the fourth frame arrives (`play_blocks` counts them) |
-| End | a partial block padded with the silence frame and sent; control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00 |
+| Frames | control: `CHAN_D` with 36 bytes, four frames (80 ms): held until 12 (`PLAY_START`), then one block each 80 ms by the MCU's clock (`play_blocks` counts them) |
+| End | the held frames, the last block padded with the silence frame, then one silent block; control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00 |
+
+The chip starts a loop-back block as it arrives and plays its four frames, so a block sent late leaves a gap and two
+sent together lose one. A mode whose frames come in bursts needs the MCU's clock: YSF hands on five frames each
+100 ms, and blocks sent as each fourth frame arrived played on a 100 ms cycle, 80 ms of speech and 20 ms of gap, a
+flutter at 10 Hz. Checked on a radio: paced blocks play on an 80 ms cycle.
 
 In a ring session (section 8.2) the play leaves the chip's receive as it is, so the ring keeps the channel:
 

@@ -1964,6 +1964,75 @@ static uint8_t deaf_board_call(bool hook)
 	return phase;
 }
 
+// A repeater asleep, slow to be heard: its carrier is there carrier_ms into a listen, its outbound decoded decode_ms in
+// (0: never). Each key-up of the board takes the receiver off it. Returns the phase the call ends up in, *bursts the
+// wake-up bursts sent and *second_ms the time from the first to the second
+static uint8_t slow_repeater_call(uint32_t carrier_ms, uint32_t decode_ms, unsigned *bursts, uint32_t *second_ms)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+	bool up = false;
+	uint32_t rx_ms = 0, wait_ms = 0;
+
+	c.rmo = true;
+	m.tx_listen = NULL;
+	m.tx_listen_split = NULL;
+	m.rx_acquiring = sim_rx_acquiring;
+	modem_under_test = &m;
+	memset(&deaf, 0, sizeof(deaf));
+	dmr_call_set_wake_listen(deaf_board_listen);
+	setup(&c);
+	acquiring = false;
+
+	uint8_t before = V()->wake_sent;
+
+	dmr_call_key_listening();
+	deaf_board_tx();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < 8000 && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_DENIED;
+	     t += 10) {
+		bool keyed = deaf.keyed;
+		unsigned sent = sim.air_count;
+
+		run_ms(10);
+		up |= keyed && sim.air_count != sent;
+		rx_ms = up && !deaf.keyed ? rx_ms + 10 : 0;
+		sim.repeater = decode_ms != 0 && rx_ms >= decode_ms;
+		acquiring = carrier_ms != 0 && rx_ms >= carrier_ms && !sim.repeater;
+		if ((uint8_t)(V()->wake_sent - before) == 1)
+			wait_ms += 10;
+	}
+	uint8_t phase = V()->phase;
+
+	*bursts = (uint8_t)(V()->wake_sent - before);
+	*second_ms = wait_ms;
+
+	dmr_call_ptt(false);
+	sim.repeater = false;
+	acquiring = false;
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+	return phase;
+}
+
+// A repeater heard later than a wake-up's listen: a carrier there and not decoded yet keeps the listen open, so the
+// next burst doesn't go out over the answer. A carrier never decoded, and no carrier at all, still get the next try
+static void test_wake_slow_repeater(void)
+{
+	uint32_t wait;
+	unsigned bursts;
+
+	CHECK(slow_repeater_call(150, DMR_CALL_WAKEUP_LISTEN_MS + 120, &bursts, &wait) == DMR_CALL_PHASE_TX_VOICE);
+	CHECK(bursts == 1);
+	CHECK(slow_repeater_call(150, 0, &bursts, &wait) == DMR_CALL_PHASE_TX_DENIED);
+	CHECK(bursts == DMR_CALL_WAKEUP_ATTEMPTS);
+	CHECK(wait >= DMR_CALL_WAKEUP_ACQUIRE_MS && wait <= DMR_CALL_WAKEUP_ACQUIRE_MS + 150);
+	CHECK(slow_repeater_call(0, 0, &bursts, &wait) == DMR_CALL_PHASE_TX_DENIED);
+	CHECK(bursts == DMR_CALL_WAKEUP_ATTEMPTS);
+	CHECK(wait >= DMR_CALL_WAKEUP_LISTEN_MS && wait <= DMR_CALL_WAKEUP_LISTEN_MS + 150);
+}
+
 static void test_wake_deaf_board(void)
 {
 	// Left keyed after the burst, the board hears no answer though the repeater came up
@@ -2120,6 +2189,60 @@ static unsigned air_of(uint8_t kind)
 static unsigned csbks_on_air(void)
 {
 	return air_of(DMR_BURST_CSBK);
+}
+
+// A repeater slow to key: it answers only after three tries, quiet until then (on the SDR bench a radio whose tries take
+// 0.6 s gave up on a repeater that keyed 2.4 s after the key-up). The later tries still catch it
+static void test_rmo_late_repeater(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	setup(&c);
+	dmr_call_ptt(true);
+	for (unsigned t = 0; t < 5000 && csbks_on_air() < 4 && V()->phase != DMR_CALL_PHASE_TX_DENIED; t += 10)
+		run_ms(10);
+	// Three tries' listens over, nothing heard: a fourth try, not a denial
+	CHECK(csbks_on_air() == 4 && V()->phase == DMR_CALL_PHASE_TX_WAKEUP && V()->tx_error == DMR_TX_OK);
+	sim.repeater = true;
+	for (unsigned t = 0; t < 2000 && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10)
+		run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->tx_error == DMR_TX_OK && csbks_on_air() <= DMR_CALL_WAKEUP_ATTEMPTS);
+	dmr_call_ptt(false);
+	run_ms(600);
+	sim.repeater = false;
+}
+
+// A trunked payload channel the system assigned (granted): the outbound may be silent until the caller talks (a
+// broadcast has no hang time), and a key-up talks at once, with no BS activation
+static void test_rmo_granted(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	c.ts = 2;
+	c.granted = true;
+	setup(&c);
+	sim.repeater = false;
+	dmr_call_ptt(true);
+	run_ms(200);
+	CHECK(sim.air_count >= 1 && sim.air[0].kind == DMR_BURST_VOICE_LC_HEADER);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	for (unsigned i = 0; i < sim.air_count; i++)
+		CHECK(sim.air[i].kind != DMR_BURST_CSBK);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// Not granted, the same silent channel takes a wake-up first
+	c.granted = false;
+	setup(&c);
+	sim.repeater = false;
+	dmr_call_ptt(true);
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+	dmr_call_ptt(false);
+	run_ms(3000);
 }
 
 // Losing the outbound during talk permit does not give the same PTT press more wake-up attempts.
@@ -2752,7 +2875,7 @@ static void test_rmo_drop_under_over(void)
 	CHECK(rpt_drops() == d0 + 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
-	CHECK(csbks_on_air() == 3);	// every wake-up try, none answered
+	CHECK(csbks_on_air() == DMR_CALL_WAKEUP_ATTEMPTS);	// every wake-up try, none answered
 	CHECK(air_of(DMR_BURST_VOICE) == v0 && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
 	dmr_call_ptt(false);
 	run_ms(600);
@@ -4521,6 +4644,46 @@ static void rx_two_slots(const uint8_t a[9], uint8_t cc_a, int8_t ts_a, const ui
 }
 
 // Digital monitor through a repeater: either slot and any color code, one call at a time; PTT keeps the channel's
+// Digital monitor on: a packet modem plays a call reliably only when locked to its slot, so the lock follows the call,
+// heard from its header or joined midway, and both slots are heard again after it
+static void test_monitor_call_slot(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 0;
+
+	mk_lc(lc, 0, 4444, 3101001);
+	c.rmo = true;
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
+	for (int8_t ts = 1; ts <= 2; ts++) {
+		for (int header = 0; header < 2; header++) {
+			setup(&c);
+			CHECK(sim.locked_ts == 0);
+			if (header) {
+				rx_header(lc, 1, ts, DMR_SYNC_BS, false);
+				run_ms(60);
+			}
+			for (int i = 0; i < 18; i++) {
+				rx_voice((uint8_t)(i % 6), 1, ts, DMR_SYNC_BS, &frame, i % 6 == 5 ? lc : NULL, false);
+				run_ms(60);
+			}
+			CHECK(sink_log.begins == 1 && V()->rx_ts == ts && V()->caller.late_entry == !header);
+			CHECK(sim.locked_ts == ts);
+			rx_header(lc, 1, ts, DMR_SYNC_BS, true);
+			run_ms(60);
+			CHECK(sink_log.ends == 1 && sim.locked_ts == 0);
+		}
+	}
+	// A receiver kept on both slots for another reason stays there
+	c.both_slots = true;
+	setup(&c);
+	for (int i = 0; i < 18; i++) {
+		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_BS, &frame, i % 6 == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1 && sim.locked_ts == 0);
+}
+
 static void test_monitor_both_slots(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4585,9 +4748,10 @@ static void test_monitor_both_slots(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.begins == 0);
 	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
 	dmr_call_configure(&c);
+	CHECK(RFOUNDRY_PACKET_MODEM ? sim.locked_ts == 1 : sim.locked_ts == 0);	// the lock never opened meanwhile
 	run_ms(30);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 1 && sink_log.ends == 0);
-	CHECK(sim.locked_ts == 0 && sim.cc_filter == -1);
+	CHECK(sim.locked_ts == 1 && sim.cc_filter == -1);
 	// ... and monitor off after it keeps its reply window
 	rx_header(tg, 1, 1, DMR_SYNC_BS, true);
 	run_ms(30);
@@ -7295,9 +7459,13 @@ int main(void)
 	test_tx_done_wake();
 	test_tx_modem_stalled();
 	test_rmo_wakeup();
+	test_rmo_late_repeater();
+	test_rmo_granted();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_cach_ticks_cc_flag();
 	test_wake_deaf_board();
+	test_wake_slow_repeater();
 	test_key_listen_rules();
 	test_slot_verified();
 	test_permit_in_slot_verify();
@@ -7351,6 +7519,7 @@ int main(void)
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
+	test_monitor_call_slot();
 	test_monitor_unnumbered_burst();
 	test_tx_alias();
 	test_tx_alias_late_entry();

@@ -319,11 +319,13 @@ static void test_burst_lock(void)
 }
 
 // A board key map entry whose short press is the VFO / channel toggle (ACT_VFO_TOGGLE) has Copy to VFO on its long
-// press (docs/ux/information-architecture.md 2). Read from the boards' sources: they don't build on the host
+// press (docs/ux/information-architecture.md 2). A key map with Select has a long Select too: the save every "Hold OK
+// save" hint asks for. Read from the boards' sources: they don't build on the host
 static void test_board_defaults(void)
 {
 	static const char *const boards[] = { BOARD_IDS };	// the Makefile lists boards/*/board.c
 	int toggles = 0;
+	int selects = 0;
 	for (unsigned b = 0; b < sizeof boards / sizeof boards[0]; b++) {
 		char path[64];
 		snprintf(path, sizeof path, "../../boards/%s/board.c", boards[b]);
@@ -333,11 +335,15 @@ static void test_board_defaults(void)
 			continue;
 		}
 		char line[256];
+		bool select = false, long_select = false;
 		while (fgets(line, sizeof line, f) != NULL) {
 			if (strstr(line, "{ KEY_") == NULL || strstr(line, "ACT_") == NULL) {
 				continue;
 			}
 			const char *comma = strchr(line, ',');	// after the key; the short action follows
+			const char *second = comma != NULL ? strchr(comma + 1, ',') : NULL;	// the long action follows
+			select |= comma != NULL && strncmp(comma + 2, "ACT_SELECT,", 11) == 0;
+			long_select |= second != NULL && strncmp(second + 2, "ACT_SELECT,", 11) == 0;
 			if (comma != NULL && strncmp(comma + 2, "ACT_VFO_TOGGLE", 14) == 0) {
 				toggles++;
 				CHECK(strstr(comma + 2, ", ACT_COPY_VFO,") != NULL);
@@ -345,8 +351,13 @@ static void test_board_defaults(void)
 			CHECK(strstr(line, "ACT_COPY_VFO") == NULL || strstr(line, "ACT_VFO_TOGGLE") != NULL);
 		}
 		fclose(f);
+		if (select) {
+			selects++;
+			CHECK(long_select);
+		}
 	}
 	CHECK(toggles >= 1);	// at least one board has the key, so the check reads something
+	CHECK(selects >= 1);
 }
 
 // Home keys (board.home_keys: arrows printed P1 and P2): unset, the key map's own actions everywhere; set, the key

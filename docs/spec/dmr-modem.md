@@ -321,7 +321,11 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
 - After sending the CSBK, wait up to 360 ms for sync (`T_SyncWu`, TS 102 361-1 5.2.2.2.1, 5.2.2.2.4 and F.1).
-  If no repeater answers, send again up to the configured attempt limit, then report failure to the user.
+  If no repeater answers, send again up to the configured attempt limit (`DMR_CALL_WAKEUP_ATTEMPTS`, 5), then report
+  failure to the user. Five tries take 2-3 s: three gave up on a repeater that keyed 2.4 s after the key-up.
+  A carrier that came up meanwhile and that the modem has not decoded yet (`rx_acquiring`, below) extends that wait to
+  `DMR_CALL_WAKEUP_ACQUIRE_MS` (1 s): the next burst would go out over the repeater's answer, and a board deaf while
+  keyed would lose the outbound it was about to hear.
   If the repeater answers but is lost during talk permit, the next wake-up uses the remaining attempts. If none
   remain, deny the call with `DMR_TX_ERR_NO_REPEATER` (ETSI TS 102 361-1 5.2.2.2.4).
 - The CSBK goes on our own timing (`DMR_TIMING_OWN`): no repeater is heard, so there is nothing to align to. On the
@@ -345,7 +349,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
     only arms, and the receiver stays on until the first burst (`dmr_wake_listen(false)`). A key-up keyed some other
     way switches to receive at its first poll.
   - The receiver, back from our own over, takes 200-380 ms to hear the outbound again. The repeater therefore counts
-    as up for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our over ends, and for `DMR_CALL_WAKEUP_LISTEN_MS` (600 ms) into
+    as up for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our over ends, and for `DMR_CALL_WAKEUP_LISTEN_MS` (360 ms) into
     the wait. Not heard by then, the repeater is woken.
   - A modem that knows when a carrier returned gives `rx_acquiring`: true while a carrier that came back within the
     last second has not given it the outbound's verified slots yet. A key-up then listens for up to

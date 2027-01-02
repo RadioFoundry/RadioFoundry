@@ -169,7 +169,24 @@ class Protocol(unittest.TestCase):
             with self.assertRaisesRegex(at.UpdateError, "SPI"):
                 at.read_stock(os.path.join(d, "FW.CDD"))
         with self.assertRaisesRegex(at.UpdateError, "entries"):
-            at.stock_set(b"", bytes(at.CDI_ENTRY * 2), b"")
+            at.stock_set(b"", bytes(at.CDI_ENTRY + 1), b"")
+
+    def test_stock_set_of_two_images(self):
+        # a set whose .CDI lists two regions (one per flash region): one image from the first, the gap erased
+        names = B.anytone_models[runs_here()[0]]
+        lo, hi = b"\x11" * 100, b"\x22" * 60
+        entry = lambda n, a, ln, off: n.ljust(256, b"\x00") + struct.pack("<III", a, ln, off) + bytes(10)
+        spi = struct.pack("<IHII", 0x20, 1, 160, 0) + names[0].encode().ljust(8) + b"V107"
+        cdi = entry(b"ER_IROM2.bin", B.app_base + 0x200, len(hi), len(lo)) + entry(b"ER_IROM1.bin", B.app_base, len(lo), 0)
+        addr, got, _ = at.stock_set(lo + hi, cdi, spi.ljust(51, b" "))
+        self.assertEqual(addr, B.app_base)
+        self.assertEqual(got, lo + b"\xff" * (0x200 - len(lo)) + hi)
+        with self.assertRaisesRegex(at.UpdateError, "overlap"):
+            at.stock_set(lo + hi, entry(b"a", B.app_base, len(lo), 0) + entry(b"b", B.app_base + 50, len(hi), len(lo)),
+                         spi.ljust(51, b" "))
+        with self.assertRaisesRegex(at.UpdateError, "too far apart"):
+            at.stock_set(lo + hi, entry(b"a", B.app_base, len(lo), 0) + entry(b"b", 0xF0000000, len(hi), len(lo)),
+                         spi.ljust(51, b" "))
 
     def test_no_variants(self):
         # a radio with no [hardware.variants] runs its own board's image on every model

@@ -2161,7 +2161,10 @@ static void test_enter_leave(void)
 	CHECK(enters == 6);
 	memset(f, 0x11, sizeof(f));
 	m->play_frame(f);
+	sct_dmr_poll(60000);
 	m->play_end();
+	for (uint32_t ms = 60000; ms < 60400; ms++)	// the drain
+		sct_dmr_poll(ms);
 	CHECK(leaves == 3);
 	enter_ok = false;
 	nsent = 0;
@@ -3261,6 +3264,52 @@ static void test_dmr_rx_call_ended(void)
 	before = nsent;
 	m->rx_call_ended();
 	CHECK(nsent == before);
+	m->stop();
+}
+
+// The slot lock (digital monitor keeps to a playing call's slot): closed, it ends the other slot's call, whose end the
+// chip won't report. Open again, the receiver starts over once, on both slots, so a call already on either is reported
+static void test_dmr_slot_lock(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+	uint8_t hdr2[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+
+	sct_dmr_init(&port);
+	nsent = nev = 0;
+	fake_now = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	answer_start(10);
+	chip_packet(hdr1, 14, 0x30, 100);
+	chip_packet(hdr2, 12, 0x30, 110);
+	for (uint32_t t = 160; t <= 460; t += 60)
+		sct_dmr_poll(t);
+	CHECK(voice_since(0, 1) > 0 && voice_since(0, 2) > 0);
+
+	m->rx_lock_slot(1);
+	int n = nev, before = nsent;
+	for (uint32_t t = 520; t <= 820; t += 60)
+		sct_dmr_poll(t);
+	CHECK(voice_since(n, 1) > 0 && voice_since(n, 2) == 0);
+
+	m->rx_lock_slot(0);
+	const uint8_t *d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent == before + 2 && d != NULL && d[0] == 1);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 3);
+	before = nsent;
+	if (m->rx_call_ended != NULL)
+		m->rx_call_ended();
+	CHECK(nsent == before);		// not twice
+
+	hdr1[1] = 0x84;		// the receiver found the sync again: slot 2's call
+	hdr1[3] |= SCT_PROP_TS2;
+	chip_packet(hdr1, 14, 0x30, 900);
+	n = nev;
+	sct_dmr_poll(1120);
+	sct_dmr_poll(1180);
+	CHECK(voice_since(n, 1) == 0 && voice_since(n, 2) > 0);
 	m->stop();
 }
 
@@ -4884,6 +4933,118 @@ static void test_dmr_carrier_gap(void)
 	m->stop();
 }
 
+// A chip locked to noise or a wrong sync reports slots it never verifies, random color codes and failed frames, with
+// the board's carrier steady: only a restart gets it out, so those reports don't put the re-arm off. What a healthy
+// channel reports does, and in direct mode any report does (a sender with BS sync has no CACH to verify)
+static void test_dmr_carrier_false_lock(void)
+{
+	static const struct {
+		const char *name;
+		bool repeater;
+		uint8_t slot;		// DMR_SLOT_FOUND each time, 0 none
+		uint8_t cc;		// the color code reported, 0xFF: 13 others and ours in turn, 0xFE none
+		uint8_t frame;		// a CSBK's flags, 0xFF none
+		bool restarts;
+		bool monitor;		// digital monitor: the stack's filter takes any color code
+	} c[] = {
+		{ "unverified slots", true, SCT_SLOT_BS, 0xFE, 0xFF, true, false },
+		{ "unverified slots, random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true, false },
+		{ "failed frames after our color code", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true, false },
+		{ "our color code", true, SCT_SLOT_BS, 2, 0xFF, false, false },
+		{ "good frames", true, 0, 0xFE, 0, false, false },
+		{ "verified slots", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 0xFE, 0xFF, false, false },
+		{ "monitor: random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true, true },
+		{ "monitor: failed frames", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true, true },
+		{ "monitor: our color code", true, SCT_SLOT_BS, 2, 0xFF, false, true },
+		{ "monitor: another repeater", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 5, 0, false, true },
+		{ "direct mode, BS sync", false, SCT_SLOT_BS, 0xFE, 0xFF, false, false },
+	};
+
+	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = c[i].repeater };
+		sct_dmr_stats_t st;
+		unsigned k = 0;
+
+		sct_dmr_init(&port);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&cfg, on_event, NULL));
+		answer_start(10);
+		m->set_cc_filter(c[i].monitor ? -1 : 2);
+		sct_dmr_poll(1000);
+		sct_dmr_carrier(2);
+		for (uint32_t t = 1005; t < 21000; t += 5) {
+			if (t % 60 == 0) {
+				uint8_t b[24] = { 0 };
+				uint8_t n = 0;
+
+				if (c[i].cc != 0xFE) {
+					uint8_t cc = c[i].cc == 0xFF ? (uint8_t)(2 + k % 14) : c[i].cc;
+
+					b[n++] = SCT_F_DMR_SLOT_TYPE;
+					b[n++] = (uint8_t)(cc << 4 | DMR_BURST_CSBK);
+				}
+				if (c[i].slot != 0) {
+					b[n++] = SCT_F_DMR_SLOT_FOUND;
+					b[n++] = c[i].slot;
+				}
+				if (c[i].frame != 0xFF) {
+					b[n++] = 0x43;
+					b[n++] = (uint8_t)(DMR_BURST_CSBK | c[i].frame);
+					b[n++] = 10;
+					n = (uint8_t)(n + 10);
+				}
+				nsent = nev = 0;
+				if (c[i].name[0] == 'g' && k == 0) {	// good frames: their color code came once
+					uint8_t cc[2] = { SCT_F_DMR_CC, 2 };
+
+					chip_packet(cc, 2, 0x30, t);
+				}
+				chip_packet(b, n, 0x30, t);
+				k++;
+			}
+			nsent = 0;
+			sct_dmr_carrier(2);
+			sct_dmr_poll(t);
+		}
+		sct_dmr_get_stats(&st);
+		// About every SCT_DMR_CR_REARM_MS, not faster
+		bool ok = c[i].restarts ? st.carrier_rearms >= 7 && st.carrier_rearms <= 10 : st.carrier_rearms == 0;
+
+		if (!ok)
+			printf("%s: %u restarts in 20 s\n", c[i].name, (unsigned)st.carrier_rearms);
+		CHECK(ok);
+	}
+}
+
+// After a transmission the receiver is told ready before the board has read its carrier: a carrier there at the first
+// reading is back then, as one that comes later is (a repeater quick to answer a wake-up burst)
+static void test_dmr_rx_acquiring_after_tx(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(0);
+	sct_dmr_poll(t += 2000);
+	CHECK(m->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	sct_dmr_poll(t += 10);
+	m->tx_abort();
+	for (unsigned i = 0; i < 200 && m->is_transmitting(); i++)
+		sct_dmr_poll(t += 10);
+	CHECK(!m->is_transmitting() && !m->rx_acquiring());
+	sct_dmr_poll(t += 100);		// settled: ready went out on no reading
+	CHECK(!m->rx_acquiring());
+	sct_dmr_carrier(2);
+	CHECK(m->rx_acquiring());
+	sct_dmr_poll(t += SCT_DMR_CR_ACQUIRE_MS);
+	CHECK(!m->rx_acquiring());
+	m->stop();
+}
+
 // rx_acquiring: a carrier back and its slots not verified, for SCT_DMR_CR_ACQUIRE_MS at most; an unverified report
 // keeps it, a verified one ends it, as does the carrier going
 static void test_dmr_rx_acquiring(void)
@@ -5457,6 +5618,8 @@ static void test_dmr_tx_first(void)
 	m->tx_abort();
 	CHECK(!m->is_transmitting());
 }
+
+// tx_aux: which LCs go in voice frames, and the words written
 
 static void test_dmr_tx_early_end(void)
 {
@@ -6611,8 +6774,9 @@ static void test_report_log(void)
 
 // A write of an ID the length table doesn't know goes out as the ID and the bytes given; a fixed-length ID with
 // another length is refused (no packet)
-// Playback of the MCU's frames with the DMR side stopped (NXDN voice): the vocoder set-up, four frames to a block, a
-// part block filled with silence at the end, refused while the DMR side runs, ended by a start
+// Playback of the MCU's frames with the DMR side stopped (NXDN voice): the vocoder set-up, four frames to a block held
+// to PLAY_START, one block per VF_BLOCK_MS even from bursts, the end's part block filled with silence and a silent
+// tail, refused while the DMR side runs, ended by a start
 static bool pkt_is(int i, uint8_t type, const uint8_t *f, uint8_t n)
 {
 	return i < nsent && sent[i].pkt[5] == type && sent[i].pkt[4] == n && memcmp(&sent[i].pkt[6], f, n) == 0;
@@ -6641,23 +6805,71 @@ static void test_play(void)
 		m->play_frame(f);
 		if (i < 4)
 			memcpy(&blk[2 + 9 * i], f, 9);
-		CHECK(nsent == (i < 3 ? 0 : 1));
 	}
-	CHECK(pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	CHECK(nsent == 0);	// held: fewer than PLAY_START
+	sct_dmr_poll(5000);
+	m->play_end();		// the drain: a block at once, then one each 80 ms, then a silent one while the last plays
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
 	nsent = 0;
-	m->play_end();
+	sct_dmr_poll(5079);
+	CHECK(nsent == 0);
+	sct_dmr_poll(5080);
 	memset(&blk[2], 0x14, 9);
 	memset(&blk[11], 0x15, 9);
 	memcpy(&blk[20], sil, 9);
 	memcpy(&blk[29], sil, 9);
-	CHECK(nsent == 3 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)) &&
-	      pkt_is(1, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(2, SCT_TYPE_DMR, idle, sizeof(idle)));
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(5160);
+	memcpy(&blk[2], sil, 9);
+	memcpy(&blk[11], sil, 9);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(5239);
+	CHECK(nsent == 0 && sct_dmr_playing());
+	sct_dmr_poll(5240);
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	sct_dmr_get_stats(&st);
-	CHECK(st.play_blocks == 2);
+	CHECK(st.play_blocks == 3 && !sct_dmr_playing());
 	nsent = 0;
 	m->play_frame(f);	// ended: nothing more goes
 	m->play_end();
 	CHECK(nsent == 0);
+
+	// Bursts of five each 100 ms (YSF): one block each 80 ms from the first, never two at once, never short, in order
+	uint32_t t = 6000, last = 0;
+	uint8_t seq = 0, want = 0, nblk = 0;
+	bool in_order = true, paced = true;
+
+	CHECK(m->play_begin());
+	for (uint32_t ms = 0; ms < 2000; ms++) {
+		nsent = 0;
+		sct_dmr_poll(t + ms);
+		if (ms % 100 == 0)
+			for (uint8_t i = 0; i < 5; i++) {
+				memset(f, seq++, sizeof(f));
+				m->play_frame(f);
+			}
+		for (uint8_t k = 0; k < nsent; k++) {
+			uint8_t n;
+			const uint8_t *d = sent_field(k, SCT_F_CHAN_D, &n);
+
+			if (d == NULL || n != 36)
+				continue;
+			for (uint8_t i = 0; i < 4; i++)
+				in_order = in_order && d[9 * i] == want++;
+			paced = paced && (nblk == 0 || ms == last + 80);
+			last = ms;
+			nblk++;
+		}
+	}
+	CHECK(in_order && paced && nblk >= 22);
+	m->play_end();
+	for (uint32_t ms = 2000; ms < 2600; ms++)
+		sct_dmr_poll(t + ms);
+	sct_dmr_get_stats(&st);
+	CHECK(!sct_dmr_playing() && st.play_lost == 0 && st.play_late == 0);
+	nsent = 0;
 
 	// Not while the DMR side runs; a start takes the chip back from a playback
 	start();
@@ -7571,8 +7783,10 @@ static void test_play_ring(void)
 	nsent = 0;
 	for (uint8_t i = 0; i < 4; i++)
 		m->play_frame(f);
-	CHECK(nsent == 1 && sent[0].pkt[4] == 38 && sent[0].pkt[6] == SCT_F_CHAN_D);
 	m->play_end();
+	CHECK(nsent == 1 && sent[0].pkt[4] == 38 && sent[0].pkt[6] == SCT_F_CHAN_D);
+	for (uint32_t ms = 11000; ms < 11400; ms++)	// the drain
+		sct_dmr_poll(ms);
 	CHECK(sct_dmr_raw_rx(true, 2));
 	// The ring stopped first: the play's end leaves the chip idle
 	CHECK(m->play_begin());
@@ -8412,6 +8626,7 @@ int main(void)
 	test_dmr_rx_slot_sync();
 	test_dmr_rx_other_term();
 	test_dmr_rx_call_ended();
+	test_dmr_slot_lock();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_cach_at();
 	test_dmr_rx_voice_count();
@@ -8432,6 +8647,8 @@ int main(void)
 	test_dmr_carrier_rehunt();
 	test_dmr_carrier_gap();
 	test_dmr_rx_acquiring();
+	test_dmr_rx_acquiring_after_tx();
+	test_dmr_carrier_false_lock();
 	test_dmr_hunt_stall();
 	test_dmr_carrier_deaf();
 	test_dmr_voice_frames();
