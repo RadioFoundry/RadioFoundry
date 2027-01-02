@@ -647,6 +647,10 @@ void ui_open_caller_actions(void)
 static ui_event_t events[UI_EVENTS];
 static volatile uint8_t ev_head, ev_tail;
 static bool wake_req;		// a banner or the emergency screen came up: ui_app_take_wake
+static bool quiet_screen;
+
+bool ui_app_quiet_screen(void) { return quiet_screen; }
+void ui_app_quiet_screen_set(bool on) { quiet_screen = on; }
 
 bool ui_notify(const ui_event_t *ev)
 {
@@ -2166,6 +2170,7 @@ void ui_app_init(const radio_view_t *v)
 	knob_seen = -1;
 	knob_b_seen = -1;
 	wake_req = false;
+  quiet_screen = false;
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif
@@ -2503,6 +2508,11 @@ void ui_app_key(const input_event_t *ev)
 			return;
 		case ACT_MONITOR_TOGGLE:
 			ui_monitor_toggle();
+			return;
+    case ACT_QUIET_SCREEN:
+			quiet_screen = !quiet_screen;
+      /* toast with the same call ui_monitor_toggle uses (see below) */
+			ui_toast(quiet_screen ? TR(QUIET_SCREEN_ON, "Quiet screen on") : TR(QUIET_SCREEN_OFF, "Quiet screen off"));
 			return;
 		case ACT_SPLIT:
 			ui_split_key();
