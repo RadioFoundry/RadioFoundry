@@ -26,7 +26,8 @@ State:
 | Rooms: status, connect, disconnect, room list, search (9) | written, host tested |
 | Positions in DN calls (4.2, 5.6) | written, host tested, not checked on a radio |
 | V/D mode 1 (3.6) | received, host tested, not heard on air; never sent |
-| Group Monitor, news | not supported in this first version (8) |
+| Group Monitor text messages (10) | written, host tested, checked direct on air in both directions |
+| News | not supported in this version (8) |
 
 ## 1. On air
 
@@ -440,9 +441,9 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 
 | Function | Why |
 |---|---|
-| Group Monitor (GM) | Not written |
+| Periodic Group Monitor presence beacons | Incoming GM beacons (`0x47 / 0x63`) record the station for text messaging (10) and are answered at most once every 12 s only when **Settings > Connections > Answer YSF beacons** is enabled (off by default); periodic background polling is not sent |
 | News, voice messages and pictures from a repeater or node | Not written |
-| Sending V/D mode 1; data at full rate other than the room commands | Not written. V/D mode 1 is received (3.6) |
+| Sending V/D mode 1; data at full rate other than room commands and Group Monitor text messages | Not written. V/D mode 1 is received (3.6) |
 
 Planned next, once this is in the main line:
 
@@ -509,4 +510,22 @@ reply up to a few seconds later:
 | Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count. A list shows once it is whole and its end checked: while one comes in over the list held, and after one that broke off, there is none. The list on the screen stays until another is asked for (another station's answer isn't taken); a page asked for and not answered leaves it, so Next page asks for the same page again |
 | Memory | The reply's parser runs in the engine's memory (about 0.7 KB); the published state and page of rooms in the radio core (about 0.6 KB) |
+
+## 10. Group Monitor text messages
+
+Group Monitor (`0x47`) packets are built behind `CONFIG_YSF_GM` (on by default with `CONFIG_YSF`) and travel in short
+full-rate data transmissions (DT 1), sharing the framing and checksum of 9.1 ([ysf-app.md](ysf-app.md) 4;
+`core/ysf/ysf_gm.c`):
+
+| Packet | Bytes 1-3 | Length | Behavior |
+|---|---|---|---|
+| Beacon | `47 63 5F` / `47 64 5F` | 8+ B (FT 1) | Records the sender's callsign and 5-character radio ID in the heard-peer table (`RADIO_YSF_PEER_MAX` = 8). When **Settings > Connections > Answer YSF beacons** (`UI_SET_YSF_GM_BEACON`, off by default) is enabled, triggers one `47 63 5F` beacon reply after 90 ms (at most once every 12 s while idle) so commercial GM transceivers list the radio |
+| Text message | `47 65 5F` | 132 B (FT 4) | 6-character message ID (`000010`..`999990`), two 12-character timestamps, 5-character destination radio ID (`"     "` for All), 10-character destination callsign (`"**********"` for All), 80-character space-padded ASCII body. Messages addressed to All or to our radio ID are stored in the shared text message inbox (`sms_inbox_*()` / `dmrDataMessage_t`, format `DMR_SMS_FORMAT_YSF`), raise `DMR_DATA_EV_SMS_RECEIVED` (`UI_EV_MESSAGE`), and (when addressed individually to us) key an automatic `47 30 5F` acknowledgment 65 ms after the reception ends |
+| Acknowledgment | `47 30 5F` | 28 B (FT 2) | Echoes the 6-character message ID together with the original sender's radio ID and callsign. Matching our pending direct transmission raises `"Delivered to ..."` (`UI_EV_MESSAGE_SENT`); otherwise `"No answer from ..."` after 3.5 s |
+
+On the radio, received YSF messages live in the shared **Messages** inbox (`OK`, `2`) with `DMR_SMS_FORMAT_YSF`, update the
+status-strip unread counter, and support canned replies (sent back over YSF), `#` to open the composer addressed to the
+sender (also from YSF entries in **Recent**), and **New YSF message** (`To: All` or any recently heard YSF station,
+presets or **Write...** up to 80 characters). Debug link keys in the `ysf` view section: `ysf.gm_packets`, `ysf.sms_rx`,
+`ysf.sms_tx`, `ysf.ack_rx`, `ysf.ack_tx`.
 
