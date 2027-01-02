@@ -16,6 +16,7 @@ enum { CH_VOLUME, CH_BATTERY, CH_MIC, CH_TEMP, CH_COUNT };
 
 #define SETTLE_MS		1500		// readings settle after power-up (spec 11.1)
 #define FILTER_MS		10000		// time constant of the displayed battery voltage
+#define FILTER_STEP_MS		1000		// the shortest filter step (battery_mv)
 
 #define VOL_MUTE_ZONE		5		// counts above the minimum that still read 0
 
@@ -113,6 +114,11 @@ static uint16_t battery_mv(void)
 		filtered_mv = now_mv;
 	} else {
 		uint32_t dt = now - filter_ms;
+		// Whole millivolts: a step of dt ms moves the value only for a difference over FILTER_MS / dt mV, and the UI reads
+		// the battery every 20 ms while a scan runs. Steps of a second or more keep it to 10 mV
+		if (dt < FILTER_STEP_MS) {
+			return (uint16_t)filtered_mv;
+		}
 		if (dt > FILTER_MS) {
 			dt = FILTER_MS;
 		}
