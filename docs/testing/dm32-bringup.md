@@ -102,7 +102,7 @@ Tune the FM VFO to a known signal (a NOAA weather station, a local repeater outp
 | Check | If not |
 |---|---|
 | Audio from the speaker with the squelch open | Works (checked on the radio). FM audio comes from the FD6818's output: GPIO 0x2F high, 0x35 high (`radio_dm32.c speaker_source()`), FD6818 0x47 = 0x0140. The C7000 `fm_play` bit stays off |
-| `rssi` / `nz` move with the signal; the squelch closes on a quiet channel | FD6818 reads (`fd6818_read` timing). The squelch uses the FD6818 noise byte (0x65): if its scale isn't dB-like, map it in `radio_dm32.c status()` |
+| `rssi` / `nz` move with the signal; the squelch closes on a quiet channel | FD6818 reads (`bk48xx_read` timing). The squelch uses the FD6818 noise byte (0x65): if its scale isn't dB-like, map it in `radio_dm32.c status()` |
 | RSSI in dBm roughly right against a signal generator | the offset in `status()` (raw - 135 now, a guess) |
 | CTCSS / DCS RX opens only on the right tone | With GPIO 0x2F high the C7000 gets no audio, so its sub-audio decoder can't work in FM receive. The FD6818's own detector does the job (0x07 / 0x08 / 0x51 / 0x52, result in 0x0C) |
 | Both bands: 145 MHz and 435 MHz | LNA selects 0x22 / 0x24, band words |
@@ -118,7 +118,7 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
 | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
 | The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
 | A loud steady tone at the microphone levels off near 2.3 kHz (12.5 kHz channel) and 4.7 kHz (25 kHz); speech stays under that; no distortion | FD6818 0x7D (the mic step) and 0x40 (deviation, from the calibration). The modem's limiter doesn't seem to act on the microphone (hardware-dm32.md 9) |
-| CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
+| CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`bk48xx_set_tx_ctcss`) |
 | PA off and receiver back on PTT release | `tx_off()` |
 
 ## 8. DMR receive

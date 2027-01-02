@@ -85,23 +85,20 @@ static const hal_cps_t cps = {
 static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS };
 #endif
 
-// The support info (docs/spec/support-info.md 2): SoC A's RF chips, the part and ID register each read at start-up.
+// The support info (docs/spec/support-info.md 2): SoC A's RF chips, the part, ID and revision registers each read at start-up.
 // Units differ in these parts
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i > 1) {
 		return false;
 	}
-	const char *name;
-	uint16_t id;
-	gd88_radio_chip(i == 1, &name, &id);
+	char t[BK48XX_ID_TEXT];
+	gd88_radio_chip_text(i == 1, t);
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	*role = BOARD_HW_RF;
 	sb_str(&b, i == 0 ? "main " : "LO ");
-	sb_str(&b, name);
-	sb_str(&b, " id ");
-	sb_hex(&b, id, 4);
+	sb_str(&b, t);
 	return true;
 }
 

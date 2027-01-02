@@ -44,7 +44,7 @@ One line per part the radio has, in this order. A part the board doesn't report 
 | `flash` | Flash | The external flash's JEDEC ID, 6 hex digits; `-` when nothing answered at start-up | `board.flash->jedec` |
 | `display` | Display | `[controller] [ID] t<type> [f<factory byte>]`: the controller, its ID when read, the panel type the driver uses, and the factory byte, if the radio has one. The byte chooses the type only when nothing else has | `board.display->panel` |
 | `dmr` | DMR chip | The DMR baseband chip | `board.hw_line`, `BOARD_HW_DMR` |
-| `rf` | RF chip | An RF chip with its ID or set-up; a board with two has two lines | `board.hw_line`, `BOARD_HW_RF` |
+| `rf` | RF chip | An RF chip by its ID and revision registers, as `<part> id XXXX rev XXXX` ([rf-bk48xx.md](rf-bk48xx.md#identity)); a board with two has two lines | `board.hw_line`, `BOARD_HW_RF` |
 | `board` | Hardware | A board revision, batch or variant mark the board detected | `board.hw_line`, `BOARD_HW_BOARD` |
 | (option) | The option's name | Each hardware option's stored choice, or "not set" ([debuglink.md](debuglink.md) 3.25) | `board.hwopts` |
 
