@@ -2608,7 +2608,7 @@ static const ui_gps_sat_t sim_sats[] = {
 #include "bt/bt.h"
 #define SIM_BT_MAX	8u
 static struct {
-	bool present, host_link, asking, serial_only, empty_once, no_data;
+	bool present, host_link, asking, serial_only, probe_only, empty_once, no_data;
 	hal_bt_peer_t found[4], linked[3], paired[SIM_BT_MAX];
 	uint8_t n_found, n_linked, n_paired, gen;
 	char name[HAL_BT_NAME_MAX + 1], pin[HAL_BT_PIN_MAX + 1];
@@ -2633,6 +2633,7 @@ static void sim_bt_reset(const char *mode)
 		return;
 	sim_bt.present = true;
 	sim_bt.serial_only = strcmp(mode, "serial") == 0;
+	sim_bt.probe_only = strcmp(mode, "probe") == 0;
 	snprintf(sim_bt.name, sizeof sim_bt.name, "N0CALL radio");
 	snprintf(sim_bt.pin, sizeof sim_bt.pin, "1234");
 	const bool ask = strcmp(mode, "ask") == 0 || strcmp(mode, "ask-unnamed") == 0;
@@ -2680,7 +2681,10 @@ static void sim_bt_drop(hal_bt_peer_t *list, uint8_t *n, int i)
 
 bool bt_present(void) { return sim_bt.present; }
 bool bt_serial_only(void) { return sim_bt.serial_only; }
-bool bt_lacks(uint8_t cap) { return cap == HAL_BT_CAP_DATA && sim_bt.no_data; }
+bool bt_lacks(uint8_t cap)
+{
+	return (cap == HAL_BT_CAP_DATA && sim_bt.no_data) || (sim_bt.probe_only && (cap & HAL_BT_CAP_CONNECTIONS) != 0);
+}
 void bt_status(hal_bt_status_t *st)
 {
 	memset(st, 0, sizeof *st);

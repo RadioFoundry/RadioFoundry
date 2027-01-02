@@ -4,6 +4,9 @@
 include boards/dm32/board.mk
 BOARD_RX_SETTLES := n	# not measured on this radio (docs/spec/hardware-dm32.md 8.5)
 BOARD_DIRS := boards/dm36 $(BOARD_DIRS)
+ifeq ($(CONFIG_BT),y)
+BOARD_DIRS += drivers/bluetooth drivers/bluetooth/cmd_at
+endif
 MCU_DEFS += -DBOARD_EXTERNAL_DESCRIPTOR -Iboards/dm36 -Iboards/dm32
 LDSCRIPT := boards/dm36/memory.ld
 # Preserve the 48 KiB stock bootloader (hardware-dm36.md 2).

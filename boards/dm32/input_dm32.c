@@ -10,6 +10,9 @@
 #include "input/keymatrix/keymatrix.h"
 #include "input/quadrature/quadrature.h"
 #include "input/sharedptt/shared_ptt.h"
+#if CONFIG_BT && defined(PIN_BT_ENABLE)
+#include "bluetooth/bt_dev.h"
+#endif
 
 #define DIPLEX2_DB0_DB6_GPIO	(0x7Fu << 9)	// IO_DIPLEX2 bits 9-15: DB0-DB6 as GPIOs
 #define N			KEYMATRIX_NONE
@@ -101,6 +104,9 @@ static const hrc_gpio_watch_t enc_watch = {
 
 static void init(void)
 {
+#if CONFIG_BT && defined(PIN_BT_ENABLE)
+	bt_dev_init();
+#endif
 	hrc_pin_in(PIN_PTT);
 	hrc_pin_in(PIN_ENC_A);
 	hrc_pin_in(PIN_ENC_B);
@@ -115,12 +121,15 @@ static void init(void)
 // Called every 10 ms: a change is reported once two scans in a row agree
 static uint32_t scan(void)
 {
+#if CONFIG_BT && defined(PIN_BT_ENABLE)
+	(void)bt_dev_poll(hal_millis());
+#endif
 	hrc_gpio_watch_scan();
 	uint32_t raw = scan_matrix();
 #ifdef PIN_SK1
 	raw |= (hrc_pin_read(PIN_SK1) ? 0u : 1u << KEY_SK1) | (hrc_pin_read(PIN_SK2) ? 0u : 1u << KEY_SK2);	// low = pressed
 #endif
-	shared_ptt_line_t line = { .flagged = hrc_host_uart_line_errors(), .keyed = dm32_radio_transmitting() };
+	shared_ptt_line_t line = { .flagged = hrc_host_uart_line_errors(), .keyed = board_radio_is_transmitting() };
 	line.rx_seen = hrc_host_uart_last_rx(&line.rx_ms);
 	line.tx_seen = hrc_host_uart_last_tx(&line.tx_ms);
 	if (shared_ptt_pressed(&ptt_gate, !hrc_pin_read(PIN_PTT), &line, hal_millis())) {

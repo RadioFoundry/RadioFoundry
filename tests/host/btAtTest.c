@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include "bluetooth/cmd_at/bt_at_session.h"
 #include "bluetooth/cmd_at/bt_at_ctl.h"
+#include "bluetooth/cmd_at/bt_cmd_at_probe.h"
 #include "bluetooth/bt_stream.h"
 
 static int failures;
@@ -1816,6 +1817,77 @@ static void test_data_uses_unknown(void)
 	CHECK(b.links == 2 && !bt_ptt(&b));
 }
 
+static void probe_feed(const bt_cmdset_t *cs, bt_t *b, const char *line)
+{
+	for (; *line != '\0'; line++) {
+		cs->byte(b, (uint8_t)*line);
+	}
+}
+
+static void test_et25_probe(void)
+{
+	const bt_cmdset_t *cs = &bt_cmdset_at_probe;
+	bt_session_t s = { 0 };
+	bt_t b;
+	bt_init(&b);
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, false, false, 0).supply == -1);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	probe_feed(cs, &b, "+READY\r\n+VER:ET25_BFDZ_V1004\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 499).cmd == NULL && !b.present);
+	bt_do_t d = cs->tick(&s, &b, true, false, 500);
+	CHECK(d.cmd != NULL && strcmp(d.cmd, "AT+VER?\r\n") == 0);
+	CHECK(b.module_ver[0] == '\0');
+	probe_feed(cs, &b, "AT+VER?\r\nOK\r\n+VER:ET25_BFDZ_V1noise\r\n+VER:ET25_BFDZ_V10");
+	CHECK(cs->tick(&s, &b, true, false, 600).supply == -1 && !b.present);
+	probe_feed(cs, &b, "04\r\nOK\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 601).supply == 0);
+	CHECK(s.state == BT_S_OFF && b.present && strcmp(b.module_ver, "ET25_BFDZ_V1004") == 0);
+	CHECK(cs->tick(&s, &b, true, false, 10000).cmd == NULL);
+	CHECK(!cs->ask(&b, BT_ASK_SEARCH, NULL, 0));
+	CHECK((cs->lacks & HAL_BT_CAP_CONNECTIONS) != 0u);
+
+	bt_init(&b);
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	CHECK(cs->tick(&s, &b, true, false, 500).cmd != NULL);
+	probe_feed(cs, &b, "+VER:ET25_BFDZ_V\r\n+VER:wrong-module\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 1249).cmd == NULL);
+	probe_feed(cs, &b, "+VER:ET25_BFDZ_V1004\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 1250).supply == 0);
+	CHECK(s.state == BT_S_ABSENT && !b.present && b.module_ver[0] == '\0');
+
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	CHECK(cs->tick(&s, &b, false, false, 200).supply == 0);
+	CHECK(cs->tick(&s, &b, false, false, 500).cmd == NULL);
+	CHECK(cs->tick(&s, &b, true, false, 500).supply == -1);
+
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	CHECK(cs->tick(&s, &b, true, false, 500).cmd != NULL);
+	bt_session_unsent(&s);
+	CHECK(cs->tick(&s, &b, true, false, 1000).cmd != NULL);
+	probe_feed(cs, &b, "+VER:ET25_BFDZ_V1004\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 1249).supply == 0 && b.present);
+
+	bt_init(&b);
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	CHECK(cs->tick(&s, &b, true, false, 500).cmd != NULL);
+	bt_session_unsent(&s);
+	CHECK(cs->tick(&s, &b, true, false, 1000).cmd != NULL);
+	probe_feed(cs, &b, "+VER:ET25_BFDZ_V1004\r\n");
+	CHECK(cs->tick(&s, &b, true, false, 1250).supply == 0 && !b.present);
+
+	CHECK(cs->init(&s, &b, true, true, 0, 0) == 0);
+	CHECK(cs->tick(&s, &b, true, false, 0).supply == 1);
+	CHECK(cs->tick(&s, &b, true, false, 500).cmd != NULL);
+	probe_feed(cs, &b, "+VER:ET25_BFDZ_V1004\r\n");
+	cs->error(&b);
+	CHECK(cs->tick(&s, &b, true, false, 501).supply == 0 && !b.present);
+}
+
 int main(void)
 {
 	test_stall();
@@ -1852,6 +1924,7 @@ int main(void)
 	test_session_absent();
 	test_session_off_at_start();
 	test_session_err();
+	test_et25_probe();
 	if (failures) {
 		printf("# btAtTest FAILED (%d)\n", failures);
 		return 1;

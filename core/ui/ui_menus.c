@@ -7835,8 +7835,12 @@ static bool mic_agc_on(void)
 static const char *set_why_not(const set_item_t *s)
 {
 #if CONFIG_BT
-	if (s->type == ST_ACTION && s->id == SA_BLUETOOTH)
-		return bt_present() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
+	if (s->type == ST_ACTION && s->id == SA_BLUETOOTH) {
+		if (!bt_present())
+			return TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
+		if (bt_lacks(HAL_BT_CAP_CONNECTIONS))
+			return TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	}
 #endif
 #if CONFIG_BENCH_DIAG && CONFIG_P25
 	if (s->type == ST_ACTION && s->id == SA_P25_TEST &&

@@ -13,6 +13,13 @@ preflashTest: $(HERE)preflashTest.c $(HERE)../io_init.h $(HERE)../volume.h $(HER
 run-boards:: preflashTest
 	./preflashTest
 
+TESTS += btProbePortTest
+btProbePortTest: $(HERE)btProbePortTest.c $(HERE)../bt_dm36.c $(HERE)../pins.h $(HERE)../../dm32/dm32.h $(ROOT)/platform/hrc7000/platform.h
+	$(CC) $(CFLAGS) -DCONFIG_BT=1 -I$(dir $<).. -I$(ROOT)/boards/dm32 -I$(ROOT)/hal \
+		-I$(ROOT)/drivers -I$(ROOT)/platform/hrc7000 -o $@ $<
+run-boards:: btProbePortTest
+	./btProbePortTest
+
 # LTO drops unused board hardware before the host sanitizers register its globals.
 # Linux Clang can use its own linker when the system linker lacks the LLVM plugin.
 DM36_TEST_LD := $(if $(and $(findstring clang,$(CC)),$(filter Linux,$(shell uname -s)),$(shell command -v ld.lld)),-fuse-ld=lld)

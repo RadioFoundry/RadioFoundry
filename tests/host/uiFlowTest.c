@@ -1250,6 +1250,8 @@ static const flow_t flows[] = {
 	  "screen=bluetooth toast=Not_on_this_radio", 3, false },
 	{ "S Bluetooth without a module says so", "bt:none", "ok 7 6 up up ok",
 	  "toast=No_Bluetooth_module_found", 6, false },
+	{ "S Bluetooth detected without connections stays unavailable", "bt:probe", "ok 7 6 up up ok",
+	  "toast=Not_on_this_radio", 6, false },
 #endif
 	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off

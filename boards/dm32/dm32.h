@@ -25,7 +25,7 @@ extern const hal_input_t dm32_input;
 uint32_t dm32_input_ptt_ignored(void);
 // The shared-line gate's state (SHARED_PTT_*) and its count of held presses ended by a flagged character
 void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases);
-bool dm32_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
+bool board_radio_is_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 extern const hal_radio_t dm32_radio;
 // The debug link's CHIP_REG for the FD6818 (board.chip_reg)
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);

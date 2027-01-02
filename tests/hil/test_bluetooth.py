@@ -37,6 +37,24 @@ def test_bt_idle(radio):
     assert b["errors"] - a["errors"] <= 2, f"bytes dropped at rest: {a} -> {b}"
 
 
+@pytest.mark.feature("bt_probe", optional=True, owner="use an ET25_BFDZ probe build and leave the radio idle")
+def test_bt_probe(radio):
+    radio.ensure_awake()
+    deadline = time.monotonic() + 8.0
+    status = {}
+    while time.monotonic() < deadline:
+        status = radio.link.view(["bt"])
+        if status.get("bt.built") != "1":
+            skip("no_hw", "firmware built without CONFIG_BT")
+        if status.get("bt.present") == "1":
+            break
+        time.sleep(0.25)
+    assert status.get("bt.present") == "1", status
+    assert status.get("bt.module", "").startswith("ET25_BFDZ_V"), status
+    assert status.get("bt.links") == "0" and status.get("bt.audio") == "0", status
+    radio.link.ping()
+
+
 @pytest.mark.feature("bt_ptt", optional=True, owner="pair a Bluetooth hand mic with the original firmware, then press "
                      "the keys the test asks for")
 @pytest.mark.manual

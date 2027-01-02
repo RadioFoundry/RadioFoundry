@@ -10,6 +10,9 @@
 #include "platform.h"
 #include "hrc_afsk.h"
 #include "hrc_bcast.h"
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
+#endif
 #if CONFIG_BCAST_FM
 #include "bcast/rda5807m/rda5807m_hal.h"
 #endif
@@ -55,6 +58,9 @@ const hal_flash_map_t board_flash_map = {
 const board_t board = {
 	.name = "Baofeng DM-36",
 #include "../dm32/board_fields.h"
+#if CONFIG_BT
+	.bt = &bt_dev_hal,
+#endif
 #if CONFIG_AIR
 	.baseband = &hrc_baseband,
 #endif

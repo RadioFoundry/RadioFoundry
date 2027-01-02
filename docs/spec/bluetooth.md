@@ -81,6 +81,10 @@ microphone, the host stream and the raw log. A command set keeps its own state i
 4. A board with the module adds the directory to `BOARD_DIRS` and names the command set in its `bt_port`.
 5. Add a section here for the module's framing, events and session.
 
+The ET25_BFDZ probe uses the shared device layer to send only the version query. It accepts a complete
+`+VER:ET25_BFDZ_V` line with a numeric suffix, records the version, and disables the module again. It does not enter
+the connected-device session. See the [feature matrix](../feature-matrix.md) for the boards and their hardware specs.
+
 Everything that talks to the module runs in the key scan's task. Other tasks queue a request and read copies taken
 under the port's lock. Commands go out only while no audio path is live, as for the session.
 
