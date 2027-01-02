@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Host stand-in for mcu_io.h, for d578uvPowerTest only: the pins and the ADC power_d578uv.c uses, and the reset
+// Host stand-in for mcu_io.h, for d578uvPowerTest and d578uvFlashMapTest: the pins and the ADC power_d578uv.c uses,
+// and the reset
 #ifndef MCU_IO_H
 #define MCU_IO_H
 

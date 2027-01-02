@@ -90,6 +90,7 @@ FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_ee
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
                     "satellite_addr", "satellite_size")
 OPENFW_FLASH_OFFSET = 0x20000
+SATELLITE_AREA = "satellite data"	# its name in Board.map_areas()
 # The DMR ID database's room (core/codeplug/dmr_iddb.c, docs/spec/iddb-compact.md 2): area 1, 256 KB at this offset in
 # the open-firmware flash image, then area 2 from its offset up to openfw_end. A board's room is at least half its data
 # memory, or 16 MB when that's more (IDDB_ROOM_CAP), unless board.toml iddb_small says why not
@@ -105,6 +106,7 @@ PROTECT_MEMS = {"progmem": "program flash", "data": "data flash", "nand": "NAND"
 SECREG_LEN, SECREG_COUNT = 256, 3
 PROGMEM_SECTOR = 0x1000		# the erase sector of a program flash without a platform geometry (an SPI NOR chip)
 DATA_SECTOR = 0x1000		# an SPI NOR data flash's smallest erase (sector erase 0x20)
+SATELLITE_AREA_MIN = 3 * DATA_SECTOR	# the three sectors the satellite store uses (docs/spec/satellite.md 6)
 STUB_WRITE_TEST = 0x4000	# [flash.stub] write_test: the data flash bytes stubtool --write-test erases and programs
 NO_PIN = 255			# the universal stub's "no pin"
 # board.mk values the registry reads, through make (conditionals and config.mk included)
@@ -985,7 +987,7 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
-                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
+                            (SATELLITE_AREA, m.get("satellite_addr", 0), m.get("satellite_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out
@@ -1301,6 +1303,29 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw, no_room=()):
     return out
 
 
+def satellite_area_problems(areas, data_size=None):
+    """Why the flash map of a board that can build SATELLITE_TLE has no usable satellite area: none, fewer than the
+    three sectors the store needs (core/satellite/store.c), off the sector boundaries, over another area, or past the
+    data flash (data_size; None: not known, a NAND's logical device). areas: Board.map_areas(). A map for a smaller chip
+    (.small_map) isn't checked: the radio picks it at start-up and reports the store unavailable."""
+    sat = [(lo, hi) for lo, hi, what in areas if what == SATELLITE_AREA]
+    if not sat:
+        return ["no satellite_addr and satellite_size, but the board can build SATELLITE_TLE: the radio would refuse "
+                "every TLE (docs/spec/satellite.md 7)"]
+    out = []
+    lo, hi = sat[0]
+    if hi - lo < SATELLITE_AREA_MIN:
+        out.append("satellite_size 0x%X is under the 0x%X the store needs" % (hi - lo, SATELLITE_AREA_MIN))
+    if lo % DATA_SECTOR or hi % DATA_SECTOR:
+        out.append("the satellite area 0x%X-0x%X is not on 0x%X sector boundaries" % (lo, hi, DATA_SECTOR))
+    if data_size is not None and hi > data_size:
+        out.append("the satellite area ends past the data flash (0x%X)" % data_size)
+    for alo, ahi, what in areas:
+        if what != SATELLITE_AREA and alo < hi and lo < ahi:
+            out.append("the satellite area 0x%X-0x%X overlaps %s (0x%X-0x%X)" % (lo, hi, what, alo, ahi))
+    return out
+
+
 def write_test_problems(start, nand, spi_size, areas, protect, floor=0, size=STUB_WRITE_TEST):
     """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + size): a NAND
     (never written by the stub tool), a negative offset, below the board's write floor (the radio's own data), off the
@@ -1530,6 +1555,10 @@ def check(root=ROOT):
                                     d.get("iddb_small"))
             if why:
                 bad(why)
+        # a part_of board too: it can be the same radio's build for another processor, with the feature
+        if "SATELLITE_TLE" not in listed:
+            for why in satellite_area_problems(b.map_areas(), b.memories().get("data", (None,))[0]):
+                bad("hal_flash_map_t: " + why)
         for lit, macro in b.source_names:
             if macro and not d.get("build_options"):
                 bad("board_t .name is the macro %s: name its values in [[build_options]] board_name" % macro)
@@ -2279,6 +2308,19 @@ def self_test():
        any("satellite data" in p for p in write_test_problems(0xF3D000, False, 0x1000000,
                                                                fixture_board.map_areas(), [])),
        "map_areas: the satellite sectors are protected from stub writes")
+    stage = (0xF00000, 0xF3D000, "staging")
+    ok(satellite_area_problems(fixture_board.map_areas(), 0x1000000) == [] and
+       satellite_area_problems([stage, (0xF3D000, 0xF40000, SATELLITE_AREA)]) == [],
+       "satellite area: three sectors clear of the rest pass, with and without a known size")
+    ok(len(satellite_area_problems([stage])) == 1, "satellite area: a map without one fails")
+    ok(satellite_area_problems([stage, (0xF3D000, 0xF3F000, SATELLITE_AREA)]) ==
+       ["satellite_size 0x2000 is under the 0x3000 the store needs"], "satellite area: two sectors are too few")
+    ok(satellite_area_problems([stage, (0xF3D800, 0xF40800, SATELLITE_AREA)]) ==
+       ["the satellite area 0xF3D800-0xF40800 is not on 0x1000 sector boundaries"], "satellite area: off a sector")
+    ok(satellite_area_problems([(0xF00000, 0xF40000, "staging"), (0xF3D000, 0xF40000, SATELLITE_AREA)]) ==
+       ["the satellite area 0xF3D000-0xF40000 overlaps staging (0xF00000-0xF40000)"], "satellite area: over staging")
+    ok(satellite_area_problems([stage, (0xF3D000, 0xF40000, SATELLITE_AREA)], 0x800000) ==
+       ["the satellite area ends past the data flash (0x800000)"], "satellite area: past a smaller chip")
     areas = [(0x700000, 0x710000, "EEPROM"), (0x711000, 0x719000, "settings"), (0x719000, 0x71B000, "journal"),
              (0x71B000, 0x71E000, "satellite data"), (0x720000, 0xF00000, "flash image")]
     prot = [{"start": 0x1000, "end": 0xC9000, "what": "cal"}]
@@ -2636,6 +2678,9 @@ def self_test():
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good.replace("hal_flash_map_t", "hal_other_t"))
         ok(any("no hal_flash_map_t" in p for p in check(tmp)), "check finds a board without a flash map")
+        with open(fm_c[0], "w", encoding="utf-8") as f:
+            f.write(re.sub(r"(?m)^\s*\.satellite_(addr|size)\s*=.*\n", "", fm_good))
+        ok(any("no satellite_addr" in p for p in check(tmp)), "check finds a flash map without the satellite area")
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good)
         mkp = os.path.join(tmp, "boards", one, "config.mk")

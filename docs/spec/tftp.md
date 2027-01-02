@@ -90,7 +90,7 @@ Not carried over from the CPS: the VFO A record is written as it is in the image
 ## 5. The DMR ID database
 
 The database (`open-firmware-cps.md` 7.5) runs to megabytes (100,000 users at 41 bytes is 4 MB; the STM32 radios
-take up to 13 MB), against a 256 KB staging area. It doesn't need staging: a broken database costs names on the
+take up to 13 MB), against a staging area of at most 256 KB. It doesn't need staging: a broken database costs names on the
 receive screen, not a usable radio. So it is written in place, in an order that never shows a broken one:
 
 1. The sector holding the header (image 0x50000) is erased, and the radio drops its cached header

@@ -28,15 +28,17 @@ settings start from the defaults at every boot and nothing can be written.
 | `calibration_addr` / `_size` | the calibration working copy (the CPS window, `cps-protocol.md` 2.4); 0 when the board has none |
 | `native_addr` / `native_size` | reserved for the native codeplug (`codeplug-native.md` 4) |
 | `staging_addr` / `staging_size` | a new codeplug image waits here, checked, before it replaces the stored one (the TFTP write, `tftp.md` 4); never written by the open-firmware CPS (above `openfw_end`); 0 when the board has none |
+| `satellite_addr` / `satellite_size` | the satellite records (`satellite.md` 6), 3 sectors; 0 when the build has no satellite tracking |
 
 The settings ring and journal go where no open-firmware tool reads or writes, and the CPS shim refuses to write there.
-Each board fixes the values in its `hal_flash_map_t`, and its hardware page lists the map. The usual order, low to
-high, is the open-firmware EEPROM image, the settings ring (32 KB, 8 sectors), the journal (2 sectors), the
-open-firmware flash image (up to `openfw_end`), the native codeplug (1 MB) and, on boards with room, a 256 KB staging
-area. A board that keeps its calibration in the vendor layout lists no calibration window. A map assumes its chip's
-size: when the probed chip is smaller than the map's highest area (`hal_flash_map_end`), the driver offers the board's
-map for a smaller part if it has one and the chip holds it (`hal_flash_map_for`), else no map, and an address past the
-chip fails rather than wrapping to a lower one. A map without a native area makes the factory reset skip that step. The boards are in
+Each board fixes the values in its `hal_flash_map_t`, and its hardware page lists the map. The usual order, low to high,
+is the open-firmware EEPROM image, the settings ring (32 KB, 8 sectors), the journal (2 sectors), the open-firmware
+flash image (up to `openfw_end`), the native codeplug (1 MB) and, on boards with room, a 256 KB staging area. On such a
+board, a build with satellite tracking keeps the satellite records in the last 12 KB of it. A board that keeps its
+calibration in the vendor layout lists no calibration window. A map assumes its chip's size: when the probed chip is
+smaller than the map's highest area (`hal_flash_map_end`), the driver offers the board's map for a smaller part if it
+has one and the chip holds it (`hal_flash_map_for`), else no map, and an address past the chip fails rather than
+wrapping to a lower one. A map without a native area makes the factory reset skip that step. The boards are in
 [feature-matrix.md](../feature-matrix.md).
 
 The core works in 4 KB erase units (`STORAGE_SECTOR`). A board whose flash erases in other units gets no writes. A

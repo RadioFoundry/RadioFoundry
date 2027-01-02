@@ -56,3 +56,13 @@ d578uvWxNoiseTest: $(HERE)d578uvWxNoiseTest.c $(HERE)../wx_noise.h
 
 run-boards:: d578uvWxNoiseTest
 	./d578uvWxNoiseTest
+
+# The data flash map with satellite tracking built in, under the store and its debug link command (nand_d578uv.c)
+TESTS   += d578uvFlashMapTest
+d578uvFlashMapTest: $(HERE)d578uvFlashMapTest.c $(HERE)../nand_d578uv.c $(SAT_STORE) $(HERE)../d578uv.h $(HERE)../pins.h \
+		$(wildcard $(CORE)/satellite/*.h $(CORE)/storage/*.h $(HERE)power_stub/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(dir $<)power_stub -I$(dir $<).. -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SATELLITE_TLE=1 \
+		-DCONFIG_NAND_STORAGE=1 -DNAND_STORE_BLOCKS=1 -o $@ $(filter %.c,$^)
+
+run-boards:: d578uvFlashMapTest
+	./d578uvFlashMapTest
