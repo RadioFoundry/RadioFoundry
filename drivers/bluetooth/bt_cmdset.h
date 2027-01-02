@@ -211,8 +211,9 @@ typedef struct bt_cmdset {
 	// The session, when it may act (bt_session_may): the user's setting (on) and what to do now. stored: the paired
 	// list holds a device
 	bt_do_t (*tick)(bt_session_t *s, bt_t *b, bool on, bool stored, uint32_t now);
-	// While on, at most every BT_REPLY_MS or after an answer: the next request line into out (BT_CTL_LINE), 0 none
-	uint8_t (*request)(bt_t *b, char *out);
+	// While on, at most every BT_REPLY_MS or after an answer: the next request line into out (BT_CTL_LINE), 0 none.
+	// audio_only: an audio path is live, so only the hands-free path's own switches go (BT_ASK_AUDIO); the rest wait
+	uint8_t (*request)(bt_t *b, char *out, bool audio_only);
 	// A command line's parts as the module takes them (BT_PARTS_MAX). NULL: the line as it is
 	uint8_t (*frame)(bt_t *b, const char *line, uint16_t n, bt_part_t *parts);
 	// A request (BT_ASK_*): false when the module can't
