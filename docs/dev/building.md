@@ -5,7 +5,9 @@
 ## Toolchains
 
 A board's platform is `PLATFORM` in its `board.mk`; `tools/boards.py list --platform <p>` lists the boards on one. The
-pinned version of each toolchain is in `platform/<p>/platform.toml` `[toolchain]` ([The board registry](board-registry.md#platformtoml)).
+pinned version of each toolchain is in `platform/<p>/platform.toml` `[toolchain]` ([The board registry](board-registry.md#platformtoml)). A build with
+another GCC major or minor version says so at the start: CI builds with the pinned one, and an image from another can
+differ and may not fit in flash.
 
 | Platform | Compiler | Where it comes from |
 |---|---|---|
