@@ -195,9 +195,14 @@ Host to air, by the IPv4 destination, first match:
 - Group packets always go with TTL 1: the air is the group's one hop, so no gateway that hears one routes it on.
 - The host routes the off-net prefixes through the radio itself (for example a route to 192.168.10.0/24 via the
   radio's address). DHCP option 121 routes only the gateway's ranges.
-- The gateway ID is the data setting `ipGatewayId` ([dmr-data.md](dmr-data.md) 8), 0 by default: off-net packets are
-  dropped, as before it existed. The codeplug's settings area can hold it (key 0x0002,
-  [codeplug-settings.md](codeplug-settings.md)); Settings > Connections > Data services sets it.
+- The gateway ID is the data setting `ipGatewayId` ([dmr-data.md](dmr-data.md) 8): by default IPI (16776899), the
+  system's IP gateway (TS 102 361-4 A.4), which a RadioFoundry Gateway answers on Tier II as on Tier III. A radio
+  with a PC behind it as the gateway takes only its own ID: set the others' gateway ID to it. 0 drops off-net
+  packets. On a Tier III system with an IP gateway the route goes to IPI whatever the setting ([dmr-trunking.md](dmr-trunking.md)
+  7.7); on one without, a setting of IPI drops the packets (the system has nothing to answer it). Nothing goes off-net until the host routes a prefix through the radio (above). A record
+  from before IPI was the default (0 there) reads as IPI.
+  The codeplug's settings area can hold it (key 0x0002, [codeplug-settings.md](codeplug-settings.md)); Settings >
+  Connections > Data services sets it.
 
 Air to host: the IP addresses come from the header (SAP 4) or from the IDs (SAP 3).
 

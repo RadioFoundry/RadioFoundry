@@ -237,8 +237,13 @@ static void test_radio_keys(void)
 	// a present key holds its setting, 0 included; the other stays
 	put_u32(CODEPLUG_KEY_ARS_SERVER, 0);
 	CHECK(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set) && set.arsServer == 0 && set.ipGatewayId == 5);
-	// an ID above the maximum reads as absent
-	put_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX + 1);
+	// an ID above the maximum reads as absent: a radio's for the ARS server, the system's too for the gateway (IPI)
+	put_u32(CODEPLUG_KEY_ARS_SERVER, CODEPLUG_DMR_ID_MAX + 1);
+	CHECK(!codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set) && set.arsServer == 0);
+	put_u32(CODEPLUG_KEY_IP_GATEWAY, DMR_IP_GATEWAY_DEFAULT);
+	CHECK(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set) && set.ipGatewayId == 0xFFFEC3u);
+	set.ipGatewayId = 5;
+	put_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_GW_ID_MAX + 1);
 	CHECK(!codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set) && set.ipGatewayId == 5);
 
 	// two settings changed at once: one batch, both keys

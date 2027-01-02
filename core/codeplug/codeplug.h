@@ -21,6 +21,7 @@
 bool name_field_ok(const uint8_t *p, unsigned len, bool *empty);
 #define CODEPLUG_ZONE_MAX	80	// channels per zone
 #define CODEPLUG_DMR_ID_MAX	16776415u	// a radio's own ID; the IDs above it are the system's (gateways, all call)
+#define CODEPLUG_GW_ID_MAX	0xFFFFFEu	// a gateway's ID: a radio's or the system's (IPI); 0xFFFFFF is all call
 
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];

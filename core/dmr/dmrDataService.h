@@ -61,6 +61,19 @@ typedef struct
 	dmrDataPrivacy_t privacy;				// the channel's data privacy (dmrData.h): data encrypted or held back
 } dmrDataChannel_t;
 
+// The off-net route's default: IPI, the system's IP gateway (TS 102 361-4 A.4), which a RadioFoundry Gateway answers
+#define DMR_IP_GATEWAY_DEFAULT	0xFFFEC3u
+
+// The off-net route in force: on a Tier III system with an IP gateway, IPI whatever the setting (dmr-trunking.md 7.7);
+// on one without, a setting of IPI would only ask the TSCC for what it can't give: none
+static inline uint32_t dmrIpGatewayRoute(uint32_t setting, bool tier3, bool tier3_gateway)
+{
+	if (tier3 && tier3_gateway) {
+		return DMR_IP_GATEWAY_DEFAULT;
+	}
+	return tier3 && setting == DMR_IP_GATEWAY_DEFAULT ? 0 : setting;
+}
+
 // The service's user settings. Only committed settings, never an edit in progress (gotcha 3.7)
 typedef struct
 {
@@ -77,7 +90,9 @@ typedef struct
 	uint8_t  ipConfirmedTries;				// transmissions per confirmed packet, 1-DMR_IPC_TRIES_MAX (0: the default)
 	uint32_t ipConfirmedRule[DMR_IPC_RULES_MAX];	// 0 unused, a radio ID (that destination), or DMR_IPC_PORT | a UDP port
 	// The IP gateway's off-net route (docs/spec/usb-network.md 3.1): the DMR ID that gets the host's unicast IP for an
-	// address outside the radio and talkgroup ranges, with the real address in the full header; 0: dropped
+	// address outside the radio and talkgroup ranges, with the real address in the full header; 0: dropped. By default
+	// IPI, which a RadioFoundry Gateway answers on Tier II as on Tier III (a radio with a PC behind it answers only its
+	// own ID)
 	uint32_t ipGatewayId;
 } dmrDataSettings_t;
 

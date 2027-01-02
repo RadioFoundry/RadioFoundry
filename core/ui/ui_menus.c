@@ -5450,8 +5450,13 @@ static bool ds_key(const input_event_t *ev)
 		if (ds_row != focus)
 			ds_begin(focus);
 		uint32_t v = dmr_id_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
-		if (v > CODEPLUG_DMR_ID_MAX) {
-			ui_toast(TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
+		bool sys = false;	// a gateway may be the system's (IPI)
+#if CONFIG_DMR_IP_GATEWAY
+		sys = focus == DS_GATEWAY;
+#endif
+		if (v > (sys ? CODEPLUG_GW_ID_MAX : CODEPLUG_DMR_ID_MAX)) {
+			ui_toast(sys ? TR(CONTACT_TOAST_ID_MAX, "IDs go up to 16777214") :
+				       TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
 			return true;
 		}
 		dmr_id_value = v;

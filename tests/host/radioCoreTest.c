@@ -3970,7 +3970,7 @@ static void test_persist(void)
 	ds.arsServer = 9990999;
 	ds.radioCheckReply = true;
 	ds.callAlertAck = false;
-	CHECK(ds.ipGatewayId == 0);		// no off-net route by default
+	CHECK(ds.ipGatewayId == DMR_IP_GATEWAY_DEFAULT);	// off-net to the system's IP gateway (IPI) by default
 	ds.ipGatewayId = 9990500;
 	dmr_data_set_settings(&ds);
 	run(50);
@@ -3982,7 +3982,8 @@ static void test_persist(void)
 	dmrDataServiceGetSettings(&ds);
 	CHECK(ds.arsServer == 9990999 && ds.radioCheckReply && !ds.callAlertAck && ds.lrrpReply);
 	CHECK(ds.ipGatewayId == 9990500 && ds.smsFormat == DMR_SMS_FORMAT_DEFAULT);
-	// Only the ID's 24 bits are read back; a record from before the gateway ID has 0 there: off
+	// Only the ID's 24 bits are read back; a record from before the gateway ID, or from when off was the default, has 0
+	// there: never chosen, the default
 	settings_begin()->ds_ip_gateway = 0xFF000000u | 9990501;
 	settings_end(now);
 	boot();
@@ -3990,6 +3991,15 @@ static void test_persist(void)
 	CHECK(ds.ipGatewayId == (9990501 & 0xFFFFFFu));
 	settings_begin()->ds_ip_gateway = 0;
 	settings_end(now);
+	boot();
+	dmrDataServiceGetSettings(&ds);
+	CHECK(ds.ipGatewayId == DMR_IP_GATEWAY_DEFAULT);
+	// off, chosen, stays off
+	ds.ipGatewayId = 0;
+	dmr_data_set_settings(&ds);
+	run(50);
+	settings_read(&cur);
+	CHECK(cur.ds_ip_gateway == SETTINGS_DS_GW_OFF);
 	boot();
 	dmrDataServiceGetSettings(&ds);
 	CHECK(ds.ipGatewayId == 0);
