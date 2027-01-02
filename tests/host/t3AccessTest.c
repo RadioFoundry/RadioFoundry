@@ -1855,6 +1855,21 @@ static void test_hib_wake_fails(void)
 	ms.ax.tc_deadline = T + 20;
 	quiet(&ms, 60);
 	CHECK(ms.st.wake_fails == 1 && !ms.hib, "failed (%u)", ms.st.wake_fails);
+	// ... nor does it with the last PDU damaged (unverified: the wake answers none)
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	ms.unverified = true;
+	CHECK(t3_ms_register_now(&ms, T), "unverified: PTT's registration still");
+	ms.unverified = false;
+	// A registration the user didn't ask for, begun as the TSCC went quiet, wakes nothing
+	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	quiet(&ms, 1500);
+	CHECK(nwake == 0, "unasked registration: no wake (%u)", nwake);
 	// ... but an emergency alarm, or its cancel, always does
 	for (int k = 0; k < 2; k++) {
 		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);

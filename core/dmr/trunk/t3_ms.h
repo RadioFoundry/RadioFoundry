@@ -490,6 +490,7 @@ typedef struct {
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)
 		bool hang_up;		// with resume: the call ended meanwhile (t3_ms_end_call), so ended once back
+		bool asked;		// T3_SVC_REGISTER: PTT's (t3_ms_register_now), so Wake on PTT only lets it wake the site
 	} ax;
 	// The last status heard for the radio, from a C_AHOY to it or to a talkgroup it listens to (6.6.6)
 	struct {

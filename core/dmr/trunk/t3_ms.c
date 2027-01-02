@@ -1020,6 +1020,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.svc = svc;
 	ms->ax.dst = dst;
 	ms->ax.emergency = emergency;
+	ms->ax.asked = false;
 	ms->ax.als = false;
 	ms->ax.alerting = false;
 	ms->ax.answering = false;
@@ -3260,8 +3261,7 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		    ms->ax.svc == T3_SVC_DEREGISTER || ms->killed) {
 			return false;
 		}
-		// (a registration here is PTT's, t3_ms_register_now: the unasked ones are held back before they start)
-		bool asked = is_voice(ms->ax.svc) || ms->ax.svc == T3_SVC_REGISTER || ms->ax.emergency ||
+		bool asked = is_voice(ms->ax.svc) || ms->ax.asked || ms->ax.emergency ||
 			     (ms->ax.svc == T3_SVC_STATUS && (ms->ax.status == T3_STATUS_EMERGENCY ||
 							      ms->ax.status == T3_STATUS_EMERGENCY_CANCEL));
 		if ((ms->cfg->opts & T3_OPT_HIB_PTT) && ms->cold != T3_COLD_WAKE && !asked) {
@@ -3866,10 +3866,13 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
 {
 	bool here = (ms->state == T3_CAMPED && ms->confirmed && ms->aloha_here) || (hib_hunt(ms) && !ms->killed);
-	if (!may_send(ms) || !here || ms->reg != T3_REG_NEEDED || ms->deregistered || ms->ax.state != T3_AX_IDLE) {
+	// (as may_ask: hunting from a TSCC that hibernates, an unverified PDU holds the registration, its wake answers none)
+	if (!(may_send(ms) || (may_wake(ms) && hib_hunt(ms))) || !here || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    ms->ax.state != T3_AX_IDLE) {
 		return false;
 	}
 	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	ms->ax.asked = true;
 	return true;
 }
 
