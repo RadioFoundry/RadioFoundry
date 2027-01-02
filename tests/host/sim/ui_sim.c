@@ -1996,9 +1996,9 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	if (view.dmr.call.src_name[0] == 0) {	// as the radio core: the database's text cut to a contact name's length,
 		char text[64];				// and kept whole for radio_caller_text
 		if (dmr_iddb_lookup(src, text, sizeof text)) {
-			snprintf(view.dmr.call.src_name, sizeof view.dmr.call.src_name, "%s", text);
+			str_copy(view.dmr.call.src_name, sizeof view.dmr.call.src_name, text);
 			sim_caller.id = src;
-			snprintf(sim_caller.text, sizeof sim_caller.text, "%s", text);
+			str_copy(sim_caller.text, sizeof sim_caller.text, text);
 		}
 	}
 	if (group)
