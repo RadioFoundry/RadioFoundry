@@ -227,6 +227,9 @@ typedef enum {
 #if RFOUNDRY_PACKET_MODEM
 	RREQ_VOICE_COPY,	// arg: 1 count the frames a modem with its own vocoder plays (ambeVoiceRxCount), 0 off
 #endif
+#if CONFIG_TONE_SCAN
+	RREQ_TONE_SCAN,		// arg: radio_tscan_cmd_t
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -345,6 +348,12 @@ typedef enum {
 
 typedef struct {
 	radio_view_t view;
+#if CONFIG_TONE_SCAN
+	uint32_t tone_scan_ms, tone_trial_ms;
+	subtone_t tone_scan_saved;
+	uint16_t tone_trial;
+	uint16_t tone_scan_start, tone_scan_limit;
+#endif
 	uint32_t serial;		// bumped on every visible change
 
 	zone_t zone;			// the current zone's channel list
