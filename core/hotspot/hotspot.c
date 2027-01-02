@@ -18,6 +18,7 @@
 #define NET_FRESH_MS		5000	// the host sent no frame for this long: what comes next may be line noise
 #define NET_STALE_MS		10000	// on air this long after the host's last frame: stopped (no call or data list lasts it)
 #define EVENT_QUEUE		16	// modem events between the driver's task and ours (480 ms of bursts)
+#define EVENT_END_ROOM		2	// entries kept for the end of a transmission, one a slot
 #define CARRIER_HOLD_MS		200	// carrier detect stays on this long after the last burst heard
 #define SPACE_MARGIN		2	// frames the host may have written while our status was on its way (spec 2.4)
 #define RSSI_UHF_HZ		300000000u	// the AT1846S RSSI scale changes here (docs/spec/mmdvm-protocol.md 5.4)
@@ -996,8 +997,10 @@ void hotspot_modem_event(const dmr_event_t *ev, void *ctx)
 	}
 	uint8_t in = ev_in;
 	uint8_t next = (uint8_t)((in + 1) % EVENT_QUEUE);
+	uint8_t room = (uint8_t)((ev_out + EVENT_QUEUE - next) % EVENT_QUEUE);	// free entries
 
-	if (next == ev_out) {
+	// The end of a transmission always finds room: without it the engine would wait for it forever
+	if (room == 0 || (room <= EVENT_END_ROOM && ev->kind != DMR_EV_TX_DONE && ev->kind != DMR_EV_TX_REJECTED)) {
 		rx_overflow = true;
 		stats.events_dropped++;
 		return;

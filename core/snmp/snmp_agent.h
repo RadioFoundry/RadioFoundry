@@ -24,9 +24,11 @@
 #include "snmp/snmpMib.h"
 
 #define SNMP_USB_MAX		548	// answer size over USB (the gateway's 600-byte frames less the headers)
-#define SNMP_RF_MAX		300	// answer size over RF (about 12 rate 1/2 blocks with the headers)
+#define SNMP_RF_MAX		300	// answer size over RF (about 26 rate 1/2 blocks with the headers)
 #define SNMP_RF_REQ_MAX		256	// longest request taken over RF
-#define SNMP_RF_ANSWER_GAP_MS	1000u	// RF answers at most this often (requests in between are dropped)
+// After an RF answer of n octets no other for this long, about four times its airtime (16 preambles, the header, the
+// rate 1/2 blocks): requests in between are dropped, so nobody can keep the radio on the air
+#define SNMP_RF_ANSWER_GAP_MS(n)	((20u + (uint32_t)(n) / 12u) * 60u * 4u)
 #define SNMP_RF_GIVE_UP_MS	2000u	// an RF answer or notification the air side can't take by then is dropped
 #define SNMP_EVENT_POLL_MS	100u	// the radio is checked for events this often
 

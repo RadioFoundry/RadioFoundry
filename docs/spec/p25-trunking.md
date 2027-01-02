@@ -265,7 +265,7 @@ Registration (`view.reg`, `P25_REG_*`):
 | State | What it does | Leaves |
 |---|---|---|
 | OFF | the transmit side is off, or `P25_FOLLOW_NO_REG` | |
-| IDLE | waits for a control channel held and verified by its network status broadcast, and its RFSS status heard (or 2 s after the verification) | sends the registration request: WAIT |
+| IDLE | waits for a control channel held and verified by its network status broadcast, and its RFSS status heard (or 2 s after the verification), and, unless this control channel was taken since, until 10 s after the last registration request | sends the registration request: WAIT |
 | WAIT | registration sent | accepted: sends the affiliation request, AFF. Failed: RETRY. Denied or refused: DENIED. No answer after 3 sends: RETRY |
 | AFF | affiliation sent | accepted for our group: READY. Failed: RETRY. Denied or refused: DENIED |
 | READY | registered and affiliated | another site (system, RFSS or site differs from the one registered): IDLE |

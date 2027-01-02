@@ -35,6 +35,7 @@ enum { RXC_NONE, RXC_PLAY, RXC_OTHER };
 enum { TX_NONE, TX_ACCESS, TX_WAKE, TX_WAKE_LISTEN, TX_PERMIT, TX_ON, TX_END, TX_DENIED, TX_DATA, TX_DATA_END };
 
 #define VOICE_PERIOD_MS		60	// one burst per frame on our slot
+#define CALL_HOLD_MS		1000	// bursts other than voice keep a call this long after its last header or voice burst
 #define DUPLICATE_MS		40	// no slot counter from the modem: the same burst index again within this is a repeat
 #define SUPERFRAME_SLOTS	12	// a superframe by the slot counter: 6 bursts, 2 slots each
 
@@ -130,6 +131,7 @@ static struct {
 	bool rx_sync_cut;		// ... and the modem losing the channel ended it before its voice: the call may come back
 					// with headers
 	bool rx_voice_heard;		// the call being heard has had voice since its LC or PI header (a later cut is not at its start)
+	bool pi_old;			// the caller's PI header came before voice under another LC: maybe the over before's
 	uint8_t term_lc[DMR_LC_BYTES];	// the LC of the last call a terminator ended, and when
 	uint32_t term_ms;
 	bool term_seen;
@@ -145,7 +147,7 @@ static struct {
 	uint32_t le_burst_slot;
 	bool rx_presumed;	// the call being heard was opened without its LC (rx_presume)
 	bool rx_resumed;	// ... and the call counted as resumed
-	bool emg_wait;		// the call's emergency option came in one embedded LC only (emg_confirm)
+	bool emg_wait;		// the call's emergency option came in one embedded LC only (lc_confirm)
 #if CONFIG_DMR_TRUNK
 	bool expect_f;		// a superframe of its voice went by and its LC couldn't be read
 	bool le_whole;		// every burst since B heard: an LC sent in this superframe would have been read at F
@@ -782,8 +784,19 @@ static void phase_note(const dmr_burst_t *b, uint32_t slot)
 
 // The emergency option from an embedded LC counts once a second embedded LC agrees, one superframe later: its 5-bit
 // checksum lets a corrupted LC through now and then (issue 1652), and a false emergency alert is loud
-static void emg_confirm(void)
+static void rx_pi_drop(void);
+
+static void lc_confirm(void)
 {
+	dmr_caller_t *c = &s.view.caller;
+
+	// Likewise a clear over behind an encrypted one whose end was missed. Not with the over's own PI header: an over
+	// whose LC lacks the privacy option is encrypted by it (rx_lc)
+	if (c->encrypted && !(s.call_lc[2] & DMR_SVC_PRIVACY) && (!c->pi_header || s.pi_old)) {
+		c->encrypted = false;
+		rx_pi_drop();
+		s.dirty = true;
+	}
 	if (!s.emg_wait)
 		return;
 	s.emg_wait = false;
@@ -798,6 +811,7 @@ static void rx_pi_drop(void)
 	dmr_caller_t *c = &s.view.caller;
 
 	c->pi_header = false;
+	s.pi_old = false;
 	c->pi_alg = c->pi_key = 0;
 	c->pi_mi = 0;
 #if CONFIG_DMR_AES
@@ -814,7 +828,8 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
-		emg_confirm();	// the embedded LC that agrees, or a header, which counts at once
+		s.pi_pending = false;	// the clear call goes on: the PI header was not its own
+		lc_confirm();	// the embedded LC that agrees, or a header, which counts at once
 		return;
 	}
 	dmr_lc_unpack(lc, &l);
@@ -870,9 +885,13 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	c->fid = l.fid;
 	c->svc = l.svc;
 	bool was_encrypted = continuing && !next_over && c->encrypted;
+	// A PI header since the last voice is this over's, whatever its header says (its first LC header missed)
+	bool own_pi = continuing && !next_over && c->pi_header && !s.rx_voice_heard;
+	s.pi_old = continuing && c->pi_header && s.rx_voice_heard;
 
-	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says)
-	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || (was_encrypted && (!settled || c->pi_header));
+	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says; a header says at once)
+	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 ||
+		       ((late || own_pi) && was_encrypted && (!settled || c->pi_header));
 	// From a header (FEC and CRC), at once; from an embedded LC, once the next one agrees
 	s.emg_wait = late && (l.svc & DMR_SVC_EMERGENCY) != 0;
 	c->emergency = !late && (l.svc & DMR_SVC_EMERGENCY) != 0;
@@ -880,26 +899,27 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	memcpy(c->alias, s.ta.text, sizeof(c->alias));
 	c->alias_complete = s.ta.complete;
 	// A resumed call keeps its PI header: the talker sends one per over, and the keystream runs on from it
-	if (next_over || (!continuing && !resumed))
+	if (next_over || (!continuing && !resumed) || (!late && !c->encrypted))
 		rx_pi_drop();
-	if (!continuing) {
-		// Only to a call whose LC says it is encrypted: a stray PI header must not send a clear call through the hook
-		// A late entry can take two superframes to find its LC. No longer: the header could be another over's
-		// A resumed call that has this header already counts from when it was first heard
-		if (pi_pending_on(b, sfr_user()) && (l.svc & DMR_SVC_PRIVACY) != 0 &&
-		    !(resumed && c->pi_header && c->pi_mi == s.pi_pending_mi) &&
-		    !elapsed(now, s.pi_pending_ms, true, fade_ms() + (late ? 12 * VOICE_PERIOD_MS : 0))) {
-			c->pi_header = true;	// heard just before the call was acquired
-			c->pi_alg = s.pi_pending_alg;
-			c->pi_key = s.pi_pending_key;
-			c->pi_mi = s.pi_pending_mi;
+	// A PI header heard just before the call was acquired, or before the late LC of an over behind a clear one. Only to
+	// a call whose LC says it is encrypted: a stray PI header must not send a clear call through the hook
+	// A late entry can take two superframes to find its LC. No longer: the header could be another over's
+	// A resumed call that has this header already counts from when it was first heard
+	if ((late || !continuing) && pi_pending_on(b, sfr_user()) && (l.svc & DMR_SVC_PRIVACY) != 0 &&
+	    !(resumed && c->pi_header && c->pi_mi == s.pi_pending_mi) &&
+	    !elapsed(now, s.pi_pending_ms, true, fade_ms() + (late ? 12 * VOICE_PERIOD_MS : 0))) {
+		c->pi_header = true;
+		s.pi_old = false;
+		c->pi_alg = s.pi_pending_alg;
+		c->pi_key = s.pi_pending_key;
+		c->pi_mi = s.pi_pending_mi;
 #if CONFIG_DMR_AES
-			s.crypt_pi_ms = s.pi_pending_ms;
-			s.crypt_pi_slot = s.pi_pending_slot;
-			s.crypt_have = false;
+		s.crypt_pi_ms = s.pi_pending_ms;
+		s.crypt_pi_slot = s.pi_pending_slot;
+		s.crypt_have = false;
 #endif
-			c->encrypted = true;
-		}
+	}
+	if (!continuing) {
 #if CONFIG_SFR
 		sfrDedupReset(&s.sfr_dd);
 #endif
@@ -1294,7 +1314,7 @@ static void rx_embedded(const dmr_burst_t *b, uint32_t now)
 		} else {
 			s.rx_presumed = false;
 			if (s.rx != RXC_NONE)
-				emg_confirm();
+				lc_confirm();
 		}
 	} else if (flco >= DMR_FLCO_TA_HEADER && flco <= DMR_FLCO_TA_BLOCK3) {
 #if CONFIG_DMR_TALKER_ALIAS
@@ -1347,8 +1367,11 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	stats.rx_pi_headers++;
 	uint32_t mi = pi_mi(b->payload);
+	dmr_caller_t *c = &s.view.caller;
 
-	if (s.rx == RXC_NONE) {
+	// An encrypted call's LC says so. A PI header alone (a stray one, another station's) must not mute a clear call: it
+	// waits for the LC of an over whose start was missed
+	if (s.rx == RXC_NONE || (!s.rx_presumed && !(c->svc & DMR_SVC_PRIVACY))) {
 		// The same MI again is the same header reported again: the keystream runs from the first
 		if (!s.pi_pending || mi != s.pi_pending_mi ||
 		    elapsed(now, s.pi_pending_ms, true, DMR_CALL_RESUME_MS)) {
@@ -1365,13 +1388,12 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 
-	dmr_caller_t *c = &s.view.caller;
-
 	if (c->pi_header && s.rx_voice_heard && c->pi_mi == mi)
 		return;		// the call's own, reported again in its voice: the keystream runs on
 	if (!c->encrypted)
 		stats.rx_encrypted_calls++;
 	c->pi_header = true;
+	s.pi_old = false;
 	c->pi_alg = b->payload[0];
 	c->pi_key = b->payload[2];
 	c->pi_mi = mi;
@@ -1385,6 +1407,12 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.dirty = true;
 }
 
+// A voice LC with source 0 is nobody's: 12 zero octets pass the RS check without a mask
+static bool lc_nobody(const uint8_t lc[DMR_LC_BYTES])
+{
+	return dmr_lc_is_voice(lc) && (lc[6] | lc[7] | lc[8]) == 0;
+}
+
 // A voice burst's embedded LC: checked, or under the channel's Accept invalid CRC one whose checksum failed the same way
 // lately (a header's LC counts: the same 9 octets). Only the FLCOs taken here go through the table
 static bool rx_emb_lc_ok(const dmr_burst_t *b)
@@ -1394,7 +1422,7 @@ static bool rx_emb_lc_ok(const dmr_burst_t *b)
 	if (memcmp(b->lc, zero, DMR_LC_BYTES) == 0)
 		return false;
 	if (b->lc_valid)
-		return true;
+		return !lc_nobody(b->lc);
 	if (!b->lc_bad || !s.cfg.listen.accept_bad_crc ||
 	    (!dmr_lc_is_voice(b->lc) &&
 	     ((b->lc[0] & 0x3F) < DMR_FLCO_TA_HEADER || (b->lc[0] & 0x3F) > DMR_FLCO_GPS)) ||
@@ -1569,7 +1597,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 
 	switch (b->kind) {
 	case DMR_BURST_VOICE_LC_HEADER:
-		if (rx_header_lc(b, DMR_RS_MASK_VOICE_HEADER, lc)) {
+		if (rx_header_lc(b, DMR_RS_MASK_VOICE_HEADER, lc) && !lc_nobody(lc)) {
 			bool was = s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0;
 
 			rx_lc(lc, b, false, now);
@@ -1673,8 +1701,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		break;
 	default:
 		// Any other burst on the call's slot keeps the call (a PI header precedes the voice of a call too; bench
-		// 2026-10-10: headers read late came as type 0, and eight of them outlast the fade time)
-		if (s.rx != RXC_NONE && b->kind != DMR_BURST_IDLE)
+		// 2026-10-10: headers read late came as type 0, and eight of them outlast the fade time), but not for
+		// long: a call whose terminator was lost ends though data goes on there
+		if (s.rx != RXC_NONE && b->kind != DMR_BURST_IDLE && now - s.last_voice_ms < CALL_HOLD_MS)
 			s.last_rx_ms = now;
 		if (b->kind == DMR_BURST_PI_HEADER)
 			rx_pi_header(b, now, slot);

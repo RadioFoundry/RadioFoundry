@@ -358,11 +358,11 @@ static void test_rf(void)
 
 	// Within the answer gap: dropped; after it: answered
 	from_air(9990009, q, qn);
-	now_ms += 500;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(air_len) - 1;
 	air_poll();
 	CHECK(air_sent == 1);
 	from_air(9990009, q, qn);
-	now_ms += 600;
+	now_ms += 1;
 	air_poll();
 	CHECK(air_sent == 2);
 
@@ -376,20 +376,20 @@ static void test_rf(void)
 	from_air(9990009, big, sizeof(big));
 	snmp_agent_stats(&s1);
 	CHECK(s1.rf_dropped == s0.rf_dropped + 2);
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	from_air(9990009, big, SNMP_RF_REQ_MAX);
 	air_poll();
 	CHECK(air_sent == 3);
 
 	// A GetBulk of 32 over RF: capped at 8 repetitions and SNMP_RF_MAX
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	qn = request(q, "public", 0xA5, 0, 32, START, 1, 1, 0x05, NULL, 0);
 	from_air(9990009, q, qn);
 	air_poll();
 	CHECK(air_sent == 4 && air_len <= 8 + SNMP_RF_MAX && answer(air_buf + 8, air_len - 8, NULL, &nb) == 0 && nb <= 8 && nb > 2);
 
 	// SET over RF with the write community: noAccess unless RF writes are on
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	snmp_agent_set_community(true, "private", 7);
 	qn = request(q, "private", 0xA3, 0, 0, SYS_NAME, sizeof(SYS_NAME), 1, 0x04, "RFNAME", 6);
 	from_air(9990009, q, qn);
@@ -399,7 +399,7 @@ static void test_rf(void)
 	snmp_agent_get_config(&c);
 	c.flags |= SNMP_CFG_RF_WRITE;
 	snmp_agent_set_config(&c);
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	from_air(9990009, q, qn);
 	air_poll();
 	CHECK(air_sent == 6 && answer(air_buf + 8, air_len - 8, NULL, NULL) == 0 && memcmp(stored.radio_name, "RFNAME", 7) == 0);
@@ -408,7 +408,7 @@ static void test_rf(void)
 
 	// The air side busy: the answer waits, then is given up after SNMP_RF_GIVE_UP_MS (and the next request waits
 	// behind it until then)
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	qn = request(q, "public", 0xA0, 0, 0, SYS_DESCR, sizeof(SYS_DESCR), 1, 0x05, NULL, 0);
 	air_busy = true;
 	from_air(9990009, q, qn);
@@ -427,6 +427,40 @@ static void test_rf(void)
 	air_busy = false;
 	air_poll();	// the waiting request (the gap since the last answer has passed)
 	CHECK(air_sent == 7 && air_dst == 9990011);
+
+	// A notification behind an answer, sent or given up, leaves the answer's gap as it was
+	snmp_agent_get_config(&c);
+	c.rfManager = 9990012;
+	c.rfTrapGapS = 0;
+	snmp_agent_set_config(&c);
+	for (int busy = 0; busy < 2; busy++) {
+		now_ms += 3600000;	// past the notifications' own limit
+		air_poll();
+		from_air(9990009, q, qn);
+		air_poll();
+		CHECK(air_dst == 9990009);
+		snmp_agent_stats(&s0);
+		int sent = air_sent, gap = (int)SNMP_RF_ANSWER_GAP_MS(air_len);
+		air_busy = busy != 0;
+		snmp_agent_test_trap();
+		for (int t = 0; t < 2500; t += 100) {
+			now_ms += 100;
+			snmp_agent_poll(now_ms);
+		}
+		snmp_agent_stats(&s1);
+		CHECK(air_sent == sent + !busy && s1.traps_rf == s0.traps_rf + 1 && s1.rf_dropped == s0.rf_dropped + busy);
+		air_busy = false;
+		sent = air_sent;
+		now_ms += (uint32_t)gap - 2600u;
+		from_air(9990009, q, qn);
+		air_poll();
+		CHECK(air_sent == sent);
+	}
+	c.rfManager = 0;
+	snmp_agent_set_config(&c);
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
+	reset_io();
+	air_sent = 7;
 
 	// RF answers off: requests over the air dropped; the host still answered
 	snmp_agent_get_config(&c);

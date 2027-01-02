@@ -109,6 +109,7 @@ static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
 static uint32_t txPendingSince;
 static bool txIsReply;
+static bool txIsAuto;					// a location answer or report: owed on the channel it was asked on
 static uint8_t txKind;
 static uint16_t txGuardMs = DMR_DATA_TX_GUARD_MS;
 static bool txChain = true;
@@ -129,6 +130,7 @@ static uint8_t smsSeq = 0;
 // 1.4 s. Two link ACKs of ours with the TMS ACK 0.3 s behind got no reaction from BrandMeister, three with nothing
 // behind did (few samples, a lost packet on the hotspot's path not ruled out: docs/spec/dmr-data.md 5.1.1)
 #define TMS_ACK_GAP_MS			1500
+#define TMS_ACK_TRIES			2		// our confirmed TMS ACK, of the ipConfirmedTries: the sender repeats its message
 typedef struct
 {
 	uint32_t queuedAt;
@@ -138,7 +140,9 @@ typedef struct
 	bool tms;							// Motorola TMS ACK
 	uint8_t tmsSeq;
 	bool sack;							// a selective ACK: flags follow
-	uint8_t flags[8];
+	bool csbk;							// answers a call alert or radio check: its octets are in flags
+	bool radioCheck;					// ... a radio check from dst
+	uint8_t flags[10];
 } pendingReply_t;
 static pendingReply_t replyQueue[REPLY_QUEUE_SIZE];
 static uint8_t replyWriteIdx = 0;
@@ -150,9 +154,6 @@ static uint32_t tmsAckDst;
 static uint8_t tmsAckSeq;
 #endif
 
-// Call alert ack or radio check answer, sent on its own
-static bool csbkAnswerPending = false;
-static dmrBurst_t csbkAnswer;
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
 static uint32_t lastBlockWindow;		// last header / CSBK / block (gotcha 5.4)
@@ -280,6 +281,36 @@ bool dmrDataServiceIsBusy(void)
 	return txPending || txRunning;
 }
 
+// Airtime of the transmissions nobody at this radio asked for (radio check answers, TMS ACKs, location answers and
+// reports): AUTO_AIR_MS of it at once, then one part in AUTO_AIR_SHARE of the time. Link ACKs don't count: each is
+// shorter than the packet it answers, and a long transfer needs them all. autoPaid: when the airtime so far is paid
+#define AUTO_AIR_MS		8000
+#define AUTO_AIR_SHARE	8
+#define BURST_MS		60
+static uint32_t autoPaid;				// brought up to now each tick: what is paid isn't credit
+
+// noinline: asked in many places
+__attribute__((noinline)) static bool canSend(void)
+{
+	return !dmrDataServiceIsBusy() && canTransmit();
+}
+
+static bool autoMay(void)
+{
+	return (int32_t)(autoPaid - now) <= (AUTO_AIR_MS * AUTO_AIR_SHARE);
+}
+
+__attribute__((noinline)) static bool canSendAuto(void)
+{
+	return canSend() && autoMay();
+}
+
+// txBursts queued as such a transmission
+static void autoSpend(void)
+{
+	autoPaid += (uint32_t)txBurstCount * (BURST_MS * AUTO_AIR_SHARE);
+}
+
 static bool queueTx(int count, uint8_t kind)
 {
 	if (count <= 0)
@@ -297,6 +328,7 @@ static bool queueTx(int count, uint8_t kind)
 	txBurstCount = count;
 	txPendingSince = now;
 	txIsReply = false;
+	txIsAuto = false;
 	txKind = kind;
 	txPending = true;
 	txGuardCounted = false;
@@ -340,7 +372,7 @@ static int ipCnfPreambles(void)
 static bool sendUDP(bool group, uint32_t dst, uint16_t srcPort, uint16_t dstPort, const uint8_t *payload, int length, uint8_t blockType,
 					uint8_t kind)
 {
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSend())
 	{
 		return false;
 	}
@@ -404,7 +436,7 @@ static void udpTxDone(bool ok)
 
 bool dmrDataServiceSendBursts(const dmrBurst_t *bursts, int count)
 {
-	if (dmrDataServiceIsBusy() || !canTransmit() || (count > DMR_DATA_MAX_BURSTS))
+	if (!canSend() || (count > DMR_DATA_MAX_BURSTS))
 	{
 		return false;
 	}
@@ -415,7 +447,7 @@ bool dmrDataServiceSendBursts(const dmrBurst_t *bursts, int count)
 
 int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const uint8_t *data, int length, int preambles)
 {
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSend())
 	{
 		return 0;
 	}
@@ -441,6 +473,7 @@ static struct
 	bool confirmed;
 	bool sms;							// our own text, ETSI IP or TMS (smsFinish at the end), not the gateway's
 	bool tmsAck;						// our TMS ACK: nothing to report at the end
+	bool left;							// ... on the air when the channel changed
 	bool firstTry;						// the next transmission is the packet's first (F set, every block)
 	uint8_t protocol;
 	uint8_t sap;
@@ -725,6 +758,10 @@ static void ipTransmit(void)
 		stats.ipCnfRetries++;
 	}
 	stats.ipCnfTransmissions += ipx.confirmed ? 1 : 0;
+	if (ipx.tmsAck)
+	{
+		autoSpend();
+	}
 	ipx.tries++;
 	ipx.state = IPX_SENDING;
 }
@@ -925,7 +962,7 @@ static uint8_t ipTries(void)
 // are used up
 static void ipRetry(uint64_t blocks)
 {
-	if (ipx.tries >= ipTries())
+	if ((ipx.tries >= ipTries()) || (ipx.tmsAck && (ipx.left || (ipx.tries >= TMS_ACK_TRIES) || !autoMay())))
 	{
 		ipFinish(DMR_REQ_FAILED);
 		return;
@@ -933,7 +970,7 @@ static void ipRetry(uint64_t blocks)
 	ipx.blocks = blocks;
 	ipx.state = IPX_QUEUED;
 	ipx.since = now;
-	if (!dmrDataServiceIsBusy() && canTransmit())
+	if (canSend())
 	{
 		ipTransmit();// at once when the service is free, else from the tick
 	}
@@ -941,7 +978,7 @@ static void ipRetry(uint64_t blocks)
 
 static void ipTick(void)
 {
-	if ((ipx.state == IPX_QUEUED) && !dmrDataServiceIsBusy() && canTransmit())
+	if ((ipx.state == IPX_QUEUED) && canSend())
 	{
 		ipTransmit();
 	}
@@ -1092,7 +1129,7 @@ static bool smsConfirmed(void)
 
 static bool smsTransmit(void)
 {
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSend())
 	{
 		return false;
 	}
@@ -1311,7 +1348,7 @@ static bool signalTransmit(void)
 {
 	uint8_t buf[10];
 
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSend())
 	{
 		return false;
 	}
@@ -1660,7 +1697,7 @@ static void arsTick(void)
 	stats.arsNextMs = ((ars.context != 0) && !ars.registered && (ars.attempts <= ARS_RETRIES)) ? ((ars.due != 0) ? ars.due : 1)
 				: (ars.registered && (ars.refreshMs != 0)) ? ars.registeredAt + ars.refreshMs : 0;
 
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSend())
 	{
 		return;
 	}
@@ -1709,11 +1746,13 @@ dmrArsState_t dmrDataServiceArsState(void)
 #define LRRP_MAX_INTERVAL_S			86400	// one day: a longer period is capped (its milliseconds fit 32 bits)
 #define LRRP_DISTANCE_CHECK_S		30
 #define LRRP_FIRST_REPORT_MS		5000	// a new trigger's first report, after its start response
+#define LRRP_TRIGGER_LIFE_MS		(7 * 86400000u)	// a trigger ends this long after the last request that started it
 
 typedef struct
 {
 	uint32_t src;
 	lrrpRequest_t request;
+	uint32_t at;
 } lrrpPendingRequest_t;
 static lrrpPendingRequest_t lrrpQueue[LRRP_QUEUE_SIZE];
 static uint8_t lrrpWriteIdx = 0;
@@ -1730,6 +1769,7 @@ typedef struct
 	uint32_t distanceMeters;					// 0: periodic only
 	uint32_t due;
 	uint32_t startedAt;
+	uint32_t channelKey;					// reports go only on the channel it was started on
 	bool haveLast;
 	dmrDataLocation_t last;					// where the last report was sent from (distance trigger)
 } lrrpTrigger_t;
@@ -1744,38 +1784,6 @@ static bool havePosition(lrrpPosition_t *position)
 bool dmrDataServiceOwnPosition(lrrpPosition_t *position)
 {
 	return havePosition(position);
-}
-
-static void lrrpReceived(uint32_t src, const uint8_t *payload, int length)
-{
-	uint8_t next = (lrrpWriteIdx + 1) % LRRP_QUEUE_SIZE;
-	lrrpPendingRequest_t *pending = &lrrpQueue[lrrpWriteIdx];
-
-	if (!CONFIG_DMR_LRRP || !settings.lrrpReply || (next == lrrpReadIdx) || !lrrpDecodeRequest(payload, length, &pending->request))
-	{
-		return;// off, full (the server asks again), or not a request
-	}
-
-	stats.lrrpRequests++;
-	pending->src = src;
-	lrrpWriteIdx = next;
-}
-
-static bool lrrpSend(uint32_t dst, const uint8_t *doc, int length, int preambles, bool noFix)
-{
-	if (length <= 0)
-	{
-		return false;
-	}
-
-	if (!queueTx(dmrDataBuildUDP(false, dst, channel.ownId, DMR_UDP_PORT_LRRP, DMR_UDP_PORT_LRRP, doc, length,
-								 DMR_TYPE_RATE_1_2, preambles, txBursts, DMR_DATA_MAX_BURSTS), TXK_OTHER))
-	{
-		return false;
-	}
-	stats.lrrpAnswers++;
-	stats.lrrpNoFix += noFix ? 1 : 0;
-	return true;
 }
 
 static lrrpTrigger_t *lrrpFindTrigger(uint32_t requester, const uint8_t *requestId, uint8_t requestIdLength)
@@ -1794,6 +1802,51 @@ static lrrpTrigger_t *lrrpFindTrigger(uint32_t requester, const uint8_t *request
 	return NULL;
 }
 
+static void lrrpReceived(uint32_t src, const uint8_t *payload, int length)
+{
+	uint8_t next = (lrrpWriteIdx + 1) % LRRP_QUEUE_SIZE;
+	lrrpPendingRequest_t *pending = &lrrpQueue[lrrpWriteIdx];
+
+	if (!CONFIG_DMR_LRRP || !settings.lrrpReply || (next == lrrpReadIdx) || !lrrpDecodeRequest(payload, length, &pending->request))
+	{
+		return;// off, full (the server asks again), or not a request
+	}
+
+	stats.lrrpRequests++;
+	pending->src = src;
+	pending->at = now;
+	lrrpWriteIdx = next;
+	// A stop holds when heard: its answer may wait for the airtime or the channel, or never go
+	if (pending->request.type == LRRP_REQUEST_TRIGGERED_STOP)
+	{
+		lrrpTrigger_t *t = lrrpFindTrigger(src, pending->request.requestId, pending->request.requestIdLength);
+
+		if (t != NULL)
+		{
+			t->active = false;
+		}
+	}
+}
+
+static bool lrrpSend(uint32_t dst, const uint8_t *doc, int length, int preambles, bool noFix)
+{
+	if (length <= 0)
+	{
+		return false;
+	}
+
+	if (!queueTx(dmrDataBuildUDP(false, dst, channel.ownId, DMR_UDP_PORT_LRRP, DMR_UDP_PORT_LRRP, doc, length,
+								 DMR_TYPE_RATE_1_2, preambles, txBursts, DMR_DATA_MAX_BURSTS), TXK_OTHER))
+	{
+		return false;
+	}
+	autoSpend();
+	txIsAuto = true;
+	stats.lrrpAnswers++;
+	stats.lrrpNoFix += noFix ? 1 : 0;
+	return true;
+}
+
 // A request from the queue; false while the service can't send its answer yet
 static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 {
@@ -1801,7 +1854,7 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 	uint8_t doc[LRRP_MAX_DOCUMENT];
 	lrrpPosition_t position;
 
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (!canSendAuto())
 	{
 		return false;
 	}
@@ -1882,6 +1935,7 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 				t->intervalMs = interval * 1000U;
 				t->distanceMeters = (request->triggers & LRRP_TRIGGER_DISTANCE) ? request->distanceMeters : 0;
 				t->startedAt = now;
+				t->channelKey = channel.channelKey;
 				t->due = now + LRRP_FIRST_REPORT_MS;
 
 				lrrpSend(pending->src, doc, lrrpBuildTriggeredStartResponse(request->requestId, request->requestIdLength, LRRP_RESULT_SUCCESS, doc),
@@ -1891,6 +1945,7 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 
 		case LRRP_REQUEST_TRIGGERED_STOP:
 			{
+				// Again here: a start queued ahead of it made its trigger only now
 				lrrpTrigger_t *t = lrrpFindTrigger(pending->src, request->requestId, request->requestIdLength);
 
 				if (t != NULL)
@@ -1919,7 +1974,8 @@ __attribute__((noinline)) static void lrrpTick(void)
 	}
 	if (lrrpReadIdx != lrrpWriteIdx)
 	{
-		if (lrrpHandleRequest(&lrrpQueue[lrrpReadIdx]))
+		if (((now - lrrpQueue[lrrpReadIdx].at) > REPLY_QUEUE_MAX_AGE_MS) ||
+				lrrpHandleRequest(&lrrpQueue[lrrpReadIdx]))
 		{
 			lrrpReadIdx = (lrrpReadIdx + 1) % LRRP_QUEUE_SIZE;
 		}
@@ -1931,12 +1987,17 @@ __attribute__((noinline)) static void lrrpTick(void)
 		lrrpTrigger_t *t = &lrrpTriggers[i];
 		lrrpPosition_t position;
 
-		if (!t->active || ((int32_t)(now - t->due) < 0))
+		if (!t->active || (t->channelKey != channel.channelKey) || ((int32_t)(now - t->due) < 0))
 		{
 			continue;
 		}
+		if ((now - t->startedAt) > LRRP_TRIGGER_LIFE_MS)
+		{
+			t->active = false;
+			continue;
+		}
 
-		if (dmrDataServiceIsBusy() || !canTransmit())
+		if (!canSendAuto())
 		{
 			return;// when the channel is free again
 		}
@@ -2134,32 +2195,55 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 	if (ch != NULL)
 	{
+		if (ch->channelKey != channel.channelKey)
+		{
+			// Answers owed on the channel left go nowhere else
+			tmsAckPending = false;
+			replyReadIdx = replyWriteIdx;
+			lrrpReadIdx = lrrpWriteIdx;
+			txPending = txPending && !txIsReply && !txIsAuto;
+			if (ipx.tmsAck && !txRunning)
+			{
+				txPending = txPending && (txKind != TXK_IP);
+				ipFinish(DMR_REQ_FAILED);
+			}
+			else if (ipx.tmsAck)
+			{
+				ipx.left = true;// on the air now: no retry follows
+			}
+		}
 		channel = *ch;
 	}
 	dmrDataSetPrivacy(&channel.privacy);
+	if ((autoPaid - now) > ((AUTO_AIR_MS + (DMR_DATA_MAX_BURSTS * BURST_MS)) * AUTO_AIR_SHARE))// past, or no tick for weeks
+	{
+		autoPaid = now;
+	}
 
 	takeMailbox();
 
-	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit())
-	{
-		txBursts[0] = csbkAnswer;
-		csbkAnswerPending = false;
-		queueReply(1);
-		stats.csbkAnswersSent++;
-	}
-
 	// The next queued reply, once the last one's TMS ACK has gone
-	while (!tmsAckPending && (replyReadIdx != replyWriteIdx) && !dmrDataServiceIsBusy() && canTransmit())
+	while (!tmsAckPending && (replyReadIdx != replyWriteIdx) && canSend())
 	{
 		pendingReply_t reply = replyQueue[replyReadIdx];
 
 		replyReadIdx = (replyReadIdx + 1) % REPLY_QUEUE_SIZE;
 
-		if ((now - reply.queuedAt) > REPLY_QUEUE_MAX_AGE_MS)
+		if (((now - reply.queuedAt) > REPLY_QUEUE_MAX_AGE_MS) || (reply.csbk && !autoMay()))
 		{
 			continue;
 		}
 
+		if (reply.csbk)
+		{
+			queueReply(dmrDataBuildCSBKAnswer(reply.flags, channel.ownId, txBursts));
+			autoSpend();
+			stats.csbkAnswersSent++;
+			if (reply.radioCheck)
+			{
+				post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, reply.dst);
+			}
+		}
 		if (reply.tms)
 		{
 			tmsAckPending = true;
@@ -2181,24 +2265,28 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 #if CONFIG_DMR_TMS
 	// After the response has gone (the service is busy until then) and TMS_ACK_GAP_MS more, with the preambles of a
 	// text (BrandMeister didn't react to one with 2)
-	if (tmsAckPending && !dmrDataServiceIsBusy() && canTransmit() &&
+	if (tmsAckPending && canSend() &&
 			(!tmsAckAfterResponse || !txEnded || ((now - txEndedAt) >= TMS_ACK_GAP_MS)))
 	{
 		tmsAckPending = false;
-		stats.tmsAcksSent++;
-		// As confirmed data, as a MOTOTRBO radio sends it (BrandMeister didn't react to the unconfirmed one); the
-		// header compressed only when the UDP compression setting covers TMS's port
-		if ((settings.ipConfirmed != DMR_IPC_OFF) && (ipx.state == IPX_IDLE))
+		if (autoMay())
 		{
-			ipStartOwn(tmsAckDst, tmsAckL4, dmrDataTMSAckUDP(tmsAckSeq, tmsAckL4),
-					   dmrDataUdpCompress(DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS));
-			ipx.tmsAck = true;
-			ipTransmit();
-		}
-		else
-		{
-			queueReply(dmrDataBuildTMSAck(tmsAckDst, channel.ownId, tmsAckSeq, DMR_DATA_TX_PREAMBLES, txBursts,
-										  DMR_DATA_MAX_BURSTS));
+			stats.tmsAcksSent++;
+			// As confirmed data, as a MOTOTRBO radio sends it (BrandMeister didn't react to the unconfirmed one); the
+			// header compressed only when the UDP compression setting covers TMS's port
+			if ((settings.ipConfirmed != DMR_IPC_OFF) && (ipx.state == IPX_IDLE))
+			{
+				ipStartOwn(tmsAckDst, tmsAckL4, dmrDataTMSAckUDP(tmsAckSeq, tmsAckL4),
+						   dmrDataUdpCompress(DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS));
+				ipx.tmsAck = true;
+				ipTransmit();
+			}
+			else
+			{
+				queueReply(dmrDataBuildTMSAck(tmsAckDst, channel.ownId, tmsAckSeq, DMR_DATA_TX_PREAMBLES, txBursts,
+											  DMR_DATA_MAX_BURSTS));
+				autoSpend();
+			}
 		}
 	}
 #endif
@@ -2690,6 +2778,22 @@ static bool signalRunning(uint8_t kind)
 	return (sig.kind == kind) && ((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
 }
 
+// The answer to a call alert or radio check (from peer), unless it waits already: the request comes in several bursts
+static void csbkAnswerQueue(const uint8_t *csbk, bool radioCheck, uint32_t peer)
+{
+	pendingReply_t reply = { .queuedAt = now, .dst = peer, .csbk = true, .radioCheck = radioCheck };
+
+	memcpy(reply.flags, csbk, sizeof(reply.flags));
+	for (uint8_t i = replyReadIdx; i != replyWriteIdx; i = (i + 1) % REPLY_QUEUE_SIZE)
+	{
+		if (replyQueue[i].csbk && (memcmp(replyQueue[i].flags, reply.flags, sizeof(reply.flags)) == 0))
+		{
+			return;
+		}
+	}
+	queueReplyEntry(&reply);
+}
+
 // A radio check to us (dmrDataRadioCheckKind): the answer to ours, or a request (answered when the setting allows). An
 // answer from anyone else, or after the check ended, is dropped
 static void handleRadioCheck(const uint8_t *csbk)
@@ -2716,12 +2820,7 @@ static void handleRadioCheck(const uint8_t *csbk)
 	{
 		return;
 	}
-	post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, peer);
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	csbkAnswerQueue(csbk, true, peer);
 }
 
 // Call alert and radio check: answers to ours, and requests to us (answered, a call alert rings); emergency alarms
@@ -2776,11 +2875,7 @@ static void handleCSBK(const uint8_t *csbk)
 		return;
 	}
 
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	csbkAnswerQueue(csbk, false, source);
 }
 
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)

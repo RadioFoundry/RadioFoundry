@@ -26,6 +26,7 @@ mode. The passcode is computed from the callsign when not given (the public APRS
 logs in receive-only ("-1"), which APRS-IS takes for reading but not for gating.
 """
 import argparse
+import ipaddress
 import logging
 import os
 import selectors
@@ -37,6 +38,7 @@ import time
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 CMD_DATA, CMD_SETHW = 0x00, 0x06
 TAG_IS, TAG_NMEA = ord("G"), ord("N")
+KISS_FRAME_MAX = 380     # the longest frame of a radio: the type byte, the tag and a full APRS-IS line (AX25_TNC2_MAX)
 VERSION = "RadioFoundry-aprs_gate 1.0"
 
 
@@ -54,7 +56,7 @@ def kiss_encode(cmd: int, payload: bytes) -> bytes:
 
 
 class KissDecoder:
-    """Bytes in, (type byte, payload) frames out."""
+    """Bytes in, (type byte, payload) frames out. A frame longer than the radio takes is dropped."""
 
     def __init__(self):
         self.buf = bytearray()
@@ -73,13 +75,20 @@ class KissDecoder:
             elif not self.inside:
                 continue
             elif self.esc:
-                self.buf.append(FEND if b == TFEND else FESC if b == TFESC else b)
+                self.add(FEND if b == TFEND else FESC if b == TFESC else b)
                 self.esc = False
             elif b == FESC:
                 self.esc = True
             else:
-                self.buf.append(b)
+                self.add(b)
         return frames
+
+    def add(self, b: int):
+        if len(self.buf) < KISS_FRAME_MAX:
+            self.buf.append(b)
+        else:
+            self.buf = bytearray()
+            self.inside = False     # until the next FEND
 
 
 def passcode(call: str) -> int:
@@ -190,10 +199,13 @@ class Radio:
 
 
 class AprsIs:
-    def __init__(self, server: str, call: str, code: int, filt: str):
+    """The APRS-IS connection, in the selector while it is open."""
+
+    def __init__(self, server: str, call: str, code: int, filt: str, sel: selectors.BaseSelector):
         host, _, p = server.partition(":")
         self.target = (host, int(p or 14580))
         self.call, self.code, self.filt = call, code, filt
+        self.sel = sel
         self.sock = None
         self.buf = b""
         self.next_try = 0.0
@@ -201,18 +213,22 @@ class AprsIs:
     def connect(self):
         if time.time() < self.next_try:
             return False
-        try:
-            s = socket.create_connection(self.target, timeout=10)
-        except OSError as e:
-            logging.warning("APRS-IS %s:%d: %s, retrying in 30 s", *self.target, e)
-            self.next_try = time.time() + 30
-            return False
         login = f"user {self.call} pass {self.code} vers {VERSION}"
         if self.filt:
             login += f" filter {self.filt}"
-        s.sendall((login + "\r\n").encode("ascii"))
+        s = None
+        try:
+            s = socket.create_connection(self.target, timeout=10)
+            s.sendall((login + "\r\n").encode("ascii"))
+        except OSError as e:
+            if s is not None:
+                s.close()
+            logging.warning("APRS-IS %s:%d: %s, retrying in 30 s", *self.target, e)
+            self.next_try = time.time() + 30
+            return False
         s.setblocking(False)
         self.sock = s
+        self.sel.register(s, selectors.EVENT_READ, "is")
         logging.info("APRS-IS connected to %s:%d as %s", *self.target, self.call)
         return True
 
@@ -241,6 +257,7 @@ class AprsIs:
 
     def close(self):
         if self.sock is not None:
+            self.sel.unregister(self.sock)
             self.sock.close()
         self.sock = None
         self.next_try = time.time() + 30
@@ -249,7 +266,9 @@ class AprsIs:
 def kiss_listener(host: str, port: int) -> socket.socket:
     lst = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        lst.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # On Windows SO_REUSEADDR lets another program take the same port
+        reuse = socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR
+        lst.setsockopt(socket.SOL_SOCKET, reuse, 1)
         lst.bind((host, port))
         lst.listen(4)
         lst.setblocking(False)
@@ -257,6 +276,14 @@ def kiss_listener(host: str, port: int) -> socket.socket:
         lst.close()
         raise
     return lst
+
+
+def ipv4_address(text: str) -> str:
+    # Checked here because bind() takes "" for every network, as an unset variable in a script gives it
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an IPv4 address") from None
 
 
 def arg_parser() -> argparse.ArgumentParser:
@@ -269,7 +296,7 @@ def arg_parser() -> argparse.ArgumentParser:
                     "sends messages for stations the connection gated)")
     ap.add_argument("--no-is", action="store_true", help="no APRS-IS connection (KISS TCP / NMEA only)")
     ap.add_argument("--kiss-tcp", type=int, default=0, help="listen for KISS TCP clients on this port (e.g. 8001)")
-    ap.add_argument("--kiss-host", default="127.0.0.1", metavar="ADDRESS",
+    ap.add_argument("--kiss-host", type=ipv4_address, metavar="ADDRESS",
                     help="this computer's IPv4 address to listen on for KISS TCP clients, 0.0.0.0 for all of them "
                     "(default: 127.0.0.1, programs on this computer only). There is no login: whoever can connect can "
                     "transmit through the radio")
@@ -285,6 +312,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(asctime)s %(message)s")
     if not a.port:
         ap.error("--port (or $RFOUNDRY_PORT) is required")
+    if a.kiss_host and not a.kiss_tcp:
+        ap.error("--kiss-host needs --kiss-tcp")
 
     radio = Radio(a.port)
     sel = selectors.DefaultSelector()
@@ -295,13 +324,22 @@ def main(argv=None) -> int:
     if not a.no_is:
         call = (a.call or "NOCALL").upper()     # APRS-IS receive-only login without one
         code = a.passcode if a.passcode is not None else (passcode(call) if a.call else -1)
-        ais = AprsIs(a.server, call, code, a.filter)
+        ais = AprsIs(a.server, call, code, a.filter, sel)
 
     clients = {}
     if a.kiss_tcp:
-        lst = kiss_listener(a.kiss_host, a.kiss_tcp)
+        host = a.kiss_host or "127.0.0.1"
+        try:
+            lst = kiss_listener(host, a.kiss_tcp)
+        except (OSError, OverflowError) as e:
+            sys.exit(f"cannot listen on {host}:{a.kiss_tcp}: {e}")
         sel.register(lst, selectors.EVENT_READ, "listen")
         logging.info("KISS TCP on %s:%d", *lst.getsockname())
+
+    def drop_client(c):
+        sel.unregister(c)
+        del clients[c]
+        c.close()
 
     gps = None
     gps_buf = b""
@@ -317,8 +355,8 @@ def main(argv=None) -> int:
             radio.write(kiss_encode(CMD_SETHW, bytes([TAG_NMEA]) + line.encode("ascii", "replace")))
 
     while True:
-        if ais is not None and ais.sock is None and ais.connect():
-            sel.register(ais.sock, selectors.EVENT_READ, "is")
+        if ais is not None and ais.sock is None:
+            ais.connect()
         now = time.time()
         if now >= next_keepalive:
             radio.keepalive()
@@ -345,38 +383,36 @@ def main(argv=None) -> int:
                             try:
                                 c.sendall(frame)
                             except OSError:
-                                sel.unregister(c)
-                                clients.pop(c, None)
-                                c.close()
+                                drop_client(c)
             elif what == "is":
                 if ais.sock is None:
-                    sel.unregister(key.fileobj)
-                    continue
-                lines = ais.lines()
-                if ais.sock is None:
-                    sel.unregister(key.fileobj)
-                for line in lines:
+                    continue    # closed by a failed send in this pass
+                for line in ais.lines():
                     if not line or line.startswith(b"#"):
                         if line:
                             logging.debug("IS: %s", line.decode("latin-1"))
                         continue
                     radio.write(kiss_encode(CMD_SETHW, bytes([TAG_IS]) + line[:300]))
             elif what == "listen":
-                c, peer = key.fileobj.accept()
+                try:
+                    c, peer = key.fileobj.accept()
+                except OSError:
+                    continue    # gone again already
                 c.setblocking(False)
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)     # a client that vanished is dropped in time
                 clients[c] = KissDecoder()
                 sel.register(c, selectors.EVENT_READ, "client")
                 logging.info("KISS client %s:%d", *peer)
             elif what == "client":
                 c = key.fileobj
+                if c not in clients:
+                    continue    # dropped by a failed send in this pass
                 try:
                     data = c.recv(4096)
                 except OSError:
                     data = b""
                 if not data:
-                    sel.unregister(c)
-                    clients.pop(c, None)
-                    c.close()
+                    drop_client(c)
                     continue
                 for typ, payload in clients[c].feed(data):
                     if typ & 0x0F == CMD_DATA and typ >> 4 == 0:

@@ -293,6 +293,20 @@ static void vw_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool first)
 	}
 }
 
+// Bits of the 27 sent three times that may disagree: noise gives about 20, a signal with 6 % of its bits wrong 5
+#define VCH_FIXED_MAX	9
+// The same for V/D mode 1's codes, in a frame without a FICH only: noise passes the first word's code half the time
+#define VD1_ERRS_MAX	4
+
+// The vocoder's frame has no other mark for a lost one: four bits of its first word turned are one more than its code
+// corrects, so the vocoder conceals the frame. From the bits, not the frame received: errors in that one could undo it
+static void voice_bad(const uint8_t bits[AMBE_PARAM_BITS], uint8_t v[YSF_VOICE_BYTES])
+{
+	ambeFecEncode(bits, v);
+	v[0] ^= 0x88;
+	v[1] ^= 0x88;
+}
+
 static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 {
 	bool first = c->vw_first;
@@ -316,6 +330,8 @@ static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 				c->stats.vd1_bad++;
 			else
 				c->stats.vd1_bits += r.errors;
+			if (f->fich_errs < 0 && !r.c0_failed && r.errors > VD1_ERRS_MAX)
+				voice_bad(bits, v);
 			c->stats.vd1++;
 			c->stats.voice++;
 			if (c->sink->voice)
@@ -326,8 +342,13 @@ static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 			c->stats.voice_held++;
 			continue;
 		}
-		c->stats.vch_fixed += (uint32_t)ysf_vch_get(f->hard, f->soft, n, bits);
-		ambeFecEncode(bits, v);
+		int fixed = ysf_vch_get(f->hard, f->soft, n, bits);
+
+		c->stats.vch_fixed += (uint32_t)fixed;
+		if (fixed > VCH_FIXED_MAX)
+			voice_bad(bits, v);
+		else
+			ambeFecEncode(bits, v);
 		c->stats.voice++;
 		if (c->sink->voice)
 			c->sink->voice(v, c->ctx);

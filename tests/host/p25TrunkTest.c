@@ -1547,6 +1547,92 @@ static void testAccess(void)
 	cc_alive = false;
 }
 
+// A control channel whose site number keeps changing: another site registers at once the first time, then no sooner
+// than P25_ACC_RETRY_MS after the last request, accepted or not
+static void testAccessSiteChanges(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+
+	for (int accept = 0; accept < 3; accept++) {
+		uint8_t site = 3;
+
+		nsends = 0;
+		now_ms = 5000;
+		cc_alive = true;
+		p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, site);
+		run_ms(&f, 300);
+		CHECK(nsends == 1, "registers");
+		if (accept) {
+			answer_reg(&f, P25_RV_ACCEPT);
+			run_ms(&f, 200);
+			answer_aff(&f, P25_RV_ACCEPT, 100);
+			CHECK(view(&f).reg == P25_REG_READY, "ready");
+			run_ms(&f, P25_ACC_RETRY_MS);
+			site_ident(&f, 4);
+			run_ms(&f, 300);
+			CHECK(nsends == 3, "a new site later: at once");
+			if (accept == 2) {		// the channel held for hours
+				answer_reg(&f, P25_RV_ACCEPT);
+				run_ms(&f, 200);
+				answer_aff(&f, P25_RV_ACCEPT, 100);
+				run_ms(&f, 3 * 3600000);
+				site_ident(&f, 5);
+				run_ms(&f, 300);
+			}
+		}
+		// Another system's site on the channel: neither taken nor registered on
+		uint8_t b[P25_TSBK_BYTES];
+		p25_follow_view_t was = view(&f);
+
+		mk_rfss(b, P25_TSBK_RFSS, SYSID ^ 1, 9, 0x1004);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(view(&f).sysid == SYSID && view(&f).site == was.site && view(&f).reg == was.reg, "another system's site");
+
+		unsigned before = view(&f).reg_tx;
+		for (int i = 0; i < 200; i++) {		// a minute
+			site ^= 7;
+			site_ident(&f, site);
+			run_ms(&f, 300);
+			if (accept)
+				answer_reg(&f, P25_RV_ACCEPT);
+		}
+		CHECK((uint8_t)(view(&f).reg_tx - before) <= 60000 / P25_ACC_RETRY_MS, "%u requests in a minute",
+		      (uint8_t)(view(&f).reg_tx - before));
+		if (accept) {
+			// The control channel lost and one taken again with another site (a roam): at once, once
+			while (view(&f).reg_tx == before) {
+				site ^= 7;
+				site_ident(&f, site);
+				run_ms(&f, 20);
+			}
+			answer_reg(&f, P25_RV_ACCEPT);
+			cc_alive = false;
+			for (int i = 0; i < 1000 && view(&f).state == P25_FOLLOW_CONTROL; i++)
+				run_ms(&f, 10);
+			CHECK(view(&f).state == P25_FOLLOW_HUNT, "control channel lost");
+			cc_alive = true;
+			before = view(&f).reg_tx;
+			retune(&f);
+			site_ident(&f, 5);
+			run_ms(&f, 300);
+			CHECK((uint8_t)(view(&f).reg_tx - before) == 1, "roam: %u", (uint8_t)(view(&f).reg_tx - before));
+			for (int i = 0; i < 10; i++) {
+				site_ident(&f, (uint8_t)(6 + i));
+				run_ms(&f, 300);
+			}
+			CHECK((uint8_t)(view(&f).reg_tx - before) == 1, "then no more: %u", (uint8_t)(view(&f).reg_tx - before));
+		}
+		p25_follow_end(&f);
+	}
+}
+
 // Nothing goes out on a control channel before its network status broadcast verified the WACN and system ID
 // (TIA-102.AABD-B 5), and nothing at all on a system whose WACN is $BEE00: not registration, not a request, and no
 // answer or later broadcast lifts it until the follower restarts
@@ -3367,6 +3453,7 @@ int main(void)
 	testManyControl();
 	testUntunable();
 	testAccess();
+	testAccessSiteChanges();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();
 	testFollowReview();

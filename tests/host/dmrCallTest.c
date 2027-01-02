@@ -5729,8 +5729,11 @@ static void test_crypt_hook(void)
 		CHECK(V()->caller.pi_header && V()->caller.encrypted);
 		unsigned was = crypt_n;
 
-		rx_call(next, 1, false, 0, 1, true, &frame);
+		rx_call(next, 1, false, 0, 1, false, &frame);
 		CHECK(crypt_n > was && crypt_log[crypt_n - 1].superframe == 0);
+		// its own embedded LC again and again, still without the privacy option: the PI header is this over's
+		rx_call(next, 1, false, 0, 3, true, &frame);
+		CHECK(crypt_log[crypt_n - 1].superframe == 3);
 		run_ms(500);
 	}
 
@@ -5981,6 +5984,131 @@ static void test_crypt_tx(void)
 		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
 }
 
+// A PI header marks only a call whose LC says it is encrypted, and only its own over
+static void test_pi_header_clear_call(void)
+{
+	static const uint8_t info[10] = { 0x25, 0x10, 0x01, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+	dmr_call_config_t c = base_cfg();
+	uint8_t enc[9], clear[9];
+	unsigned frame = 1;
+
+	mk_lc(clear, 0, TG_TALK, 9997031);
+	mk_lc(enc, 0, TG_TALK, 9997030);
+	enc[2] = DMR_SVC_PRIVACY;
+
+	// One inside a clear call: the call plays on
+	setup(&c);
+	rx_call(clear, 1, true, 0, 1, false, &frame);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(clear, 1, false, 0, 3, false, &frame);
+	CHECK(sink_log.frames == 72 && !V()->caller.encrypted && !V()->caller.pi_header);
+
+	// An encrypted over behind a clear one, the terminator and the voice LC header lost: its late LC takes the PI header
+	run_ms(2000);
+	setup(&c);
+	rx_call(clear, 1, true, 0, 1, false, &frame);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(enc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->caller.encrypted && V()->caller.pi_header && V()->caller.pi_mi == 0xCD6554E0);
+
+	// An encrypted over whose terminator is lost, then another talker's clear one: with its header it plays whole,
+	// without it from the second LC that says so
+	for (int header = 0; header < 2; header++) {
+		run_ms(2000);
+		setup(&c);
+		rx_header(enc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+		rx_pi_header_burst(info, 1, true);
+		run_ms(60);
+		rx_call(enc, 1, false, 0, 1, false, &frame);
+		CHECK(sink_log.frames == 0 && V()->caller.encrypted && V()->caller.pi_header);
+		run_ms(120);
+		rx_call(clear, 1, header != 0, 0, 4, false, &frame);
+		CHECK(V()->caller.src == 9997031 && !V()->caller.encrypted && !V()->caller.pi_header);
+		CHECK(header ? sink_log.frames == 72 : sink_log.frames >= 36);
+	}
+	run_ms(2000);
+}
+
+// An encrypted station doubles with a clear talker for half a second: the clear over goes on
+static void test_encrypted_double(void)
+{
+	static const uint8_t info[10] = { 0x25, 0x10, 0x01, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+	dmr_call_config_t c = base_cfg();
+	uint8_t enc[9], clear[9];
+	unsigned frame = 1;
+
+	// The other station, then the talker's own ID with the privacy option (one bad header)
+	for (int own = 0; own < 2; own++) {
+		run_ms(2000);
+		setup(&c);
+		mk_lc(clear, 0, TG_TALK, 9997030);
+		mk_lc(enc, 0, TG_TALK, own ? 9997030 : 9997031);
+		enc[2] = DMR_SVC_PRIVACY;
+		rx_call(clear, 1, true, 0, 2, false, &frame);
+		rx_call(enc, 1, true, 0, 0, false, &frame);
+		rx_pi_header_burst(info, 1, true);
+		run_ms(60);
+		if (!own)
+			rx_call(enc, 1, false, 0, 1, false, &frame);
+		CHECK(V()->caller.encrypted && V()->caller.pi_header);
+		unsigned before = sink_log.frames;
+		rx_call(clear, 1, false, 0, 20, false, &frame);
+		// Its LC twice, one superframe apart
+		CHECK(sink_log.frames - before >= 18 * 18);
+		CHECK(V()->caller.src == 9997030 && !V()->caller.encrypted && !V()->caller.pi_header);
+	}
+	run_ms(2000);
+}
+
+// A call whose terminator was lost ends, whatever other bursts go on in its slot; a few of them right after its header
+// keep it
+static void test_other_bursts_hold(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+	dmr_burst_t b = { .kind = DMR_BURST_CSBK, .sync = DMR_SYNC_MS, .cc = 1, .in_step = true, .len = 12 };
+
+	memset(b.payload, 0xA7, sizeof(b.payload));	// no CRC passes
+	setup(&c);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	for (int i = 0; i < 8; i++) {
+		run_ms(60);
+		sim_rx(&b);
+	}
+	CHECK(V()->state == DMR_CALL_STATE_RX && sink_log.ends == 0);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(sink_log.begins == 1 && sink_log.frames == 18);
+	for (int i = 0; i < 40; i++) {
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(sink_log.ends == 1);
+	run_ms(2000);
+}
+
+// Zeros are no voice LC, from a header or embedded
+static void test_lc_zero(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t zero[9] = { 0 };
+	unsigned frame = 1;
+	dmr_burst_t b = { .kind = DMR_BURST_VOICE_LC_HEADER, .sync = DMR_SYNC_MS, .cc = 1, .in_step = true, .len = 12 };
+
+	c.listen.hear_all = true;
+	setup(&c);
+	sim_rx(&b);
+	run_ms(60);
+	rx_call(zero, 1, false, 0, 3, false, &frame);
+	CHECK(sink_log.begins == 0 && sink_log.frames == 0);
+	run_ms(2000);
+}
+
 static void test_pi_header_and_emergency(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -5993,9 +6121,10 @@ static void test_pi_header_and_emergency(void)
 	// Header, PI header, voice: the call is marked protected with the PI octets; no key, so nothing plays
 	setup(&c);
 	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
 	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
 	run_ms(60);
-	CHECK(!V()->caller.encrypted && !V()->caller.pi_header);
+	CHECK(V()->caller.encrypted && !V()->caller.pi_header);
 	rx_pi_header_burst(info, 1, false);	// a bad CRC is ignored
 	run_ms(60);
 	CHECK(!V()->caller.pi_header);
@@ -7356,6 +7485,10 @@ int main(void)
 	test_tx_alias_late_entry();
 	test_alias_formats();
 	test_pi_header_and_emergency();
+	test_pi_header_clear_call();
+	test_encrypted_double();
+	test_other_bursts_hold();
+	test_lc_zero();
 	test_crypt_hook();
 	test_crypt_batched();
 	test_crypt_held_start();

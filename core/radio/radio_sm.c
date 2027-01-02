@@ -11666,12 +11666,17 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
-// The transmitter is in use: a transmission, or DMR keying between its bursts
+// The transmitter is in use: a transmission, DMR keying between its bursts (a hotspot's only while it sends), or a CW ID
 static bool tx_keyed(const radio_sm_t *sm)
 {
 	bool tx = sm->view.state == RS_TX;
 #if CONFIG_DMR
-	tx = tx || sm->dmr_keyed;
+	// A hotspot or a repeater role stays keyed between bursts, with the PA off: only its transmissions count
+	bool standing = (sm->hotspot || sm->sfr_rpt) && board.dmr != NULL;
+	tx = tx || (sm->dmr_keyed && (!standing || board.dmr->is_transmitting()));
+#endif
+#if RADIO_SM_CW
+	tx = tx || sm->cw_phase != 0;
 #endif
 	return tx;
 }
@@ -11779,7 +11784,15 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->batt_ms = now_ms;
 	uint16_t mv = board.power->battery_mv();
 	uint8_t pct = board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
+#if CONFIG_DMR
+	bool held = tx_held(sm);
+#endif
 	batt_event_t ev = batt_update(&sm->batt, mv, board.battery_low_mv, board.battery_critical_mv, now_ms);
+#if CONFIG_DMR
+	if (held != tx_held(sm)) {
+		hotspot_arm(sm);	// dropped on a critical battery, armed again after it (sfr_rpt_tick does the role's)
+	}
+#endif
 	sm->view.battery_mv = mv;
 	if (sm->view.battery != sm->batt.level || sm->view.battery_pct != pct) {
 		sm->view.battery = sm->batt.level;

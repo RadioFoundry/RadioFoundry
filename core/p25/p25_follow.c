@@ -18,6 +18,9 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 #define NO_OP		0xFF	// acc.pend: nothing waiting
 
+// acc.t_reg: 256 ms steps in 16 bits. They come round after 4.6 hours, when a site change can wait those 10 s for nothing
+#define REG_TICKS(ms)	((uint16_t)((ms) >> 8))
+
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF, PH_LIST };
 // Why a voice channel is left
 // (LEAVE_ENC and LEAVE_WRONG: its grants are skipped too; LEAVE_STALE: a wrong address before the call's own was heard)
@@ -334,6 +337,7 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->home = f->good == 0xFF;
 	f->t_good = now;
 	f->acc.t_cc = now;
+	f->acc.reg_cc = false;
 	f->acc.heard = true;
 	if (f->view.reg == P25_REG_NO_TX)
 		reg_again(f);	// this one may have an inbound frequency
@@ -638,6 +642,10 @@ static void acc_send(p25_follow_t *f, uint32_t now)
 		count8(&f->view.req_tx);
 	a->sent = true;
 	a->t_sent = now;
+	if (a->pend == P25_ISP_U_REG_REQ) {
+		a->t_reg = REG_TICKS(now);
+		a->reg_cc = true;
+	}
 }
 
 // The block in hand got no answer after its last send
@@ -655,6 +663,12 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 	}
 }
 
+// A control channel just taken (a roam) gets one at once; site changes on the one held wait
+static bool reg_spaced(const p25_follow_acc_t *a, uint32_t now)
+{
+	return !a->reg_cc || (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS);
+}
+
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
 static void acc_tick(p25_follow_t *f, uint32_t now)
 {
@@ -665,10 +679,11 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 	if (f->view.reg == P25_REG_NO_TX && cc_tx_hz(f, f->view.cc))
 		reg_again(f);	// its identifier came since
 	if (!(f->cfg->flags & P25_FOLLOW_NO_REG)) {
-		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
+		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && reg_spaced(a, now) &&
+		    (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
 			reg_start(f, now);
 		} else if (f->view.reg == P25_REG_RETRY && elapsed(now, a->t_sent, a->backoff)) {
-			a->backoff = a->backoff * 2 > P25_ACC_RETRY_MAX ? P25_ACC_RETRY_MAX : a->backoff * 2;
+			a->backoff = a->backoff > P25_ACC_RETRY_MAX / 2 ? P25_ACC_RETRY_MAX : (uint16_t)(a->backoff * 2);
 			reg_start(f, now);
 		}
 	}
@@ -973,6 +988,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
+		if (!any_sysid(c) && m.u.site.sysid != c->sysid) {
+			count(&f->view.wrong_sys);	// (the network status decides whether to leave)
+			break;
+		}
 		if (f->view.sysid != UINT16_MAX && f->view.sysid != m.u.site.sysid)
 			regroup_clear(f);
 		f->view.sysid = m.u.site.sysid;

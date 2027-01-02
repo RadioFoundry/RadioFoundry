@@ -117,6 +117,7 @@ typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
 	bool emergency;		// group calls
+	bool protected;		// the service options say encrypted
 #if CONFIG_P25_TRUNK
 	bool regroup_enc;	// protected MFID 90 group voice
 #endif
@@ -176,6 +177,14 @@ typedef struct {
 	uint16_t kid;
 	int16_t rssi_dbm;
 } p25_call_t;
+
+// Clear unless the call says otherwise: its encryption sync or header, else its link control's service options (a late
+// entry, a header lost). Neither read yet: taken as clear, as voice can decode where its link control doesn't, and
+// losing clear speech costs more than a moment of noise
+static inline bool p25_call_clear(const p25_call_t *c)
+{
+	return c->have_alg ? c->algid == P25_ALGID_CLEAR : !(c->have_lc && c->lc.protected);
+}
 
 typedef struct {
 	void (*start)(const p25_call_t *c, void *ctx);

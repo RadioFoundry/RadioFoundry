@@ -1094,6 +1094,33 @@ static int check_uplink_emb(int from, uint8_t cc, uint8_t lcs[][9], int max)
 	return n;
 }
 
+// The end of a transmission is taken when the bursts heard have filled the event queue
+static void test_tx_done_queue_full(void)
+{
+	reset_world();
+	configure(1);
+	set_freq(438800000, 438800000, 255);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	net_voice(0, 1);
+	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+	poll_for(5);
+	CHECK(m.begins == 1 && m.ends == 1);
+	air();
+	for (int i = 0; i < 40; i++) {
+		dmr_burst_t b = { .kind = DMR_BURST_VOICE };
+		dmr_event_t ev = { .kind = DMR_EV_BURST_RX, .burst = &b };
+		hotspot_modem_event(&ev, NULL);
+	}
+	tx_done();
+	poll_for(5);
+	CHECK((status()[5] & MMDVM_STATUS_TX) == 0);
+	int before = count_out(MMDVM_DMR_DATA2);
+	rf_lc(DMR_BURST_VOICE_LC_HEADER, LC2);
+	rf_lc(DMR_BURST_VOICE_LC_HEADER, LC2);
+	poll_for(60);
+	CHECK(count_out(MMDVM_DMR_DATA2) != before);
+}
+
 // A-3: B-F carry a correct EMB and the call's embedded LC; a talker alias block heard goes up in the next superframe
 static void test_uplink_emb(void)
 {
@@ -2018,6 +2045,7 @@ int main(void)
 	test_uplink();
 	test_data();
 	test_uplink_emb();
+	test_tx_done_queue_full();
 	test_uplink_wrapped_gap();
 	test_uplink_rssi();
 	test_retune_lost();

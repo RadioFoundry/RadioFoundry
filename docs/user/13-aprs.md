@@ -190,7 +190,8 @@ Turn on **KISS on USB**, then run `tools/aprs_gate.py --port <radio port>`:
   `--kiss-host 0.0.0.0`, or this computer's address on that network. There is no login, so anyone who can reach the
   port can transmit through the radio. Use this option only on a network you trust.
 - `--call <your call>`: connects to APRS-IS. A radio that can receive APRS is then an iGate. It passes what it hears
-  to APRS-IS. If you allow it, it also passes messages from APRS-IS to local stations back on the air.
+  to APRS-IS. If you allow it, it also passes messages from APRS-IS to local stations back on the air, at most
+  one every 10 seconds after a burst of three, together with the packets of APRS programs.
 - In USB network mode use `--port udp:<radio address>`.
 
 The radio can't be in hotspot mode at the same time.

@@ -2608,6 +2608,35 @@ static void test_acvit(void)
 	      !ms.killed, "kill not allowed: not supported");
 }
 
+// The radio's own challenge to the TSCC is never answered by the radio; another challenge meanwhile still is
+static void test_acvit_own_challenge(void)
+{
+	t3_ms_t ms;
+	for (int k = 0; k < 2; k++) {
+		setup(T3_OPT_PRIVATE | T3_OPT_KILL | T3_OPT_STUN, true);
+		cfg.auth_key_set = true;
+		for (int i = 0; i < T3_AUTH_KEY_LEN; i++) {
+			cfg.auth_key[i] = (uint8_t)(i + 1);
+		}
+		camp_registered(&ms);
+		nsent = 0;
+		t3_csbk_t h = ahoy(T3_SK_SUPPLEMENTARY, false, OWN, k ? T3_ID_KILLI : T3_ID_STUNI);
+		rx(&ms, 1, &h);
+		frames(&ms, 1);
+		CHECK(nsent == 1 && sent[0].op == T3_OP_C_ACKVIT, "challenged");
+		uint32_t own = sent[0].u.ahoy.dst;
+		h = ahoy(T3_SK_REGISTRATION, false, OWN, own);
+		rx(&ms, 1, &h);
+		frames(&ms, 1);
+		CHECK(nsent == 2 && sent[1].u.ack.reason == T3_RC_MS_NOT_SUPPORTED && ms.auths == 0, "own challenge refused");
+		h = ahoy(T3_SK_REGISTRATION, false, OWN, own ^ 1u);
+		rx(&ms, 1, &h);
+		frames(&ms, 1);
+		CHECK(nsent == 3 && sent[2].u.ack.reason == T3_RC_MS_AUTH_RESPONSE && ms.auths == 1, "another answered");
+		CHECK(!ms.stunned && !ms.killed, "in service");
+	}
+}
+
 // Ambient Listening (6.6.2.6): the ALS radio check is accepted with Message_Accepted (only with T3_OPT_ALS, else
 // MSNot_Supported); the caller's private grant in T_ALS_REQUEST_LIFE_SPAN is an ALS call the radio transmits on until
 // T_ALS; late, or from someone else, it is an ordinary call. Asking for one sets ALS_SERV in the C_RAND
@@ -4471,6 +4500,7 @@ int main(void)
 	test_divert();
 	test_als();
 	test_acvit();
+	test_acvit_own_challenge();
 	test_status();
 	test_sdata();
 	test_supl();

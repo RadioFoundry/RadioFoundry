@@ -24,7 +24,7 @@
 // A heard station's position older than this is dropped: other packets keep the entry, and its age would wrap at
 // 2^32 ms (49.7 days)
 #define STATION_POS_MS	(24u * 3600000u)
-#define HOST_BURST	3		// KISS frames from the host: a burst of 3, then one per HOST_REFILL_MS
+#define HOST_BURST	3		// frames sent for the host (KISS, APRS-IS -> RF): 3, then one per HOST_REFILL_MS
 #define HOST_REFILL_MS	10000u
 #define MSG_RETRY_MS	30000u		// message retries at 30, 60, 120 s
 #define MSG_DUP_MS	30000u
@@ -1449,11 +1449,12 @@ void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms)
 #if CONFIG_APRS_IGATE
 	LOCK();
 	aprs_s.now = now_ms;
-	if (aprs_s.cfg.igate_tx && aprs_s.cfg.kiss && aprs_s.me_ok && aprs_s.block == APRS_OK) {
+	if (aprs_s.cfg.igate_tx && aprs_s.cfg.kiss && aprs_s.me_ok && aprs_s.block == APRS_OK && aprs_s.host_tokens > 0) {
 		aprs_igate_env_t env = { heard_direct, heard_rf, NULL };
 		size_t len;
 		if (aprs_igate_is_to_rf(&aprs_s.dedup_is, line, n, &aprs_s.me, &env, now_ms, aprs_s.info, sizeof(aprs_s.info), &len) &&
 		    queue_frame(K_GATE, NULL, aprs_s.info, len)) {
+			aprs_s.host_tokens--;
 			aprs_s.v.is_to_rf++;
 			aprs_changed();
 		}
