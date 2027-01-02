@@ -204,7 +204,7 @@ typedef struct {
 				// (a few at an over's end are normal: the callback is held through the tail)
 	uint32_t pcm_stalls;	// the stream set up or primed again: nothing from it for PCM_STALL_MS
 	uint32_t spk_stalls;	// the board's speaker feed (spk_pull) switched on again: no block taken for SCT_DMR_SPK_STALL_MS
-	uint32_t spk_held;	// ... speaker requests that took none: the chip still held one, or named the other half
+	uint32_t spk_held;	// ... speaker requests that took none: wrong half or chip held one (spk_pull), or within PCM_SPK_MIN_MS
 	uint32_t spk_setups;	// ... a stall that outlasted SCT_DMR_SPK_SWITCHES switches: the stream set up again
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
