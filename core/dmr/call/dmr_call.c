@@ -115,6 +115,7 @@ static struct {
 	uint32_t slc_n;		// short LCs counted (dmr_call_short_lc) when slc_trunk was last decided
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
+	int8_t slot_locked;	// the modem's last rx_lock_slot (slot_apply)
 	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
 	bool slot_rx_seen;
 #if CONFIG_SFR
@@ -1757,7 +1758,7 @@ static void tx_deny(uint8_t err)
 
 static bool repeater_up(uint32_t now)
 {
-	return s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+	return s.cfg.granted || (s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS));
 }
 
 // A trunked site's control channel on this frequency: one of its PDUs heard lately, or, while its outbound is up, the
@@ -2428,6 +2429,14 @@ static void tx_finished(uint32_t now)
 	}
 }
 
+// A carrier came up after our wake-up burst and the modem has not decoded it yet: the next burst would go out over the
+// repeater's answer, and take a board keyed deaf off it. Bounded, as a carrier that is no repeater can stay
+static bool wake_acquiring(uint32_t now)
+{
+	return RFOUNDRY_PACKET_MODEM && s.modem->rx_acquiring != NULL && s.modem->rx_acquiring() &&
+	       before(now, s.deadline + (DMR_CALL_WAKEUP_ACQUIRE_MS - DMR_CALL_WAKEUP_LISTEN_MS));
+}
+
 static void tx_poll(uint32_t now)
 {
 	switch (s.tx) {
@@ -2456,7 +2465,7 @@ static void tx_poll(uint32_t now)
 			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline))
+		} else if (!before(now, s.deadline) && !wake_acquiring(now))
 			tx_wakeup(now);
 		break;
 	case TX_PERMIT: {
@@ -2736,6 +2745,27 @@ static int8_t lock_slot(void)
 	return s.cfg.rmo && !s.cfg.listen.both_ts && !s.cfg.both_slots ? (int8_t)s.cfg.ts : 0;
 }
 
+// A packet modem hearing both slots can play no voice of a call it reports, most often one joined midway: it keeps to
+// the slot of the call played until the call ends
+static int8_t play_slot(void)
+{
+	if (RFOUNDRY_PACKET_MODEM && s.cfg.rmo && s.cfg.listen.both_ts && !s.cfg.both_slots && s.rx == RXC_PLAY)
+		return (int8_t)s.view.rx_ts;
+	return lock_slot();
+}
+
+static void slot_apply(void)
+{
+	s.slot_locked = play_slot();
+	s.modem->rx_lock_slot(s.slot_locked);
+}
+
+static void slot_follow(void)
+{
+	if (s.running && play_slot() != s.slot_locked)
+		slot_apply();
+}
+
 static void modem_config(dmr_config_t *mc)
 {
 	mc->own_id = s.cfg.own_id;
@@ -2765,7 +2795,7 @@ static void modem_apply(void)
 		s.mc_ok = true;
 	}
 	s.modem->set_cc_filter(modem_cc_filter());
-	s.modem->rx_lock_slot(lock_slot());
+	slot_apply();
 }
 
 static void view_update(uint32_t now);
@@ -2857,13 +2887,14 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		rx_end(s.now);
 		call_moved();	// not heard any more: voice with no LC now is another call's
 	}
+	// Before the slot lock: a call that plays now keeps the modem on its slot
+	if (!rf_change && s.rx == RXC_OTHER)
+		rx_recheck(s.now);
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
 	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
 	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
 		s.modem->rx_call_ended();
-	if (!rf_change && s.rx == RXC_OTHER)
-		rx_recheck(s.now);
 }
 
 #if CONFIG_DMR_TRUNK
@@ -2901,7 +2932,7 @@ bool dmr_call_start(void)
 	s.mc = mc;
 	s.mc_ok = true;
 	s.modem->set_cc_filter(modem_cc_filter());
-	s.modem->rx_lock_slot(lock_slot());
+	slot_apply();
 	s.dirty = true;
 	return true;
 }
@@ -3101,6 +3132,7 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
+		slot_follow();	// before the receiver starts over
 		if (s.running && s.modem->rx_call_ended)
 			s.modem->rx_call_ended();
 	}
@@ -3109,6 +3141,7 @@ void dmr_call_poll(uint32_t now_ms)
 
 	ptt_check(now_ms);
 	if (s.running) {
+		slot_follow();
 		tx_poll(now_ms);
 		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
 		// the stack lets the radio task release the board's keying, and that over went out unkeyed

@@ -92,7 +92,7 @@ write. The UI reads the lists and the status from its own task.
 
 A board port gives `bt_port` (a `bt_port_t`): the command set, a gather send (`send(parts, count)`, at most 255 bytes, no copy into a frame
 buffer), the supply switch, the audio route and the session's step list. The module sits on a UART of its own, or
-behind an option board that relays its text.
+behind an option board that relays its text ([optboard.md](optboard.md)).
 
 An option board takes the bytes A5 5A as a frame start wherever they are: a text frame to the module that holds the
 pair is lost, with no OK or ERR from the module. A lone A5, a lone 5A, 5A A5 and A5 A5 pass. Such a port sets
@@ -114,7 +114,9 @@ Payloads are read by count, never by line ends: a payload may hold CR LF. A payl
 payload came in, so the same code serves a peer on either; once the host has written over Low Energy, its answers stay
 in that tunnel whatever came in last. A Low Energy serial link reports `+CONN:<address>,SPP`
 and `+DISC:<address>,SPP`: these mark the data link up and down and leave other links alone. A Low Energy payload
-with no such line seen (it was lost) is an unknown device's: it gets nothing, and no answer goes back. A module may
+with no such line seen is the device the module lists in its host role (`+CONN:<address>,HOST...`), when exactly one
+is: a module that keeps a paired host in that role names the host's Low Energy link only there. Otherwise (the line was
+lost) it is an unknown device's: it gets nothing, and no answer goes back. A module may
 report an address with its bytes in reverse order.
 
 ## 3. Devices and the paired list
@@ -219,11 +221,11 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
 link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). A device with
-the link gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the radio's **Computer link**
-row is off until the user turns it on, and only a device the user allowed it to gets the link: a paired device's
-Computer link choice is off unless the user picked it, in the pairing question or the device's menu. The row's setting
-is stored ([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes back after a restart for
-those devices only. Forget or the device's menu takes it from one device, the row from all.
+the link gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the switch is off by default,
+the radio's **Computer link** row is off until the user turns it on, and only a device the user allowed it to gets the
+link: a paired device's Computer link choice is off unless the user picked it, in the pairing question or the device's
+menu. The row's setting is stored ([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes
+back after a restart for those devices only. Forget or the device's menu takes it from one device, the row from all.
 
 The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
 current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.

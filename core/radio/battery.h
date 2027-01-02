@@ -35,9 +35,9 @@ batt_event_t batt_update(batt_t *b, uint16_t mv, uint16_t low_mv, uint16_t crit_
 // True once BATT_CONFIRM readings in a row were below empty_mv (0 = never empty); a reading at or above it starts over
 bool batt_empty(batt_t *b, uint16_t mv, uint16_t empty_mv);
 
-#define BATT_START_MARGIN_MV	100	// above empty_mv at start-up, so the run-time cutoff doesn't fire right after the start
+#define BATT_START_MARGIN_MV	100	// above empty_mv, so the run-time cutoff doesn't fire right after an install
 
-// Header only and stateless, so a boot stage can share it: false when a battery at mv is too flat to start on
+// Header only and stateless, for the boot stage: false when a battery at mv is too flat to begin an install
 static inline bool batt_can_start(uint16_t mv, uint16_t empty_mv)
 {
 	return empty_mv == 0 || mv == 0 || mv >= (uint32_t)empty_mv + BATT_START_MARGIN_MV;

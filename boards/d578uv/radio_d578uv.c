@@ -1415,16 +1415,12 @@ static const rfbus_regval_t wx_lo_post[] = {
 	{ 0x59, 0x221C }, { 0x29, 0x1090 }, { 0x66, 0xAA84 }, { 0x56, 0x0000 },
 };
 static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
-// A channel's 0x48 (inferred: the receive bandwidth), then 0x49 = 0x704F and 0x43 = 0x1A40
-#define WX_48_NARROW		0x082Eu
-#define WX_48_WIDE		0x9826u
-#define WX_48_DIGITAL		0x09EEu
 
 #define WX_INIT_HZ		435125000u
 
 // The job sequences' radio values (wx4818n_rx_run, wx4818n_tx_run)
 static const wx4818n_board_t wx_board = {
-	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
+	wx_band, WX_N(wx_band), WX4818N_R48_NARROW, WX4818N_R48_WIDE, WX4818N_R48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
 
 #if D578UV_RF_WX

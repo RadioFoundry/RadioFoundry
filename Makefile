@@ -105,7 +105,7 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM RX_SETTLES POWER_BUTTON AIR_PCM_TX
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP APP_UPDATE HELD_STAR_QUICK CHARGE NXDN_MODEM RX_SETTLES POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out nearly all
 # the shared code for what only the other chip does
@@ -210,6 +210,10 @@ endif
 # (fota_stage.c) runs in the BL2 (boot/<platform>, boot/boot.mk), not in the application
 ifeq ($(CONFIG_FOTA),y)
 CORE_DIRS += core/fota
+endif
+# The update mode the application serves for the radio's bootloader (hal/hal_app_update.h), on the boards that say so
+ifeq ($(BOARD_APP_UPDATE),y)
+CORE_DIRS += core/appupdate
 endif
 # The storage layer over SPI NAND, for the boards that list it (BOARD_NAND_DIRS in their board.mk)
 ifeq ($(CONFIG_NAND_STORAGE),y)

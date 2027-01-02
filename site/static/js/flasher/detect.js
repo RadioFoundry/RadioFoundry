@@ -122,9 +122,10 @@ export async function confirmVariant({ id, session, radio, board, fb, expect, im
 // variant on some radios (another MCU, another USB stack). Nothing is sent, so it goes first
 
 // What a port chooser for detection lists: the original firmware's USB devices (board.toml variants usb_ids) and
-// RadioFoundry's. Not a bootloader's unless a variant names it, so the chooser needs a way to show every port
+// RadioFoundry's; a radio without variants gives its own ([hardware] usb_ids). Not a bootloader's unless one of them
+// names it, so the chooser needs a way to show every port
 export function portFilters(radio) {
-	const ids = (radio?.variants || []).flatMap((v) => v.usb_ids || []);
+	const ids = [...(radio?.usb_ids || []), ...(radio?.variants || []).flatMap((v) => v.usb_ids || [])];
 	return [...new Set(ids)].map((id) => {
 		const [usbVendorId, usbProductId] = id.split(":").map((x) => parseInt(x, 16));
 		return { usbVendorId, usbProductId };

@@ -155,12 +155,28 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 	return (uint8_t)(may & sent);
 }
 
+// A Low Energy writer no ,SPP line named: the one device the module lists in its host slot (HOST...), as a module
+// that keeps its host there names the host's link only that way. None or two: nothing, a writer whose line was lost
+static inline uint8_t bt_host_slot_uses(const bt_t *b)
+{
+	int h = -1;
+	for (uint8_t i = 0; i < b->links; i++) {
+		if ((b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u) {
+			if (h >= 0) {
+				return 0;
+			}
+			h = i;
+		}
+	}
+	return h >= 0 ? b->linked[h].uses : 0u;
+}
+
 // What the data link's last payload may do: one in the Low Energy serial tunnel is its named device's
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
 	if (b->data_le) {
-		return bt_addr_zero(b->data_addr) ? 0u : b->data_uses;	// a Low Energy writer whose link line was lost
-	}								// is no classic device: nothing
+		return bt_addr_zero(b->data_addr) ? bt_host_slot_uses(b) : b->data_uses;
+	}
 	return bt_classic_uses(b);
 }
 
@@ -169,7 +185,7 @@ static inline uint8_t bt_data_uses(const bt_t *b)
 static inline uint8_t bt_host_uses(const bt_t *b)
 {
 	if (b->data_le && bt_addr_zero(b->data_addr)) {
-		return 0u;	// replies would go to that unknown writer, as above
+		return bt_host_slot_uses(b);	// replies go to that writer, as above
 	}
 	return b->host_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
 }

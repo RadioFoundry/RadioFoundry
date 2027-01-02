@@ -109,6 +109,9 @@ __attribute__((hot)) void vApplicationTickHook(void)
 }
 
 // The tick interrupt: the hang check first (crash-log.md 1.1), as on the STM32F4 (platform/stm32f4/time.c has why)
+// The CM33 port names its own handler SysTick_Handler: FreeRTOSConfig.h renames that one xPortSysTickHandler, and the
+// name is the vector table's again here
+#undef SysTick_Handler
 void xPortSysTickHandler(void);
 void SysTick_Handler(void);
 __attribute__((hot)) void SysTick_Handler(void)

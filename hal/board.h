@@ -30,6 +30,7 @@
 #include "hal_rx2.h"
 #include "hal_temp.h"
 #include "hal_hwopt.h"
+#include "hal_app_update.h"
 #include "hal_fota.h"
 #include "hal_traits.h"
 
@@ -198,8 +199,8 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
-	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting) and
-	// starts only BATT_START_MARGIN_MV above it, instead of resetting under load again and again. 0 = no such level
+	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting). It
+	// never keeps the radio from starting: the reading has no calibration offset that early. 0 = no such level
 	uint16_t battery_empty_mv;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;
@@ -250,6 +251,11 @@ typedef struct {
 #if RFOUNDRY_HWOPTS
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
+#endif
+	// Optional: the update mode the application serves for the radio's bootloader (hal_app_update.h). NULL: none.
+	// Only in a build whose board.mk says BOARD_APP_UPDATE := y
+#if RFOUNDRY_APP_UPDATE
+	const hal_app_update_t *app_update;
 #endif
 	// Optional: the FOTA staging area and the application region (hal_fota.h, docs/spec/fota.md). NULL: none. Only in a
 	// CONFIG_FOTA build

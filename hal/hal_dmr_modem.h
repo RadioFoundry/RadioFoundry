@@ -197,7 +197,8 @@ typedef struct {
 	// Optional (NULL: nothing to do). After rx_restart, the receiver is on another frequency: what the modem keeps of
 	// the last one's transmitters (another system's outbound heard there) goes
 	void (*rx_moved)(void);
-	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
+	// 1, 2, or 0 for both. A modem that gives a call's LC once gives it for a call already on a slot it opens to
+	void (*rx_lock_slot)(int8_t ts);
 	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
 	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC
 	// once looks for the next call's afresh, so a call still on the air is reported again with its LC

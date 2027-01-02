@@ -2489,6 +2489,7 @@ static void dmr_configure(radio_sm_t *sm)
 		cfg.listen.none = t3m.state != T3_FOLLOW && sm->t3_fb != 2;
 		if (t3m.state == T3_FOLLOW) {
 			const t3_call_t *c = &t3m.call;
+			cfg.granted = true;
 			cfg.listen.hear_all = true;
 			cfg.talk_target.private_call = !c->group;
 			cfg.talk_target.id = c->group || c->src == cfg.own_id ? c->dst : c->src;

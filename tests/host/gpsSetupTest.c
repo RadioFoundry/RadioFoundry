@@ -52,6 +52,18 @@ int main(void)
 	gps_setup_send(list[1].send, put);
 	CHECK(strcmp(out, "$PCAS02,1000*2E\r\n$PCAS03,1,0,0,0,1,0,0,0*02\r\n$PCAS04,1*18\r\n") == 0);
 
+	// A list that knows one module by its power-on text and sets up any other by its first position sentence
+	static const gps_setup_t either[] = {
+		{ "$??TXT", "PCAS04,1\n" },
+		{ "$??GGA", "CFGMSG,0,2,1\nCFGMSG,0,3,1\n" },
+	};
+	CHECK(find(either, 2, "$GPTXT,01,01,02,MA=CASIC*27") == &either[0]);
+	CHECK(find(either, 2, "$GNGGA,,,,,,0,00,25.5,,,,,,*64") == &either[1]);
+	CHECK(find(either, 2, "$GNRMC,,V,,,,,,,,,,N,V*37") == NULL);
+	out_n = 0;
+	gps_setup_send(either[1].send, put);
+	CHECK(strcmp(out, "$CFGMSG,0,2,1*04\r\n$CFGMSG,0,3,1*05\r\n") == 0);
+
 	// A last body without its '\n' is sent as well; an empty list sends nothing
 	out_n = 0;
 	out[0] = '\0';
