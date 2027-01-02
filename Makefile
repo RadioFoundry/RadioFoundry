@@ -127,12 +127,15 @@ MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VO
 MCU_DEFS += -DRFOUNDRY_YSF_VW_OWN=$(if $(filter y,$(BOARD_YSF_VW_OWN)),1,0)
 MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
-# (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
+# (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one). A board
+# without the radio core sends no APRS and may have none
 APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)
+ifneq ($(APRS_TOCALL_ID)$(if $(filter undefined,$(origin CORE_BASE_DIRS)),core,$(strip $(CORE_BASE_DIRS))),)
 ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z),)
 $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+endif
 # The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
 # demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
 AFSK_RATE_MAX ?= 9600
@@ -145,6 +148,10 @@ TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 # its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
 CORE_BASE_DIRS ?= core/app core/radio core/ui core/ui/theme core/input core/codeplug core/settings core/storage
 CORE_DIRS := $(CORE_BASE_DIRS)
+# core/config.h: what a feature needs of the radio core doesn't hold for a board that has its own in its place
+ifeq ($(strip $(CORE_BASE_DIRS)),)
+MCU_DEFS += -DRFOUNDRY_NO_CORE=1
+endif
 ifeq ($(CONFIG_DMR),y)
 CORE_DIRS += core/dmr/call core/dmr/ambe core/dmr/fec
 endif
@@ -171,7 +178,9 @@ ifeq ($(CONFIG_DEBUGLINK),y)
 CORE_DIRS += core/debuglink
 endif
 ifeq ($(CONFIG_STUB_ENTRY),y)
+ifneq ($(strip $(CORE_BASE_DIRS)),)
 CORE_DIRS += core/stubentry
+endif
 endif
 ifeq ($(CONFIG_APRS),y)
 CORE_DIRS += core/aprs

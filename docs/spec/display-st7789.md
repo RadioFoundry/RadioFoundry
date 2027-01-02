@@ -7,6 +7,9 @@ The driver writes RGB565 pixels, two bytes per pixel. The panel configuration su
 direction and inversion. The board supplies its bus pins and usable display area.
 [Display driver](../../drivers/display/st7789/st7789.c)
 
+A board with a frame buffer sends its rows. One without the RAM for it opens a window and sends the pixels as it draws them
+(`st7789_open`, `st7789_close`).
+
 ## Reset and initialization
 
 Drive NRESET high, low and high again, waiting 120 ms after each level. Then send the commands in order.

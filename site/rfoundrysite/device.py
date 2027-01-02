@@ -34,6 +34,11 @@ def has_display(radio):
 	return radio.get("display", "") != "none"
 
 
+def has_screens(radio):
+	"""Whether the display shows the radio core's screens, those of the gallery: a hand mic draws its own."""
+	return has_display(radio) and radio.get("kind") != "mic"
+
+
 SCREEN_RECT = re.compile(r"<rect\b[^>]*\bid=\"screen\"[^>]*/>")
 def svg_keys():
 	spec = importlib.util.spec_from_file_location("svg_keys", repo.path("tools", "svg_keys.py"))

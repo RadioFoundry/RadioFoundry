@@ -286,7 +286,7 @@ def boards(feature_names, variant_ids):
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]
-		if r["codeplug"] is None:
+		if r["codeplug"] is None and r["kind"] != "mic":
 			raise SourceError("boards/%s: no flash map with openfw_eeprom and openfw_end (tools/boards.py check)" % bid)
 		gal = path("docs", "ux", "screens", r["gallery"])
 		if not os.path.isdir(gal):

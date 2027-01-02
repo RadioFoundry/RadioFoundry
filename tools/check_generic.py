@@ -113,6 +113,9 @@ def registry_radios(root=ROOT):
         # code the radio shares with others of its board family (a boards/<dir> its BOARD_DIRS builds, with no
         # board.mk): one of its own places
         docs[bid] = set()
+        # an accessory (kind mic) is no radio: shared code has a driver for it, named by it (drivers/accessory)
+        if data["kind"] == "mic":
+            continue
         names[bid] = [data["model"]] + list(data.get("also", []))
         docs[bid] = set(data.get("docs", {}).values()) | {d + "/" for d in shared_dirs(root, bid)}
         if data.get("part_of"):

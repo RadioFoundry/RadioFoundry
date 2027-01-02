@@ -365,7 +365,7 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | `drivers/rf/at1846s` | yes | DM-1701, MD-UV380, GD-77 family, HD1, Anytone |
 | `drivers/rf/fd6818` | yes | DM-32UV, DB25-D (older batches), GD-88 (some units) |
 | `drivers/display/st7735` | yes | 160x128 color radios (HX8302A compatibility per radio ?) |
-| `drivers/display/st7789` | yes | DM-32UV |
+| `drivers/display/st7789` | yes | DM-32UV, BT01 hand mic |
 | `platform/mk22` | **new** | GD-77 family, HD1 |
 | `drivers/modem/hrc5000` (with `hrc_common`) | yes (`hrc5000_attach`) | MD-380 |
 | `drivers/rf/sky72310` (+ receive chain) | yes (MD-380 board glue) | MD-380, MD-9600 (older boards), CS7000 |

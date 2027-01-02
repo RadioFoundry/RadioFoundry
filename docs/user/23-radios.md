@@ -20,6 +20,7 @@ and what has been checked on it.
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked, Phase 1 and 2), NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
+| [AnyTone BT01](#anytone-bt01) |  | The radio's channel, zone and calls on the mic's screen, PTT, and channel, zone and volume keys, over Bluetooth or the microphone cable. Open: voice from the mic; the radio's own menus on the mic need radio firmware that sends them. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -1004,6 +1005,49 @@ The air band's signal scale and AM squelch aren't calibrated for the WX4818N yet
 
 An AT32 radio can still get its original firmware back: `rfoundry restore-stock FW.CDD --board d578uva`, where the
 `.CDD` is an AT32 build, or the installer's restore task on the AT-D578UV.
+## AnyTone BT01
+
+The Bluetooth hand mic of the AT-D578UV, with RadioFoundry's own firmware for it. The mic's 16 KB update mode is never
+written, so AnyTone's firmware can always go back. The mic works with an AT-D578UV that runs RadioFoundry or AnyTone's
+firmware.
+
+### Installing on the BT01
+
+1. Turn the mic off and connect it to the computer with a USB cable.
+2. Hold **PTT** and **PF3**, press the power key, and keep holding until the light blinks red.
+3. Install with the [web flasher](02-installing.md).
+
+Later updates need no keys: connect the mic while it is on. To go back, write AnyTone's BT01 firmware files in the same
+update mode.
+
+### BT01 keys
+
+| Key | What it does |
+|---|---|
+| PTT | Transmits on the radio's selected channel |
+| CH+, CH- (top) | Channel up and down. A short press of the power key switches them between channel and volume |
+| Up, Down (front) | Zone up and down; move in a menu |
+| Green, red | Menu and OK; back |
+| PF1, PF2, PF3 | A function each for a press, a long press (1.5 s) and a longer one (3 s), set in **Settings > Mic > Keys** |
+| `*` held 1 s | Locks and unlocks the keys |
+| `#` held 1 s | Turns the screen: upright, sideways either way, upside down |
+| Power, held 2 s | Turns the mic off |
+
+### BT01 settings
+
+**Settings > Mic** has the mic's own settings: volume, microphone gain, noise reduction, sounds, brightness, theme, text
+size, screen rotation, keys, and Bluetooth on or off. The mic keeps them while it is off.
+
+With the microphone cable plugged in, the mic uses the cable and turns its Bluetooth module off. Bluetooth comes back
+when the cable is pulled.
+
+### What the BT01 lacks today
+
+- Your voice: PTT keys the radio, but the mic sends no sound yet.
+- The radio's own menus, its call list and its messages on the mic need radio firmware that sends them. With other
+  firmware the menu holds zones, tools and the mic's settings.
+- The battery percentage comes from one mic's run on one charge, so another mic's may be off by some hours.
+
 ## Retevis RT10
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS

@@ -18,11 +18,12 @@ export class Selection {
 	// A switch whose needs the radio can't meet isn't offered either (USB_SERIAL_REQUEST without USB_NETWORK): turned
 	// on, enable() would skip the need and the build would stop at the features.mk check. The answer is fixed for the
 	// radio, so it is kept (the build step asks for every feature on each draw). path: the needs being followed, so a
-	// need cycle ends; a need already answered no stays no on another path
+	// need cycle ends; a need already answered no stays no on another path. What the board always builds is supported,
+	// whatever it needs elsewhere: a board without the radio core has the stub entry without the host link
 	supported(name, path = new Set()) {
 		const memo = (this.supportMemo ??= new Map());
 		if (memo.has(name)) return memo.get(name);
-		if (path.has(name)) return true;
+		if (path.has(name) || this.required(name)) return true;
 		path.add(name);
 		const { all = [], any = [] } = this.byName[name]?.needs || {};
 		const ok = this.allowed(name) && all.every((n) => this.supported(n, path))

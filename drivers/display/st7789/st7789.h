@@ -3,6 +3,7 @@
 // ST7789-class 240x320 color TFT controller on an 8-bit 8080 bus (docs/spec/hardware-dm32.md 7). Generic: the board
 // supplies the bus and the panel's orientation. The frame buffer is RGB565 or 16 colors (4 bits a pixel, with a
 // palette), and may be smaller than the panel by an integer factor: every pixel is then sent as a scale x scale block.
+// A board without the RAM for a frame buffer draws through a window instead (st7789_open).
 #ifndef ST7789_H
 #define ST7789_H
 
@@ -42,7 +43,15 @@ void st7789_write_rows_indexed(const st7789_t *p, const uint8_t *fb, const uint1
 // from (x, y) (hal_display_t fb_safe_area: the safe area inside the insets), at scale 1. Clipped to the panel
 void st7789_write_window_indexed(const st7789_t *p, const uint8_t *fb, const uint16_t *palette, uint16_t x, uint16_t y,
 				 uint16_t w, uint16_t y0, uint16_t y1);
+// x0 .. x1-1, y0 .. y1-1 in one color. Uses no RAM but the stack
 void st7789_fill(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
+// Drawing without a frame buffer: take the bus and open the window x0 .. x1-1, y0 .. y1-1 for its pixels, row by row
+// (bus->pixels, any number at a time), or with read for reading the panel's memory back, which the board does itself.
+// st7789_close gives the bus back
+void st7789_open(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, bool read);
+void st7789_close(const st7789_t *p);
+// Send the panel p's madctl again: the board turned the picture (and set width and height to match)
+void st7789_orient(const st7789_t *p);
 void st7789_invert(const st7789_t *p, bool on);
 void st7789_display_on(const st7789_t *p, bool on);
 

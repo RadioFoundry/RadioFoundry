@@ -589,8 +589,11 @@ ifneq ($(call feature_on,SIG_TONES),)
   endif
 endif
 $(foreach f,FM_TX_TONES DTMF VOX AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
+# x on a board without the radio core (CORE_BASE_DIRS empty in its board.mk): it has its own listener for the flash
+# stub's image, and may have no radio
+no_core := $(if $(filter undefined,$(origin CORE_BASE_DIRS)),,$(if $(strip $(CORE_BASE_DIRS)),,x))
 ifneq ($(call feature_on,STUB_ENTRY),)
-  ifeq ($(call feature_on,HOSTLINK),)
+  ifeq ($(call feature_on,HOSTLINK)$(no_core),)
     $(error CONFIG_STUB_ENTRY=y needs CONFIG_HOSTLINK=y)
   endif
 endif
@@ -620,7 +623,7 @@ ifneq ($(call feature_on,GPS_SKY),)
     $(error CONFIG_GPS_SKY=y needs CONFIG_GPS=y)
   endif
 endif
-ifeq ($(call feature_on,FM)$(call feature_on,DMR),)
+ifeq ($(call feature_on,FM)$(call feature_on,DMR)$(no_core),)
   $(error at least one of CONFIG_FM and CONFIG_DMR must be y)
 endif
 

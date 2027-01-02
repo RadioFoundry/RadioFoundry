@@ -52,7 +52,7 @@ neighbor on the same platform.
 | `name` | string | Maker and model, as the site and the tools show it |
 | `maker`, `model` | string | The two parts of the name |
 | `also` | list of strings | The same radio sold under other names |
-| `kind` | `handheld` or `mobile` | |
+| `kind` | `handheld`, `mobile` or `mic` | `mic`: a hand mic with a firmware of its own. It is listed and installed like a radio, but has no codeplug, no APRS tocall and no column in the feature matrix, and the site shows no screens of the radio core for it |
 | `aprs_tocall` | one character, `1`-`9` or `A`-`Z` | The sixth character of the radio's APRS tocall `APRDF?` ([aprs.md](../spec/aprs.md) 4.2). Unique, except that a `part_of` board has its radio's; `0` is the host tests'. Never change or reuse one: it is meant to name the radio's model in the device identifier list |
 | `part_of` | string, optional | The radio this board is part of: a second SoC of the radio (`[flash.stub] bridge`), or another build of the same radio (with `variant_of`). The generated tables and the site list only that radio. A second SoC is flashed through the radio's own stub, keeps no codeplug and draws no screen, so the flash map and frame buffer checks are the radio's |
 | `debuglink_aliases` | list, optional | Names older firmware reported on the debug link |

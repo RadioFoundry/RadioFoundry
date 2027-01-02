@@ -120,7 +120,7 @@ def board_title(b, dst_dir):
     d = b.data
     page = board_page(b)
     link = "[%s](%s)" % (d["name"], os.path.relpath(page, dst_dir or ".")) if page else d["name"]
-    return link + "".join(", " + a for a in also_names(b)) + (" (mobile)" if d["kind"] == "mobile" else "")
+    return link + "".join(", " + a for a in also_names(b)) + {"mobile": " (mobile)", "mic": " (hand mic)"}.get(d["kind"], "")
 
 
 def also_names(b):
@@ -133,6 +133,11 @@ def ordered(boards):
     """The radios in the site's order. A board that is part_of another (a second SoC's firmware) is that radio's, not
     a radio of its own."""
     return sorted((b for b in boards.values() if b.data.get("part_of") is None), key=lambda b: b.data["order"])
+
+
+def ordered_radios(boards):
+    """ordered() without the hand mics (kind mic): they have none of the features the matrix lists."""
+    return [b for b in ordered(boards) if b.data["kind"] != "mic"]
 
 
 def names_board(radio, boards):
@@ -328,7 +333,7 @@ def feature_defaults(root, boards):
     import bringup
     feats = bringup.load_features(os.path.join(root, "tests", "hil", "features.toml"))
     records = bringup.load_records(os.path.join(root, "docs", "testing", "results"))
-    bs = ordered(boards)
+    bs = ordered_radios(boards)
     cfg = {b.id: dict(print_config(root, b.id)) for b in bs}
     unconfirmed = {b.id: unconfirmed_switches(b.id, feats, records) for b in bs}
     order = [s for s, _ in print_config(root, bs[0].id)] if bs else []
@@ -390,7 +395,7 @@ def checked_on_radio(root, boards):
     import bringup
     feats = bringup.load_features(os.path.join(root, "tests", "hil", "features.toml"))
     records = bringup.load_records(os.path.join(root, "docs", "testing", "results"))
-    bs = ordered(boards)
+    bs = ordered_radios(boards)
     out = ["| Feature | %s |" % " | ".join(column(b, bs) for b in bs), "|---|" + ":-:|" * len(bs)]
     for e in feats:
         cells = []

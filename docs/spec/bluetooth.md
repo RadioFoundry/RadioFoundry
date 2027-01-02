@@ -384,6 +384,12 @@ Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`
 speaker microphone. The cable transport (`bt01_cable_byte`) is written and tested on the host but not yet connected
 to a board's microphone UART.
 
+The microphone can run RadioFoundry too: `boards/bt01`, a board of its own ([hardware](hardware-bt01.md)) that speaks the
+protocol above from the microphone's side. Where both ends run RadioFoundry it asks for frames of their own with id
+0x70; a radio that doesn't know them acknowledges it as any other frame, and the two go on with the protocol above.
+`drivers/accessory/bt01_rf.h` defines the frames once for both sides. `tests/host/bt01MicTest.c` runs the microphone's
+link against `bt01.h`.
+
 ## 9. RAM
 
 Fixed sizes, no per-feature rings:

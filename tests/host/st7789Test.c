@@ -307,7 +307,35 @@ static void test_misc(void)
 	clear_log();
 	st7789_fill(&p, 10, 20, 30, 25, 0xF800);
 	int wr = find(0x2C);
-	CHECK(wr >= 0 && log_e[wr].n_px == 20u * 5u && log_e[wr].first_px == 0xF800);
+	CHECK(wr >= 0 && log_e[wr].n_px == 20u * 5u && log_e[wr].first_px == 0xF800 && log_e[wr].last_px == 0xF800);
+	clear_log();
+	st7789_fill(&p, 10, 20, 10, 25, 0xF800);
+	CHECK(n_e == 0 && begins == 0);
+}
+
+// Drawing without a frame buffer: a window, the board's pixels in it, the bus held until it closes; reading back; a turn
+static void test_stream(void)
+{
+	st7789_t p = { &bus, 240, 320, 0x00, true, 1 };
+	static const uint16_t px[3] = { 1, 2, 3 };
+	clear_log();
+	st7789_open(&p, 5, 260, 8, 262, false);
+	CHECK(depth == 1);
+	p.bus->pixels(px, 3);
+	p.bus->pixels(px, 3);
+	st7789_close(&p);
+	CHECK(depth == 0 && begins == 1 && n_e == 3);
+	CHECK(log_e[0].cmd == 0x2A && log_e[0].data[1] == 5 && log_e[0].data[3] == 7);
+	CHECK(log_e[1].cmd == 0x2B && log_e[1].data[0] == 1 && log_e[1].data[1] == 4 && log_e[1].data[3] == 5);
+	CHECK(log_e[2].cmd == 0x2C && log_e[2].n_px == 6 && px_log[3] == 1);
+	clear_log();
+	st7789_open(&p, 0, 0, 240, 1, true);
+	st7789_close(&p);
+	CHECK(n_e == 3 && log_e[2].cmd == 0x2E && depth == 0);
+	clear_log();
+	p.madctl = 0x60;
+	st7789_orient(&p);
+	CHECK(n_e == 1 && log_e[0].cmd == 0x36 && log_e[0].n_data == 1 && log_e[0].data[0] == 0x60 && depth == 0);
 }
 
 int main(void)
@@ -319,6 +347,7 @@ int main(void)
 	test_window_indexed();
 	test_window_pixels4();
 	test_misc();
+	test_stream();
 	if (failures) {
 		printf("st7789Test: %d failures\n", failures);
 		return 1;

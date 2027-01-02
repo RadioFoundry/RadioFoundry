@@ -675,6 +675,14 @@ test("a switch a board leaves off by default can be chosen, with the board's rea
 	assert.equal(new Selection(radios.find((r) => r.id === "dm1701"), features, variants).defaultOffWhy("NET_PPP"), null);
 });
 
+test("what a board always builds is supported, whatever the switch needs on other boards", () => {
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	for (const r of json("radios.json").radios) {
+		const s = new Selection(r, features, variants);
+		for (const n of r.required) assert.ok(s.supported(n), `${r.id} ${n}`);
+	}
+});
+
 // A codec slot's board reports the stock build its slot came from (rfoundry Board.codec_present): any build counts, an
 // unknown slot or another board's codec doesn't; a stock-file board has only its profile's id
 test("a reported codec counts for the board", () => {

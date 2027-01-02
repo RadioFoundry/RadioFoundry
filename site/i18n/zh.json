@@ -75,6 +75,7 @@
  "radio.display": "屏幕",
  "radio.display_none": "无",
  "radio.kind.handheld": "手持",
+ "radio.kind.mic": "手持麦克风",
  "radio.kind.mobile": "车载",
  "radio.volts": "电压显示",
  "radio.volts.battery": "电池",
