@@ -25,6 +25,8 @@ typedef struct {
 	bool (*tx_voice)(uint8_t *v, void *ctx);
 	// A room reply heard, from the provider's task (ysf.md 9.3)
 	void (*rx_wx)(const ysf_wx_t *w, void *ctx);
+	// A Group Monitor beacon, text message or ACK heard on DT 1, from the provider's task
+	void (*rx_gm)(const ysf_gm_t *g, const ysf_call_t *c, void *ctx);
 } ysf_engine_hooks_t;
 
 typedef struct {

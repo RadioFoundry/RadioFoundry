@@ -445,6 +445,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
 	}
 #endif
+#if CONFIG_YSF_GM
+	case UI_SET_YSF_GM_BEACON:
+		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_YSF_GM_BEACON) != 0;
+#endif
 	default:
 		return ui_svc_ram_get(id);
 	}
@@ -793,6 +797,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->dual_b = (uint16_t)clamp16(value & UI_DUAL_CODE, 0, UI_DUAL_B_VFO2);
 		st->dual_state = (uint8_t)(((value & UI_DUAL_ON) ? SETTINGS_DUAL_ON : 0) |
 					   ((value & UI_DUAL_B_SEL) ? SETTINGS_DUAL_B_SEL : 0));
+		settings_end(hal_millis());
+		return true;
+#endif
+#if CONFIG_YSF_GM
+	case UI_SET_YSF_GM_BEACON:
+		st = settings_begin();
+		st->cp_flags = (uint8_t)(value != 0 ? (st->cp_flags | SETTINGS_CP_YSF_GM_BEACON) :
+					 (st->cp_flags & ~SETTINGS_CP_YSF_GM_BEACON));
 		settings_end(hal_millis());
 		return true;
 #endif

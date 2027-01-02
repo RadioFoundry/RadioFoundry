@@ -222,7 +222,54 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 {
 	radio_ysf_callsign(out);
 }
-#endif
+
+#if CONFIG_YSF_GM
+uint8_t ui_svc_ysf_peer_count(void)
+{
+	return radio_ysf_peer_count();
+}
+
+bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out)
+{
+	return radio_ysf_peer_get(i, out);
+}
+
+bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out)
+{
+	return radio_ysf_peer_find(call, out);
+}
+
+bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text)
+{
+	radio_get_view(&ui_svc_view);
+	if (ui_svc_view.ch.mode != RADIO_MODE_YSF)
+		return false;
+	radio_req_ysf_sms(dst_rid, dst_call, text);
+	return true;
+}
+
+void ui_svc_ysf_msg_poll(void)
+{
+	static uint32_t seen;
+	radio_ysf_msg_ev_t y;
+	ui_event_t ev;
+
+	radio_ysf_msg_last_event(&y);
+	if (y.serial == seen)
+		return;
+	seen = y.serial;
+	if (y.kind == RADIO_YSF_MSG_EV_NONE)
+		return;
+	memset(&ev, 0, sizeof ev);
+	ev.kind = UI_EV_MESSAGE_SENT;
+	ev.ok = y.kind != RADIO_YSF_MSG_EV_NO_ANSWER;
+	ev.index = y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? 1u : 0u;
+	strncpy(ev.name, y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? TR(QUICK_VALUE_ALL, "All") : y.peer,
+		sizeof ev.name - 1);
+	ui_notify(&ev);
+}
+#endif	// CONFIG_YSF_GM
+#endif	// CONFIG_YSF
 
 #if CONFIG_FM
 bool ui_svc_mode(uint8_t mode)
@@ -532,6 +579,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_SCAN_TONE:
 		rs.scan_beep = value != 0;
 		break;
+#if CONFIG_YSF_GM
+	case UI_SET_YSF_GM_BEACON:
+		radio_ysf_set_beacon_reply(value != 0);
+		return;
+#endif
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:	// a job in ui_svc_storage.c (the settings area's record), which sets them
 		return;
 	case UI_SET_VFO_STEP:		// 10 Hz units; 833 is the exact 8.33 kHz grid

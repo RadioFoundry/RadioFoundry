@@ -81,7 +81,15 @@ static void on_wx(const ysf_wx_t *w, void *ctx)
 		e->hooks.rx_wx(w, e->ctx);
 }
 
-static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_vw, on_end, on_wx };
+static void on_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
+{
+	ysf_engine_t *e = ctx;
+
+	if (e->hooks.rx_gm)
+		e->hooks.rx_gm(g, c, e->ctx);
+}
+
+static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_vw, on_end, on_wx, on_gm };
 
 // ── Transmit: the call layer behind air_voice's tx_fill ──
 static uint16_t t_ready(void *t, uint16_t *first) { return ysf_call_tx_ready(t, first); }
