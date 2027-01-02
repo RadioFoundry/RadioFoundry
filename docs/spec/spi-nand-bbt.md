@@ -48,4 +48,13 @@ A board sets `bbt` in its `nand_store_cfg_t` when its chip carries the table. Th
 - `nand_store_read` and `nand_store_read_any` map each 128 KB block of a read through the current copy.
 - Every range's `block_bad` reports the blocks the copy lists, bad or as a replacement, as bad, so RadioFoundry never
   programs or erases them.
+- While a table on the chip can't be read (a read fails, or its entry count is corrupt), `nand_store_mount` refuses
+  and `block_bad` fails for every block, so no range is programmed or erased: a listed block could be in it. A lookup
+  that fails later in a mount fails that mount the same way. The next mount reads the table again. Reads at a byte
+  address go on as in section 3.
+- Each mount decides once whether the chip has a table. A range mounted outside `nand_store_mount` (the update's
+  staging range) is used only while `nand_store_writable` is true, checked before and after its own mount.
+- An ECC error alone doesn't make a table unreadable: a copy with its written mark is used as it reads.
+- A chip has no table when copy 0 reads back without an ECC error and without its written mark. It mounts, with no
+  block reserved.
 - The store keeps only the current copy's number in RAM and reads the entries from block 0 as needed.
