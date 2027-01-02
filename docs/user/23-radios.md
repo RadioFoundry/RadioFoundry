@@ -696,6 +696,13 @@ The radio runs from a 13.8 V supply and has no battery. The status line shows no
 Settings > Power saving has no Battery saver or Low battery warning. RadioFoundry doesn't read the supply
 voltage, so nothing warns about it.
 
+### DB25-D PRO microphone level
+
+Settings > Talk & listen > Mic gain sets the microphone level for FM and digital voice on this radio. 5 is the normal
+level for both. FM can go up by 10 dB but down by only 5, so on FM steps 0 to 2 are the same. An earlier build needed
+step 10 for digital voice as loud as other stations': set it back to 5. Checked on air for DMR; FM's steps are not measured
+yet.
+
 ### DB25-D PRO display
 
 A 1.77" color screen, 160 x 128.

@@ -315,6 +315,14 @@ pair and the TX center go to the C7000 modem's DMR registers, and the modem is n
 (4.1), so analog deviation on this board comes from the chip's own registers: 0x40 (written before each transmission,
 0x34D0 or 0x34A8 with a sub-audio tone), microphone gain 0x7D = 0xE34A, the same for 12.5 and 25 kHz (unverified).
 
+**Microphone levels.** Mic gain step 5 is the normal level in every mode ([radio-features.md](radio-features.md) 3.6):
+
+| Path | Level |
+|---|---|
+| FM | 0x7D bits 4:0, 0.5 dB a step (register list; not measured on this radio): step 5 is the stock value 10. The field allows -5 to +10.5 dB, so steps 0 to 2 are the same. BK4819 only: on an FD6818 the setting leaves FM alone (not written). Deviation against the step: untested |
+| Digital voice | `mic_pcm_db` 10. With 10 dB, three replays through a network's parrot peaked at -10.4, -11.3 and -9.9 dBFS, where 15 other stations on a busy talkgroup had -11 dBFS in the middle, from -2 to -23 (DMR, 2026-12-30). At step 5 of this build a transmission peaked at -9.3 dBFS into the encoder with the limiter idle, and the parrot's replay sounds as loud as other traffic (the owner, by ear). P25, NXDN and YSF get the same samples and gain: untested on this radio |
+| Offset | the modem's microphone samples sit on a constant of about 4000 (the peak of a transmission nobody spoke in). `hrc_audio_pcm_mic_offset` takes it off ahead of the gain: with 20 dB on it (step 10) it would run the limiter alone. Gone on the radio: speech now peaks under what the offset alone gave |
+
 TX on f (the order the radio's firmware uses; RadioFoundry differs where noted):
 
 | Step | Action |

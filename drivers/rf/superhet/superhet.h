@@ -39,6 +39,9 @@ typedef struct {
 	// outside the chip (APRS AFSK on the reference oscillator). While a tone or the tail runs it is kept for their end;
 	// nothing outside the TX state
 	void (*mic_off)(void *chip, bool off);
+	// The analog microphone's gain, dB from the chip's own level, for the transmissions from now on. NULL: not written
+	// for this chip
+	void (*mic_gain)(void *chip, int8_t db);
 	// DMR: the digital set (af_gain = the AF gain the modem hears), its end, the TX words, the per-burst tune
 	void (*dmr_enter)(void *chip, uint8_t af_gain);
 	void (*dmr_leave)(void *chip);

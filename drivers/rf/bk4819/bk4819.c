@@ -7,6 +7,11 @@
 
 #define RESET_MS	10u
 
+#define REG_MIC		0x7D	// b4:0 the microphone's gain, 0.5 dB a step
+#define MIC_WORD	0xE340u
+#define MIC_GAIN_DEF	0x0Au
+#define MIC_GAIN_TOP	0x1Fu
+
 typedef rfbus_regval_t regval_t;
 
 // 4.3 power-on table shared by both chips, after the soft reset. Register 0x4F is the one value that differs
@@ -20,7 +25,7 @@ static const regval_t init_common[] = {
 static const regval_t init_main_tail[] = {
 	{ 0x4F, 0x3332 }, { 0x27, 0xA430 }, { 0x48, 0xB3B3 }, { 0x37, 0x1D9F }, { 0x30, 0x0302 }, { 0x47, 0x6042 },
 	{ 0x30, 0x0200 }, { 0x33, 0x0000 }, { 0x30, 0x0200 }, { 0x47, 0x6042 }, { 0x30, 0x0200 }, { 0x37, 0x1D0F },
-	{ 0x7D, 0xE34A }, { 0x30, BK4819_STATE_IDLE_MAIN },
+	{ REG_MIC, MIC_WORD | MIC_GAIN_DEF }, { 0x30, BK4819_STATE_IDLE_MAIN },
 };
 
 static const regval_t init_lo_tail[] = {
@@ -439,6 +444,14 @@ void bk4819_tone_stop(bk4819_t *dev)
 	bk4819_write(dev, BK4819_REG_ENABLES, dev->mic_muted ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
 	bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 	dev->tone_hz = 0;
+}
+
+void bk4819_mic_gain(bk4819_t *dev, int8_t db)
+{
+	int v = (int)MIC_GAIN_DEF + 2 * db;
+
+	v = v < 0 ? 0 : v > (int)MIC_GAIN_TOP ? (int)MIC_GAIN_TOP : v;
+	bk4819_write(dev, REG_MIC, (uint16_t)(MIC_WORD | (unsigned)v));
 }
 
 void bk4819_mic_off(bk4819_t *dev, bool off)

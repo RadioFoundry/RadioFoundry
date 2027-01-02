@@ -39,6 +39,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
+#include "audio_pcm.h"
 #include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
@@ -204,6 +205,7 @@ static void apc_ramp(uint16_t target, bool up)
 // moving its control voltage. Receive: the LO at f x (1 + trim) + IF, which leaves the signal on the main chip's IF
 // (the IF's own share of the error cancels, both chips running from the TCXO). Transmit: the main chip at f x (1 + trim)
 static volatile int16_t trim_ppb;
+static volatile int8_t mic_fm_db;	// hal_radio_t.mic_gain_fm: taken at the next FM transmission
 // The trim the LO was tuned with at the last rx(): DMR bursts use it too, so a change during the hotspot moves
 // transmit and receive together, at the next tune
 static int16_t tuned_ppb;
@@ -269,6 +271,7 @@ static void init(void)
 	db25d_dmr_init(&modem, &hb);
 #endif
 	hrc_board_attach(&modem, &hb);
+	hrc_audio_pcm_mic_offset();	// about 4000 of 32768 (hardware-db25d.md 4.4)
 	supported = db25d_rf_init();
 }
 
@@ -611,6 +614,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	tx_wide = bw == RADIO_BW_25K;
 #endif
 	// Deviation and sub-audio words go in while the chip is still receiving, as the stock firmware does
+	db25d_main_mic_gain(mic_fm_db);
 	db25d_main_tx_prepare(tone.type, tone.value, hz, bw);
 
 	// Receive audio muted at the chip before any audio pin moves, then the stock "audio off" pin state (3.3): with
@@ -1004,6 +1008,12 @@ void db25d_radio_diag(db25d_radio_diag_t *d)
 	d->pa_high = have_rx && db25d_cal_tx_plan(rx_hz, true, DB25D_TX_DRIVE_PCT, &plan) ? plan.pa : 0;
 }
 
+// hal_radio_t.mic_gain_fm: only stored, since any task may call; the next FM transmission writes it
+static void mic_gain_fm(int8_t db)
+{
+	mic_fm_db = db;
+}
+
 const hal_radio_t db25d_radio = {
 	.init = init,
 	.set_mode = set_mode,
@@ -1031,6 +1041,8 @@ const hal_radio_t db25d_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 #endif
+	.mic_gain_fm = mic_gain_fm,	// the RF chip has the microphone on an input of its own
+	.mic_pcm_db = 10,	// 10 dB is what brings speech to the level of other stations (hardware-db25d.md 4.4)
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

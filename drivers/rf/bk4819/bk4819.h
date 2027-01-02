@@ -220,6 +220,9 @@ void bk4819_tone_stop(bk4819_t *dev);
 // kept for their end: the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next
 // transmission starts with the microphone on
 void bk4819_mic_off(bk4819_t *dev, bool off);
+// The analog microphone's gain, dB from the level bk4819_init sets: 0x7D bits 4:0, 0.5 dB a step (register list; not
+// measured on this chip), so -5 to +10.5 dB, held at the ends. Task level; at once
+void bk4819_mic_gain(bk4819_t *dev, int8_t db);
 // A DTMF pair during the TX state, the stock DTMF sequence (hardware-db25d.md 4.4): tone 1 at low, tone 2 at high,
 // both at the stock DTMF gain (0x70 = 0x9090), 0x40 = 0x348A, the microphone ADC off. A second start retunes; stop
 // with bk4819_tone_stop. low = 0 is a stop
