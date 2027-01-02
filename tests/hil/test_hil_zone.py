@@ -305,6 +305,202 @@ def test_nxdn_edit_keeps_the_users_unit_id():
         assert hil_zone.undo(edited, before, edited) == before
 
 
+def test_scan_bench_zone_is_allowed_and_undone():
+    import scan_bench
+    before = hil_codeplug()
+    edited = bytearray(before)
+    modes = scan_bench.MODES + ("ysf",)
+    plan = scan_bench.bench_plan(before, [438_000_000 + 25_000 * k for k in range(len(modes))], modes)
+    slot = scan_bench.make_bench_zone(edited, plan)
+    assert cps_client.zones(edited)[-1] == (slot, scan_bench.ZONE_NAME, [n for n, _, _ in plan])
+    assert hil_zone.check_edit(before, edited) == []
+    assert hil_zone.undo(edited, before, edited) == before
+
+
+def test_scan_bench_first_visit():
+    from scan_bench import first_visit
+    def t(ms, *trace):
+        return {"ms": ms, "trace": trace}
+    assert first_visit(t(150, ("l", 100), ("h", 150)))
+    assert first_visit(t(700, ("l", -100), ("-", 50), ("l", 650), ("h", 700)))       # under way when the carrier came
+    assert not first_visit(t(700, ("l", 10), ("-", 160), ("l", 650), ("h", 700)))    # a whole stop passed it by
+    assert not first_visit(t(None, ("l", 10), ("-", 160)))
+
+
+def test_scan_bench_unseen_stops():
+    from scan_bench import first_visit, unseen_stops
+    # (pos, phase, since, the poll's time, steps, holds): four steps between two polls, over the zone's end
+    prev, v = (3, "listen", 900, 1000, 10, 0), (2, "listen", 1190, 1200, 14, 0)
+    assert [e[0] for e in unseen_stops(prev, v, 5)] == [4, 0, 1]
+    assert all(1000 < e[2] < 1190 and e[1] == "listen" for e in unseen_stops(prev, v, 5))
+    # A default build counts a step per change of position it saw: the positions passed over say the rest
+    assert [e[0] for e in unseen_stops(prev, v[:4] + (11, 0), 5)] == [4, 0, 1]
+    assert unseen_stops(prev, (4, "listen", 1100, 1200, 11, 0), 5) == []        # the next stop: none between
+    assert unseen_stops(prev, (3, "probe", 1100, 1200, 10, 0), 5) == []         # the same stop
+    assert unseen_stops(prev, v, None) == []                                    # parked
+    # Why it matters: the call's channel passed by between two polls, then held a round later
+    assert not first_visit({"ms": 700, "trace": [("l", 40), ("-", 90), ("l", 650), ("h", 700)]})
+
+
+def test_scan_bench_failed_job_is_no_call():
+    import scan_bench
+
+    class Job:
+        lines, returncode = ["no modem\n"], 1
+
+        def wait(self, timeout):
+            return self.returncode
+    with pytest.raises(scan_bench.RigError, match="no modem"):
+        scan_bench.finish(Job(), 1)
+    Job.returncode = 0
+    scan_bench.finish(Job(), 1)
+
+    class Signals:
+        def key(self, mode, mhz):
+            raise scan_bench.RigError("busy")
+    with pytest.raises(scan_bench.BenchCallError, match="busy"):        # refused: sent again by the caller
+        scan_bench.trial(None, Signals(), 0, "dmr", 438_500_000, 4.0)
+
+
+def test_scan_bench_port_lock_by_any_name(tmp_path, monkeypatch):
+    import scan_bench
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    port, link = tmp_path / "ttyACM7", tmp_path / "by-id-radio"
+    port.touch()
+    link.symlink_to(port)
+    with scan_bench.port_lock(str(port)):
+        with pytest.raises(scan_bench.SetupError):
+            with scan_bench.port_lock(str(link)):
+                pass
+
+
+def test_scan_tune_dwell_not_under_the_settle(monkeypatch):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools", "bench"))
+    import scan_tune
+    ran = []
+
+    class Bench:
+        def timing(self, label, modes, reps, levers=None):
+            ran.append(levers["dwell"])
+            return []
+    monkeypatch.setattr(scan_tune.sb, "clean", lambda rows: True)       # every set passes: down to the floor
+    base = dict(scan_tune.DEFAULT, settle=40)
+    least, _ = scan_tune.home(Bench(), "dwell", "fm", 1, base, 60, lambda *a: None)
+    assert least == 40 and min(ran) == 40
+
+
+def test_scan_bench_air_calls():
+    """P25 and NXDN name their air, so a bench modem that sends only airs takes them, and NXDN has its own pulse"""
+    import scan_bench
+    import test_nxdn
+    sent = []
+
+    class Bench:
+        power_dbm = None
+
+        def tx_start(self, mode, freq, program, **fields):
+            sent.append(fields)
+    s = scan_bench.Signals(Bench(), 4.0, None, fm_signal="carrier")
+    s.p25 = s.nxdn = (4, b"\0")
+    for mode in ("p25", "nxdn"):
+        s._key(mode, 438.5)
+    assert [f["air"] for f in sent] == ["p25", "nxdn"]
+    assert sent[1]["shape"] == test_nxdn.SHAPE
+
+
+def test_scan_bench_4fsk_calls_fit_the_request(tmp_path):
+    """The bench board takes FSK4_HEX_MAX symbols in a request: a longer call repeats, for about the length asked"""
+    import scan_bench
+    import test_nxdn
+    sent = {}
+
+    class Bench:
+        power_dbm = None
+
+        def tx_start(self, mode, freq, program, **fields):
+            sent[fields["air"]] = fields
+    s = scan_bench.Signals(Bench(), 4.0, str(tmp_path), fm_signal="carrier")
+    s.callsign = "N0CALL"
+    for mode in ("p25", "nxdn", "ysf"):
+        s._key(mode, 438.5)
+        f = sent[mode]
+        assert f["symbols"] <= test_nxdn.FSK4_HEX_MAX and len(f["hex"]) * 2 >= f["symbols"]
+        assert 3.0 <= f["symbols"] * f.get("repeat", 1) / f.get("baud", 4800) <= 5.0, mode
+
+
+def test_scan_bench_span_is_the_whole_overlap():
+    import types
+    import scan_bench
+    radio = types.SimpleNamespace(bands=lambda: "136000000-174000000,400000000-480000000")
+    bench = types.SimpleNamespace(_api_info=lambda: {"window": {"lo": 430.0, "hi": 450.0, "tx_lo": 0, "tx_hi": 0}})
+    assert scan_bench.bench_span(radio, bench) == (430.0, 450.0)
+
+
+def test_scan_bench_vfo_split_put_back(monkeypatch):
+    """The radio's VFO on a repeater keeps its TX frequency through the bench's own use of the VFO"""
+    import contextlib
+    import types
+    import scan_bench
+    monkeypatch.setattr(scan_bench.time, "sleep", lambda s: None)
+    vfo = {"rx_hz": "442000000", "tx_hz": "447000000", "mode": "dmr", "rssi_dbm": "-120", "noise": "10"}
+    found = dict(vfo)
+
+    def vfo_set(hz, tx_hz=None):        # as the debug link's: simplex without a TX frequency
+        vfo.update(rx_hz=str(hz), tx_hz=str(tx_hz or hz))
+    link = types.SimpleNamespace(vfo=lambda on: None, vfo_set=vfo_set, dmr_fields=lambda mode: vfo.update(mode=mode))
+    radio = types.SimpleNamespace(link=link, core=lambda: dict(vfo), leave_vfo=lambda: None)
+    scan_bench.quiet_levels(radio, [438_500_000], reads=1)
+    assert vfo == found
+
+    req = types.SimpleNamespace(replies=[], stamps=[], done=types.SimpleNamespace(is_set=lambda: False))
+    job = types.SimpleNamespace(req=req, wait=lambda timeout: None)
+    signals = types.SimpleNamespace(onset={}, key=lambda m, mhz: (job, 0.0, None), ended=lambda m, mhz: None)
+    bench = types.SimpleNamespace(lease=contextlib.nullcontext)
+    run = scan_bench.Bench(radio, bench, signals, [(1, "fm", 438_500_000)], say=lambda *a: None)
+    run.onsets(["fm"], 5, reps=1)
+    assert vfo == found and "fm" in signals.onset
+
+
+def test_scan_bench_lease_covers_the_set():
+    import contextlib
+    import types
+    import scan_bench
+    asked = []
+
+    @contextlib.contextmanager
+    def lease():
+        asked.append(bench.lease_max)
+        yield
+    bench = types.SimpleNamespace(lease_max=300, lease=lease)
+    for seconds in (60, 840):       # a short set keeps the run's own limit
+        with scan_bench.lease_for(bench, seconds):
+            pass
+    assert asked == [300, 840] and bench.lease_max == 300
+
+
+def test_scan_bench_leaves_out_what_the_bench_cannot_send():
+    import types
+    import scan_bench
+    modes = ["fm", "dmr", "p25", "nxdn"]
+
+    def left(**signal):
+        return scan_bench.sendable(types.SimpleNamespace(_api_info=lambda: {"signal_modes": signal}), modes)
+    assert left(tx=["fm"]) == ["fm", "dmr"]
+    assert left(tx=["fm", "fsk4"]) == modes
+    assert left(tx=["fm", "fsk4"], tx_air=["p25"]) == ["fm", "dmr", "p25"]
+
+
+def test_scan_bench_every_rx_start_is_kept():
+    import types
+    import scan_bench
+    views = iter([{"scan.timing": "0"}] + [{"bench.rx_ms": str(ms)} for ms in (100, 500, 500, 900)])
+    radio = types.SimpleNamespace(link=types.SimpleNamespace(view=lambda sections: next(views)))
+    w = scan_bench.Watcher(radio)
+    for _ in range(4):
+        w.read()
+    assert w.rx_starts == [100, 500, 900]
+
+
 def test_tone_burst_channel():
     img = user_codeplug()
     _, pos = hil_zone.plan(img, wanted(["fm", "fm_burst"]))

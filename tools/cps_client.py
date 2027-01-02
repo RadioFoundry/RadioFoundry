@@ -388,15 +388,19 @@ def _bcd(b):
 
 
 def decode_channel(img, number):
-    """{name, rx_hz, tx_hz} of a channel in an image, None when its bit in the bank bitmap is clear"""
+    """{name, rx_hz, tx_hz} of a channel in an image, None when the radio doesn't count it as one: its bit in the
+    bank bitmap is clear, or its frequencies aren't valid BCD or are zero (an erased bank: all 0xFF, its bitmap too),
+    as core/codeplug's index_channels reads them"""
     bitmap, a = channel_addr(number)
     i = (number - 1) % CHANNELS_PER_BANK
     if not img[bitmap + i // 8] & (1 << (i % 8)):
         return None
     rec = bytes(img[a:a + CHANNEL_SIZE])
     rx, tx = _bcd(rec[0x10:0x14]), _bcd(rec[0x14:0x18])
+    if not rx or not tx:
+        return None
     return {"name": rec[0:16].split(b"\xff")[0].split(b"\0")[0].decode("ascii", "replace"),
-            "rx_hz": rx * 10 if rx is not None else None, "tx_hz": tx * 10 if tx is not None else None}
+            "rx_hz": rx * 10, "tx_hz": tx * 10}
 
 
 def set_channel_name(img, number, name):

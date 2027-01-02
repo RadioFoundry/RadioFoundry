@@ -74,7 +74,8 @@ frequency and are ignored. A signal is "active" when FM squelch opens (with the 
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
 250 ms), 700 ms on DMR; other FM channels move on at once. These are defaults, as overridable board defines
 (`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`, `RADIO_SCAN_DMR_PROBE_MS`,
-`RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`. A value is
+`RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`
+([scan-timing.md](../dev/scan-timing.md)). A value is
 measured, not estimated: the least that catches every call, most of them on the scan's first visit after the key-up,
 plus a margin. It may be slower than the default where the board's receiver decodes more slowly. The scan polls the
 receiver every 25 ms, so a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch level

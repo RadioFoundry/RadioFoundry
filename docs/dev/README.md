@@ -19,6 +19,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | | [Stack check](stack-check.md) | The static worst-case stack depth of every task |
 | | [Static RAM](ram.md) | RAM by owner, and the figure per board that CI holds it to |
 | 6. Add a radio | [Adding a radio](adding-a-radio.md) | The files a board needs, `board_t`, the key map, bring-up order and records |
+| | [Scan timing](scan-timing.md) | A board's scan settle, dwell and probes, measured on the SDR bench |
 | | [The board registry](board-registry.md) | `board.toml` and `platform.toml` field by field, what is derived, `tools/boards.py` |
 | | [Adding a mode](adding-a-mode.md) | A digital mode in the codeplug, the firmware, the Codeplug Editor and zone sharing |
 | 7. Codec | [The codec](codec.md) | How a radio's codec is merged and hosted, and what a merge tool must do |
@@ -49,6 +50,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | Add a HIL test | [tests/hil/README.md](../../tests/hil/README.md), "Writing a test" |
 | Change the UI | [docs/ux](../ux/), [ui.md](../spec/ui.md), then `make -C tests/host ui-gallery` ([Testing](testing.md#the-ui-simulator-and-the-gallery)) |
 | Add a radio | [Adding a radio](adding-a-radio.md) |
+| Set a board's scan timing | [Scan timing](scan-timing.md) |
 | Move a radio from stock firmware | The migration tools and specs are listed in the [spec index](../spec/README.md#migrating-from-stock) |
 | Cut a release | [Releases, "Checklist"](release.md#checklist) |
 | Preview the web site | `python3 site/build.py --serve` ([The web site](website.md)) |

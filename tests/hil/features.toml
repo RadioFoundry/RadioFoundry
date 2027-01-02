@@ -244,9 +244,20 @@ spec = "docs/spec/ui.md"
 switch = "SCAN"
 spec = "docs/spec/radio-features.md"
 
+# The board's scan times, measured on the bench and set in its board.mk
+[feature.scan_timing]
+requires = "SCAN"
+spec = "docs/dev/scan-timing.md"
+source = ["core/radio/scan.c", "core/radio/scan.h", "core/radio/radio_sm.h"]
+manual = ["measure the board's scan times with tools/bench/scan_tune.py and set them in its board.mk (docs/dev/scan-timing.md)"]
+
 [feature.dual_watch]
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
+
+[feature.scan_bench]
+switch = "SCAN_BENCH"
+spec = "docs/dev/scan-timing.md"
 
 [feature.beep]
 switch = "BEEP"
