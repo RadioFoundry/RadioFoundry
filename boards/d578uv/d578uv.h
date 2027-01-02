@@ -119,7 +119,7 @@ uint8_t d578uv_mic_level(void);	// hal_power_t.mic_level: chip 0's voice amplitu
 #endif
 // Side A's last raw RSSI, noise and signal flag (the radio task's status poll), for the diagnostics
 void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
-// Builds that drive both RF chip classes in the four slots (BOARD_RF_WX in board.mk): the QA4818N (rf/qa4818) and the
+// Builds that drive both RF chip classes in the four slots (BOARD_RF_WX in board.mk): the QA4818N (rf/fd6818/fd6818_job.h) and the
 // WX4818N (rf/wx4818n), each slot's chosen by a probe at start-up. Without it every slot is a QA4818N
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
