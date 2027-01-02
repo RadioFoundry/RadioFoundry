@@ -143,7 +143,7 @@ static uint16_t fota_map[D578UV_NAND_FOTA_LOGICAL];
 static uint8_t fota_flags[D578UV_NAND_FOTA_BLOCKS];
 static nand_blocks_t fota_nb = { .dev = &fota_dev, .blocks = D578UV_NAND_FOTA_LOGICAL, .map = fota_map, .flags = fota_flags };
 
-const nand_fota_t board_nand_fota = { &fota_nb, D578UV_NAND_FOTA_FIRST, nand_store_ready, nand_store_lock,
+const nand_fota_t board_nand_fota = { &fota_nb, D578UV_NAND_FOTA_FIRST, nand_store_writable, nand_store_lock,
 				      nand_store_unlock };
 #define FOTA_BLOCK	(NAND_PAGE_SIZE * PPB)
 NAND_FOTA_IMAGE(D578UV_NAND_FOTA_LOGICAL, FOTA_BLOCK, 17u);

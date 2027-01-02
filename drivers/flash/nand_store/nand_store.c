@@ -17,6 +17,8 @@ static bool ready;
 static SemaphoreHandle_t lock;
 static uint32_t bbt_slot;	// the chip's bad-block table (cfg->bbt): its current copy, once found
 static bool bbt_found;
+static bool bbt_none;		// the last mount found no table on the chip (cfg->bbt)
+static bool bbt_failed;		// a table lookup failed since the last mount began: nothing is programmed or erased
 #if CONFIG_NAND_STORAGE && NAND_STORE_BLOCKS
 // The board's map, with openfw_end moved down to ext_addr when the ID database's range doesn't mount
 static hal_flash_map_t map;
@@ -65,6 +67,11 @@ bool nand_store_init(const nand_store_cfg_t *c)
 bool nand_store_ready(void)
 {
 	return ready;
+}
+
+bool nand_store_writable(void)
+{
+	return ready && !bbt_failed && (!cfg->bbt || bbt_none || bbt_found);
 }
 
 uint16_t nand_store_id(void)
@@ -197,7 +204,7 @@ nand_result_t nand_store_dev_program(void *ctx, uint32_t page, uint32_t src, con
 {
 	const range_t *rg = ctx;
 	spi_nand_chunk_t c[MAX_CHUNKS];
-	if (!ready || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS ||
+	if (!ready || bbt_failed || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS ||
 	    (rg->tail_reserved != 0 &&
 	     page % cfg->nand->pages_per_block >= (uint32_t)(cfg->nand->pages_per_block - rg->tail_reserved))) {
 		return NAND_ERROR;
@@ -217,7 +224,7 @@ nand_result_t nand_store_dev_program(void *ctx, uint32_t page, uint32_t src, con
 nand_result_t nand_store_dev_erase(void *ctx, uint16_t block)
 {
 	const range_t *rg = ctx;
-	if (!ready || block >= rg->blocks) {
+	if (!ready || bbt_failed || block >= rg->blocks) {
 		return NAND_ERROR;
 	}
 	nand_store_lock();
@@ -226,17 +233,34 @@ nand_result_t nand_store_dev_erase(void *ctx, uint16_t block)
 	return result(r);
 }
 
+// Whether the chip's bad-block table lists a table block (128 KB), as bad or as a spare holding moved factory data.
+// Nothing is listed on a chip the mount found without a table. False when it can't be told (a table that can't be read,
+// or one with a corrupt count): then no later lookup is trusted until the next mount, and nothing is programmed or
+// erased, so a mount that met it fails without writing
+static bool bbt_lists(uint32_t table_block, bool *listed)
+{
+	*listed = false;
+	if (bbt_none) {
+		return true;
+	}
+	if (!bbt_failed && bbt_have() && spi_nand_bbt_reserved_at(bbt_read, NULL, bbt_slot, table_block, listed)) {
+		return true;
+	}
+	bbt_failed = true;
+	return false;
+}
+
 bool nand_store_dev_block_bad(void *ctx, uint16_t block, bool *bad)
 {
 	const range_t *rg = ctx;
 	nand_store_lock();
 	uint32_t phys_block = (uint32_t)rg->first + block;
 	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, phys_block, bad);
-	if (ok && !*bad && cfg->bbt && bbt_have()) {
-		// A block the chip's table lists, as bad or as a spare holding moved factory data, is never ours. The table
-		// counts 128 KB blocks
+	if (ok && !*bad && cfg->bbt) {
+		// A block the chip's table lists is never ours. While the table can't be read no block can be vouched for:
+		// each is unreadable, so the layers leave it alone
 		uint32_t at = phys_block * cfg->nand->pages_per_block * cfg->nand->page_size;
-		ok = spi_nand_bbt_reserved_at(bbt_read, NULL, bbt_slot, at >> SPI_NAND_BBT_BLOCK_BITS, bad);
+		ok = bbt_lists(at >> SPI_NAND_BBT_BLOCK_BITS, bad);
 	}
 	nand_store_unlock();
 	return ok;
@@ -469,11 +493,29 @@ bool nand_store_mount(void)
 	bool ok = false;
 	uint32_t ext_bytes = 0;
 	nand_store_lock();
+	layer.mounted = false;
+	layer.stats.status = NAND_SECTORS_UNMOUNTED;
+#if NAND_STORE_BLOCKS
+	ext_up = false;
+	ext.stats.status = NAND_BLOCKS_UNMOUNTED;	// no claim offered for an earlier mount's foreign data
+#endif
+	// A bad-block table that can't be read: no mount, rather than one with every block left alone, which looks like a
+	// blank device. The next mount reads the table again. A chip has no table when copy 0 reads back cleanly without
+	// its written mark; a read that fails says nothing. No entry names the block asked about, so all are read
+	bbt_none = false;
+	bbt_failed = false;
+	if (ready && cfg->bbt && !bbt_have()) {
+		uint8_t mark;
+		bbt_none = spi_nand_read(cfg->nand, SPI_NAND_BBT_WRITTEN_OFFSET, &mark, sizeof mark) &&
+			   mark != SPI_NAND_BBT_WRITTEN_MARK;
+	}
+	bool listed;
+	bool usable = ready && (!cfg->bbt || bbt_lists(UINT32_MAX, &listed));
 	// The ID database's range sits at the window's start unless the board placed it (ext_first, in the second window).
 	// The sector layer's blocks follow: the board's count, else the rest of the window (none without a chip)
 	uint16_t inline_ext = cfg->ext_first == 0 ? cfg->ext_blocks : 0;
-	uint32_t room = ready && cfg->nand->write_blocks > inline_ext ? cfg->nand->write_blocks - inline_ext : 0;
-	uint32_t blocks = ready && cfg->sector_blocks != 0 ? cfg->sector_blocks : room;
+	uint32_t room = usable && cfg->nand->write_blocks > inline_ext ? cfg->nand->write_blocks - inline_ext : 0;
+	uint32_t blocks = usable && cfg->sector_blocks != 0 ? cfg->sector_blocks : room;
 	if (blocks != 0 && blocks <= room) {
 		sectors_range.first = (uint16_t)(cfg->nand->write_first + inline_ext);
 		sectors_range.blocks = (uint16_t)blocks;
@@ -516,6 +558,14 @@ bool nand_store_mount(void)
 			ext_bytes = ext_size();	// kept when it doesn't mount: the sector layer's addresses above it stay put
 		}
 #endif
+		// A table lookup that failed left blocks out of a range: nothing mounts, and nothing was written after it
+		if (bbt_failed) {
+			ok = false;
+			layer.mounted = false;
+#if NAND_STORE_BLOCKS
+			ext_up = false;
+#endif
+		}
 	}
 	nand_store_unlock();
 	nand_store_flash.size = ok ? nand_sectors_size(&layer) + ext_bytes : 0;
