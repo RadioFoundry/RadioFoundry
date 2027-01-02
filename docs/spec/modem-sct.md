@@ -514,8 +514,13 @@ while its DMR engine is stopped and the chip is booted; a DMR start ends a playb
 | Step | Packets |
 | --- | --- |
 | Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; then DMR: `WORK_MODE` 03 03 00 (the vocoder looped back on itself); then control: `VOCODER_IO_SET` 0x08 |
-| Frames | control: `CHAN_D` with 36 bytes, four frames (80 ms), sent as the fourth frame arrives (`play_blocks` counts them) |
-| End | a partial block padded with the silence frame and sent; control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00 |
+| Frames | control: `CHAN_D` with 36 bytes, four frames (80 ms): held until 12 (`PLAY_START`), then one block each 80 ms by the MCU's clock (`play_blocks` counts them) |
+| End | the held frames, the last block padded with the silence frame, then one silent block; control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00 |
+
+The chip starts a loop-back block as it arrives and plays its four frames, so a block sent late leaves a gap and two
+sent together lose one. A mode whose frames come in bursts needs the MCU's clock: YSF hands on five frames each
+100 ms, and blocks sent as each fourth frame arrived played on a 100 ms cycle, 80 ms of speech and 20 ms of gap, a
+flutter at 10 Hz. Checked on a radio: paced blocks play on an 80 ms cycle.
 
 In a ring session (section 8.2) the play leaves the chip's receive as it is, so the ring keeps the channel:
 
