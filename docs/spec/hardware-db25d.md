@@ -131,16 +131,18 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
 
 **Power switch.** The supply stays connected, so a start isn't always the power key. The BL2 (`boot/db25d`) decides,
-after it has driven the transmitter off:
+after it has driven the transmitter off. It reads the key first, so a press starts the radio whatever the kept memory
+holds:
 
 | The BL2 finds | It does |
 |---|---|
-| A restart: the start-up's `magic` still in the restart cause's words at 0x18007EF0, or their `soft` marked ([crash-log.md](crash-log.md) 1.3). RadioFoundry has run since the supply came up, or software asked for this reset (a reboot, a stub's reset after an install) | Drives PTB13 high at once |
-| No restart, PTB12 low for 20000 reads in a row (`KEY_SETTLE`, some 10 ms, not measured): the key is down | Drives PTB13 high. The pin is never driven low on the way |
-| No restart, PTB12 high: the supply was connected with the key up | Drives PTB13 low and waits for the key as in the row above, feeding the watchdog the loader may have left running. A shorter run of lows starts the count again |
+| PTB12 low for 20000 reads in a row (`KEY_SETTLE`, some 10 ms, not measured): the key is down | Drives PTB13 high, without reading the restart cause's words. The pin is never driven low on the way |
+| PTB12 high at one of those reads, and a restart: the start-up's `magic` still in the restart cause's words at 0x18007EF0, or their `soft` marked ([crash-log.md](crash-log.md) 1.3). RadioFoundry has run since the supply came up, or software asked for this reset (a reboot, a stub's reset after an install) | Drives PTB13 high at once |
+| PTB12 high, no restart: the supply was connected with the key up | Drives PTB13 low and waits for the key as in the first row, feeding the watchdog the loader may have left running. A shorter run of lows starts the count again |
 
 Only then does it offer the stub handshake and start the application (7). `io_init` and `db25d_power.init()` drive
-PTB13 high again, the level it already has.
+PTB13 high again, the level it already has. A radio on a switched supply (a vehicle's ignition) therefore no longer
+starts with the supply, as it doesn't with the stock firmware. There is no setting for it.
 
 Switching off (the key held 2 s, or Auto power off): `db25d_power.latch(false)` doesn't return. It holds the
 scheduler, clears the restart cause's words, turns the transmitter off, mutes both speakers, turns the LEDs off and
@@ -149,9 +151,16 @@ has lost them (a vehicle's starter, issue #2512), and the BL2 would take that st
 feeding the watchdog ([crash-log.md](crash-log.md) 1.1), for the key to be let go and pressed again (low on 5 polls
 10 ms apart), and restarts the radio with the key still down, so the BL2 holds the latch as at any press. The reset is
 marked as software's (`power_key`), which holds the latch even if the key is let go before the BL2 reads it. The
-start that follows reports the cause `power`, since the words were cleared.
+start that follows reports the cause `power`, since the words were cleared. The function never returns, so no path
+carries on with the words cleared: if the restart itself doesn't happen, the mark is taken back and the radio stays
+off.
 
-`boards/db25d/tests/bootDb25dTest.c` tests the BL2's part on the host. Reported by an owner: a BL2 that drove PTB13
+The words are the crash log's, but the BL2 goes by them in every build. With `CONFIG_CRASH_LOG` off,
+`db25d_power.init()` stamps `magic` at each start and the standby marks `soft` itself, so a reboot, a watchdog
+restart and the standby's press come back as they do with the crash log.
+
+`boards/db25d/tests/bootDb25dTest.c` tests the BL2's part on the host, `db25dPowerTest.c` the standby and the words,
+with the crash log and without. Reported by an owner: a BL2 that drove PTB13
 high first thing started the radio the moment the supply was connected, so the SoC runs with the key up. Checked on a
 radio (2027-01-01):
 
@@ -165,6 +174,10 @@ radio (2027-01-01):
 Unverified on the radio:
 
 - A watchdog restart, and a supply dip with the radio on.
+- The BL2 reading the key before the words, and a build without the crash log. The checks above were made with a BL2
+  that read the words first, in a build with the crash log.
+- The shortest press that starts the radio. The IAP loader runs first, then the key has to read low `KEY_SETTLE` times;
+  neither time is measured, so a short tap may be missed.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
   next press is a start with the key down.
 - That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
@@ -172,9 +185,6 @@ Unverified on the radio:
   reboot, an install's restart, the watchdog.
 - How long the words outlast a lost supply. A radio that was on when the supply went starts again on its own if the
   supply comes back before the memory has lost them.
-
-With `CONFIG_CRASH_LOG` off the firmware writes neither word, so every restart it makes (a reboot, the watchdog)
-waits for the power key. A host tool's reset marks `soft` itself and doesn't.
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than

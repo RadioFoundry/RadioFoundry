@@ -18,11 +18,20 @@
 
 #define STANDBY_POLL_US		10000u
 #define STANDBY_WAKE_POLLS	5u	// the power key down this many polls in a row (50 ms) is a press, not a bounce
+// The restart cause's words (hal_crash.h), which the BL2 tells a restart from a connected supply by. It does in every
+// build, so they are written here by address: the crash log, which keeps them otherwise, can be off
+#define KEPT			((crash_boot_t *)HRC_CRASH_BOOT)
 
 // The latch is already high here: the BL2 (boot/db25d) holds it once it has decided the radio starts, which is the
 // power key down or a restart. The same level again, so the pin doesn't move
 static void init(void)
 {
+#if !CONFIG_CRASH_LOG
+	// crash_init() stamps the words otherwise, after it has read them. Unstamped, the BL2 would take every restart (a
+	// reboot, the watchdog) for the supply being connected, and wait for the power key
+	KEPT->magic = CRASH_BOOT_MAGIC;
+	KEPT->soft = 0;
+#endif
 	hrc_adc_init();
 	hrc_pin_out(PIN_POWER_LATCH, true);
 	hrc_pin_in(PIN_POWER_KEY);
@@ -43,11 +52,8 @@ static void latch(bool on)
 		return;
 	}
 	vTaskSuspendAll();
-#if CONFIG_CRASH_LOG
-	crash_boot_t *kept = hal_crash_boot();
-	kept->magic = 0;
-	kept->soft = 0;
-#endif
+	KEPT->magic = 0;
+	KEPT->soft = 0;
 	board_rf_safe();
 	hrc_pin_write(PIN_SPK_BODY, true);
 	hrc_pin_write(PIN_SPK_MIC, true);
@@ -65,7 +71,12 @@ static void latch(bool on)
 			released = true;
 			polls = 0;
 		} else if (released && ++polls >= STANDBY_WAKE_POLLS) {
+			// Marked here too: without the crash log crash_reboot names no reason, and the key can be up again by
+			// the time the BL2 reads it
+			KEPT->soft = CRASH_BOOT_SOFT_TAG | CRASH_WHY_POWER_KEY;
 			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_KEY);
+			KEPT->soft = 0;		// still here: the restart didn't happen, so off as before
+			polls = 0;
 		}
 	}
 }
