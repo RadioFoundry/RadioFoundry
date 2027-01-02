@@ -1973,6 +1973,31 @@ static void test_may_deregister(void)
 		CHECK(ms.hib, "the flag from one that passes");
 	}
 
+	// PTT in a strict hunt (away from a weak TSCC): the walk ends it, so a woken site is taken at any level
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = OTHER_LCN, .rx_hz = RX(OTHER_LCN), .tx_hz = RX(OTHER_LCN) + 5000000u,
+				    .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	cfg.nctrl_all = 2;
+	cfg.nctrl_hib = 1;
+	camp_registered(&ms);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(ms.state == T3_HUNT && ms.cold == 0, "hunting");
+	ms.hunt_strict = true;
+	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && !ms.hunt_strict, "woken, the strict hunt over (cold %u)", ms.cold);
+
+	// Wake on PTT only: camped on a hibernating TSCC gone quiet, before T_Nosig, a registration due wakes nothing
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | (k == 0 ? T3_OPT_HIB_PTT : 0));
+		quiet(&ms, 600);
+		ms.reg = T3_REG_NEEDED;
+		ms.ax.retry_ms = 0;
+		nwake = 0;
+		quiet(&ms, 1000);
+		CHECK(ms.state == T3_CAMPED && nwake == (k == 0 ? 0u : 1u), "PTT only %d: wakes %u", k == 0, nwake);
+	}
+
 	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
 	for (int k = 0; k < 2; k++) {
 		setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);

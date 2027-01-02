@@ -974,20 +974,21 @@ channels (`t3.cold`):
   time: the wakes showed there is no site to wait for. Selecting the system again wakes them again, or PTT while
   hunting (below). On the fallback channel PTT is a call there (12.5) and its probes only listen (`t3_ms_look`), so
   only another radio's wake, or selecting the system again, brings the radio back.
-- **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due). The
-  radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel, until PTT. A
-  radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX inhibit, a
-  critical battery) parks it on that control channel too: the registration's retry, every 30 s (`T3_REG_RETRY_MS`),
-  wakes it once it may, or, with Wake on PTT only, PTT does.
+- **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due or
+  MassReg's, camped on a sleeping TSCC before T_Nosig too). The radio parks on the first marked control channel as on
+  a sleeping TSCC, without the fallback channel, until PTT. A radio that may not transmit (listen only) parks the same
+  way. A wake the radio refuses for now (TX inhibit, a critical battery) parks it on that control channel too: the
+  registration's retry, every 30 s (`T3_REG_RETRY_MS`), wakes it once it may, or, with Wake on PTT only, PTT does.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above. A
   registered radio's request carries the first wake, so the call goes once it answers; the others, and the first when
-  the request ended before its wake, go with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
+  the request ended before its wake, go with the registration. A walk ends a strict hunt (6.3.2.3 a): a site woken is
+  taken at any level, its Aloha answering the wake. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
 - **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
   says it is about to hibernate as above.
 
 Home shows **Site asleep** while the radio hunts from a sleeping TSCC, a wake under way included. PTT wakes it where
-the radio may transmit.
+the radio may transmit, and Home shows **TX Request** from the press, as on a TSCC awake.
 
 ## 8. Timers and constants
 

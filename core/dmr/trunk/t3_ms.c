@@ -3176,6 +3176,7 @@ static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
 		   ms->reg == T3_REG_DENIED ? T3_COLD_FAILED : T3_COLD_WAKE;
 	ms->cold_left = ms->cfg->nctrl_all != 0 ? ms->cfg->nctrl_all : ms->cfg->nctrl;
 	ms->hib_known = false;
+	ms->hunt_strict = false;	// a site woken is taken at any level: its Aloha answers the wake
 	ms->ctrl_due = false;
 	ms->hunt_idx = 0;
 	for (uint8_t n = 0; ms->cfg->next_ctrl != NULL && ms->ctrl_later && n < 255u; n++) {
@@ -3429,8 +3430,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			// gone after the burst, or the TSCC lent) the access would never end
 			finish(ms, now, T3_RES_TIMEOUT);
 		}
-		if (unverified) {
-			break;
+		if (unverified || ((ms->cfg->opts & T3_OPT_HIB_PTT) && hib_asleep(ms, now))) {
+			break;	// (Wake on PTT only: a registration due doesn't wake it, nor does MassReg's)
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
