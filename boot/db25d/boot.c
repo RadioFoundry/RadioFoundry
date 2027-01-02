@@ -14,9 +14,10 @@
 #define KEY		(1u << 12)	// PTB12 reads low while the power key is down
 #define LATCH		(1u << 13)	// PTB13 high keeps the radio on once the power key is let go
 #define GPIO_EXT	0x50u		// a bank's pin levels
-// Reads of the key in a row that must be low before it counts as pressed: some 10 ms at the loader's 72 MHz, going by
-// HS_SPINS (not measured). A spike on the line while the supply comes up must not start the radio
-#define KEY_SETTLE	20000u
+// Reads of the key in a row that must be low before it counts as pressed. A spike on the line while the supply comes
+// up must not start the radio. The time is a radio's, not a measurement: with 20000 a press had to last close to a
+// second, with 2000 a short press is enough (2027-01-02). A read here takes far longer than HS_SPINS suggests
+#define KEY_SETTLE	2000u
 // The transmitter's pins (hardware-db25d.md 3.2, boards/db25d/pins.h): PTA26 UHF PA select, PTA27 TX supply A, PTB2 TX
 // supply B, PTB3 VHF PA select, all low = off; PTA23 high = receive. A soft reset can leave them as they were, and the
 // stage may wait here for the power key or a host, so they go off before anything that takes time

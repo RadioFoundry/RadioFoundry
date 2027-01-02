@@ -136,7 +136,7 @@ holds:
 
 | The BL2 finds | It does |
 |---|---|
-| PTB12 low for 20000 reads in a row (`KEY_SETTLE`, some 10 ms, not measured): the key is down | Drives PTB13 high, without reading the restart cause's words. The pin is never driven low on the way |
+| PTB12 low for 2000 reads in a row (`KEY_SETTLE`, a short press): the key is down | Drives PTB13 high, without reading the restart cause's words. The pin is never driven low on the way |
 | PTB12 high at one of those reads, and a restart: the start-up's `magic` still in the restart cause's words at 0x18007EF0, or their `soft` marked ([crash-log.md](crash-log.md) 1.3). RadioFoundry has run since the supply came up, or software asked for this reset (a reboot, a stub's reset after an install) | Drives PTB13 high at once |
 | PTB12 high, no restart: the supply was connected with the key up | Drives PTB13 low and waits for the key as in the first row, feeding the watchdog the loader may have left running. A shorter run of lows starts the count again |
 
@@ -177,8 +177,8 @@ radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before t
 - A build without the crash log (2027-01-02): an install's restart, the debug link's reboot and the watchdog reset
   come back without a press, a press starts the radio after switching off, and it stays off when the supply is
   connected with the key up.
-- A press of about a second starts the radio, a quick tap doesn't (2027-01-02). Where the time goes isn't measured:
-  the supply coming up, the IAP loader, or the `KEY_SETTLE` reads.
+- With `KEY_SETTLE` at 20000 a press had to last about a second; at 2000 a short press starts the radio
+  (2027-01-02). The time a read takes isn't measured.
 
 Unverified on the radio:
 
