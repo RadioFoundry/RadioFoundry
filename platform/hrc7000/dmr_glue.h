@@ -52,7 +52,8 @@ typedef struct {
 #if CONFIG_DMR
 // Once, from the radio init, after the modem is attached: interrupts, PA timer, task
 void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *hooks);
-void hrc_dmr_enter(void);		// the modem has just entered DMR: engine on, interrupts on
+void hrc_dmr_enter(void);		// the modem has just entered DMR: engine on, interrupts on (from the last unlock if a
+					// task is inside the engine)
 void hrc_dmr_leave(void);
 void hrc_dmr_rx_restart(void);
 // hal_radio_t.dmr_tx_end: when the last burst's switch put the RF back to receive (no burst, new channel or DMR entered
