@@ -146,21 +146,22 @@ const hal_afsk_t d168uv_afsk = {
 #define TX_SETTLE_MS		140u
 // The path's low end (the line input's coupling, a second-order high pass at 25.8 Hz, Q 0.65), undone on the symbol
 // levels, mostly from the symbols before (tap TX_LF_AT is the symbol itself); fitted with tx_eq to the path measured
-// with a known call
+// with a known call, then through the inverse of what was left: the symbol-spaced response of P25 and YSF off air
+// (taps of -0.03 to -0.07 up to six symbols away, twice the error of an ideal modulator)
 #define TX_LF_N			127u
 #define TX_LF_AT		95u
 static const int16_t tx_lf[TX_LF_N] = {
-	68, 57, 52, 46, 45, 39, 41, 43, 52, 58, 62, 65,
-	69, 74, 78, 82, 87, 93, 100, 106, 111, 117, 121, 125,
-	128, 130, 132, 136, 141, 147, 153, 156, 158, 161, 166, 172,
-	179, 185, 193, 197, 202, 204, 212, 218, 226, 225, 228, 226,
-	232, 234, 249, 257, 273, 273, 294, 296, 322, 322, 343, 332,
-	345, 342, 365, 359, 368, 357, 360, 330, 318, 272, 274, 248,
-	283, 277, 347, 347, 439, 434, 534, 479, 549, 404, 470, 330,
-	539, 312, 388, 85, 454, 208, 1165, 496, 532, 508, 1489, -11216,
-	1987, 717, 547, 424, 192, 665, 272, 169, -28, 201, 104, 7,
-	-143, -116, -101, -57, -59, -5, 35, 115, 101, 112, 46, 17,
-	-29, -39, -58, -43, -40, -42, -59,
+	85, 77, 76, 71, 75, 68, 76, 79, 91, 97, 104, 108,
+	114, 120, 126, 132, 140, 148, 158, 167, 176, 185, 193, 200,
+	206, 211, 215, 221, 229, 237, 245, 251, 256, 262, 271, 280,
+	291, 301, 313, 322, 331, 337, 347, 357, 368, 371, 377, 378,
+	386, 391, 408, 418, 436, 438, 461, 467, 498, 504, 534, 530,
+	553, 558, 587, 583, 593, 568, 574, 541, 534, 486, 491, 462,
+	499, 493, 559, 567, 567, 575, 586, 586, 582, 604, 595, 619,
+	604, 636, 607, 636, 692, 484, 889, 388, 881, 197, 1753, -11023,
+	1903, 435, 790, -76, 663, 37, 358, 99, 197, 90, 127, 79,
+	90, 53, 61, 40, 49, 39, 32, 26, 20, 20, 14, 13,
+	8, 5, 2, -9, -12, -17, -18,
 };
 // A sample's way from PB9 through the chip's line input to the air: the terminator's last symbols need it
 #define TX_DELAY_US		10000u
