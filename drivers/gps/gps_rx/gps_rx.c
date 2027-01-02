@@ -63,3 +63,8 @@ void gps_rx_counts(const gps_rx_t *g, uint32_t *good, uint32_t *bad, uint32_t *b
 	*bad = g->line.bad + g->uart_errors + g->dropped;
 	*bytes = g->bytes;
 }
+
+bool gps_rx_starting(const gps_rx_t *g, uint32_t now_ms)
+{
+	return (uint32_t)(now_ms - g->start_ms) < g->listen_ms;
+}

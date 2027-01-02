@@ -43,7 +43,8 @@ typedef struct {
 	// Optional (false: refuse foreign data): blocks in the sector range without our valid tag count as free
 	bool claimed;
 	// Optional: the chip carries a bad-block table in block 0 (docs/spec/spi-nand-bbt.md). Reads at a byte address go
-	// through it, and the blocks it lists, bad or spare, count as bad in every range
+	// through it, and the blocks it lists, bad or spare, count as bad in every range. While a table on the chip can't
+	// be read, the storage doesn't mount and no block is programmed or erased
 	bool bbt;
 	// Optional (NAND_STORE_BLOCKS builds, whose board lists drivers/flash/nand_blocks): the ID database's block-mapped
 	// range (docs/spec/nand-blocks.md). When ext_first is 0, it is the window's first ext_blocks blocks and the sector
@@ -68,12 +69,19 @@ typedef struct {
 // from board_init. False: no chip answered; every call below then fails
 bool nand_store_init(const nand_store_cfg_t *cfg);
 bool nand_store_ready(void);
+// The chip answered, the last mount could read its bad-block table (bbt) and no lookup in it has failed since: the
+// ranges may be programmed and erased
+bool nand_store_writable(void);
 uint16_t nand_store_id(void);			// manufacturer << 8 | device, 0 if nothing answered
 uint32_t nand_store_blocks(void);		// the chip's blocks as in use (from the ID, else the board's)
 // The main areas as one linear space, through the mutex (spi_nand_read) and the bad-block table (bbt)
 bool nand_store_read(uint32_t addr, void *buf, uint32_t len);
 // The same with a page whose ECC failed passed on and counted (spi_nand_read_any)
 bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
+// Factory data at a logical address of the chip's factory block map (docs/spec/spi-nand-lut.md), within one block.
+// Without a map in block 0, or with a block 0 that can't be read: plain reads the address as its own, else false. A
+// map that can't place it: false
+bool nand_store_read_lut(uint32_t addr, void *buf, uint32_t len, bool plain);
 // The mutex (recursive): every call here takes it; a caller holds it around several
 void nand_store_lock(void);
 void nand_store_unlock(void);
@@ -82,7 +90,8 @@ void nand_store_unlock(void);
 // The core's data flash: 4 KB sectors with NOR semantics over the window. size is 0 until nand_store_mount
 extern hal_flash_t nand_store_flash;
 // Mount the sector layer (board.flash->init, which core/app calls after the boot splash), then the ID database's range.
-// False: no chip, or the window can't hold the sector layer
+// False: no chip, a window that can't hold the sector layer, foreign data in its range, or a bad-block table that can't
+// be read (bbt)
 bool nand_store_mount(void);
 void nand_store_stats(nand_sectors_stats_t *st);
 

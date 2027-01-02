@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The two RF chips of a superheterodyne radio, whichever parts a board has: the main transceiver (receives at the IF,
 // transmits on the channel) and the local oscillator. A chip driver that can fill a role provides the ops for it
-// (bk4819_superhet_main, fd6818sh_superhet_lo, at1141_superhet_lo, ...); superhet_chips.h detects a radio's chips and
+// (bk4819_superhet_main, fd6818_superhet_lo, at1141_superhet_lo, ...); superhet_chips.h detects a radio's chips and
 // binds each to its ops with the driver's device, and the board calls only these. Generic: no radio, no pin, no IF
 // frequency in here.
 #ifndef SUPERHET_H
@@ -15,8 +15,8 @@
 typedef enum { SUPERHET_TONE_NONE, SUPERHET_TONE_CTCSS, SUPERHET_TONE_DCS, SUPERHET_TONE_DCS_INV } superhet_tone_t;
 typedef enum { SUPERHET_AF_MUTE, SUPERHET_AF_FM, SUPERHET_AF_DMR } superhet_af_t;
 
-// The main transceiver. Every op is required. States: idle, receive, transmit; the driver goes through idle between
-// them as its chip needs
+// The main transceiver. Every op is required but gpio and rx_hpf_off. States: idle, receive, transmit; the driver
+// goes through idle between them as its chip needs
 typedef struct {
 	void (*idle)(void *chip);
 	void (*rx)(void *chip);					// receive at the frequency set
@@ -45,6 +45,9 @@ typedef struct {
 	void (*dmr_tx_prepare)(void *chip, uint8_t pa_gain);
 	void (*burst)(void *chip, uint32_t hz, bool tx);
 	void (*gpio)(void *chip, uint8_t pin, bool high);	// NULL: the chip's GPIOs aren't driven
+	// Analog receive without the voice band's 300 Hz high-pass (off true), or with it again, for a data demodulator
+	// (APRS). NULL: the chip's filter stays
+	void (*rx_hpf_off)(void *chip, bool off);
 } superhet_main_ops_t;
 
 // The local oscillator
@@ -69,6 +72,13 @@ static inline void superhet_main_gpio(const superhet_main_t *m, uint8_t pin, boo
 {
 	if (m->ops->gpio != NULL) {
 		m->ops->gpio(m->chip, pin, high);
+	}
+}
+
+static inline void superhet_main_rx_hpf_off(const superhet_main_t *m, bool off)
+{
+	if (m->ops != NULL && m->ops->rx_hpf_off != NULL) {	// no ops: the chips weren't found
+		m->ops->rx_hpf_off(m->chip, off);
 	}
 }
 

@@ -4,11 +4,14 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
-#include "radio/sigtone.h"
-#include "dsp/miclimit.h"
+#include "hal_traits.h"
 
 #include <stddef.h>
 #include <string.h>
+
+#if RFOUNDRY_MCU_VOICE
+#include "radio/sigtone.h"
+#include "dsp/miclimit.h"
 
 #if (AMBE_VOICE_QUEUE & (AMBE_VOICE_QUEUE - 1)) != 0 || AMBE_VOICE_QUEUE > 128
 #error "AMBE_VOICE_QUEUE must be a power of two up to 128"
@@ -842,3 +845,116 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
 {
 	*out = stats;
 }
+
+#else	// !RFOUNDRY_MCU_VOICE
+
+// The modem codes and plays the voice, and the board gives no hal_audio_t: no audio callback ever runs, so there is
+// nothing to queue for it. The sink takes frames and drops them and the source never has one. Only the receive
+// counters of a packet modem's own voice are kept (ambeVoiceRxCount)
+static void none_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ambe72;
+	(void)ctx;
+}
+
+static void none_begin(const dmr_caller_t *caller, void *ctx)
+{
+	(void)caller;
+	(void)ctx;
+}
+
+static void none_ctx(void *ctx)
+{
+	(void)ctx;
+}
+
+static bool none_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ambe72;
+	(void)ctx;
+	return false;
+}
+
+static const dmr_voice_sink_t sink = { .begin = none_begin, .frame = none_frame, .lost = none_ctx, .end = none_ctx };
+static const dmr_voice_source_t source = { .begin = none_ctx, .next = none_next, .end = none_ctx };
+
+void ambeVoiceInit(const hal_audio_t *audio, const hal_vocoder_t *vocoder)
+{
+	(void)audio;
+	(void)vocoder;
+}
+
+const dmr_voice_sink_t *ambeVoiceSink(void) { return &sink; }
+const dmr_voice_source_t *ambeVoiceSource(void) { return &source; }
+void ambeVoiceStop(void) {}
+void ambeVoiceStart(void) {}
+bool ambeVoiceStreaming(void) { return false; }
+void ambeVoiceSetMixer(ambe_voice_mixer_t m) { (void)m; }
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g) { (void)g; }
+ambe_voice_mic_gate_t ambeVoiceMicGate(void) { return NULL; }
+void ambeVoiceSetSpkGainQ8(uint16_t q8) { (void)q8; }
+void ambeVoiceSetMicGainQ8(uint16_t q8) { (void)q8; }
+void ambeVoiceSetEncodeOptions(uint32_t opts) { (void)opts; }
+uint32_t ambeVoiceEncodeOptions(void) { return 0; }
+uint32_t ambeVoiceEncodeOptionsSupported(void) { return 0; }
+#if CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on) { (void)on; }
+#endif
+#if CONFIG_SIG_TONES
+void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
+{
+	(void)steps;
+	(void)n;
+	(void)final;
+}
+
+void ambeVoiceTxToneCancel(void) {}
+#endif
+void ambeVoiceSetTestSignal(bool on) { (void)on; }
+bool ambeVoiceTestSignal(void) { return false; }
+#if CONFIG_VOICE_CAPTURE
+void ambeVoiceCaptureArm(uint8_t n) { (void)n; }
+
+uint8_t ambeVoiceCapture(const ambe_cap_entry_t **entries, uint8_t *want)
+{
+	*entries = NULL;
+	*want = 0;
+	return 0;
+}
+#endif
+#if RFOUNDRY_PACKET_MODEM
+// The frames the modem's own vocoder plays are still counted for a test (radio.h, voice copy): FEC and the receive
+// counters only, as rx_count does with the MCU voice
+static ambe_voice_stats_t stats;
+static uint8_t rx_place;
+static uint8_t rx_prev[VOCODER_BITS];
+static bool rx_have_prev;
+
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES])
+{
+	uint8_t bits[VOCODER_BITS];
+	ambe_fec_result_t r;
+	stats.rx_in++;
+	ambeFecDecode(ambe72, bits, &r);
+	if (r.c0_failed) {
+		stats.rx_bad++;
+		stats.rx_bad_at[rx_place]++;
+	} else {
+		stats.rx_bit_errors += r.errors;
+		if (rx_have_prev && memcmp(bits, rx_prev, VOCODER_BITS) == 0) {
+			stats.rx_repeats++;
+		}
+		memcpy(rx_prev, bits, VOCODER_BITS);
+		rx_have_prev = true;
+	}
+	rx_place = (uint8_t)((rx_place + 1u) % 3u);
+}
+
+void ambeVoiceResetStats(void) { memset(&stats, 0, sizeof(stats)); }
+void ambeVoiceGetStats(ambe_voice_stats_t *out) { *out = stats; }
+#else
+void ambeVoiceResetStats(void) {}
+void ambeVoiceGetStats(ambe_voice_stats_t *out) { memset(out, 0, sizeof(*out)); }
+#endif
+
+#endif	// RFOUNDRY_MCU_VOICE

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# AnyTone AT-D578UV (mobile), GD32F303 builds: GD32F303VK + SCT3258 DMR baseband + four QA4818N RF chips (BK4819-class) +
+# AnyTone AT-D578UV (mobile), GD32F303 builds: GD32F303VK + SCT3258 DMR baseband + four QA4818N RF chips (FD6818 family, ID 0x7813) +
 # ST7735S 160x128 on an 8080 bus. Radios built from mid-2022 carry an Artery AT32F43x
 # instead, which this image doesn't run on
 PLATFORM   := gd32f30x
@@ -23,7 +23,7 @@ MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
 # The debug log ring (core/debuglink/dlog.h): 576 B, about 8 lines, so Bluetooth and DMR privacy both fit the RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=576
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/flash/nand_store drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
-              drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line drivers/gps/gps_rx \
+              drivers/rf/rfbus drivers/rf/subaudio drivers/rf/fd6818 drivers/gps/nmea_line drivers/gps/gps_rx \
               platform/gd32f30x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio drivers/bluetooth drivers/bluetooth/cmd_at
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE; the FOTA image's blocks there with CONFIG_FOTA
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks drivers/flash/nand_fota

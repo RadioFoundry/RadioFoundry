@@ -85,6 +85,7 @@ typedef struct {
 	uint16_t retired;		// blocks retired this session (the chip reported a program or erase failure)
 	uint16_t torn;			// pages the last mount found torn and set aside
 	uint16_t sectors_used;		// logical sectors holding data
+	uint16_t rereads;		// repeated reads since the mount began, after one that wasn't good
 	uint32_t seq;			// the next sequence number
 	uint32_t mount_reads;		// spare-area reads the last mount took
 	uint32_t writes;		// records written (sector rewrites and erase records)
@@ -130,6 +131,12 @@ bool nand_sectors_mount(nand_sectors_t *ns);
 // nand_blocks. Start from ~0u and invert the result
 uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len);
 uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
+// Shared with nand_blocks: a read of the page wasn't good. True: read it again, up to 3 reads (*n counts them, from 0;
+// *rereads the repeated ones)
+bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads);
+// Shared with nand_blocks: block b carries the bad-block mark. One that can't be read counts as bad: the block is left
+// alone. It counts once two reads in a row agree
+bool nand_sectors_block_bad(const nand_dev_t *dev, uint16_t b, uint16_t *rereads);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);
 // NOR semantics: only erased bits may be programmed (a byte may go from 1 to 0 bits, never back). A write that would

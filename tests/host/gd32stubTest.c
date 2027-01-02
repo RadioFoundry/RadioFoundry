@@ -10,6 +10,7 @@
 #include "gd32stub_header.h"
 #include "f4stub_header.h"
 #include "stubeng.h"
+#include "stubnand_sim.h"
 
 static int failures, checks;
 
@@ -303,12 +304,117 @@ static void test_engine(void)
 	}
 }
 
+// ---- the NAND: read only, in blocks (READ) or in any length (PEEK with the memory byte)
+
+static bool nand_configure(void *ctx, const uint8_t *rec, uint32_t n, stubeng_config_t *out)
+{
+	(void)ctx;
+	gd32_board_t b;
+	if (!gd32_board_parse(rec, n, &b)) {
+		return false;
+	}
+	out->app_base = b.app_base;
+	if (b.nand && stubnand_init(&b.nand_cfg, out->xid)) {
+		out->xsize = (uint32_t)b.nand_cfg.mb << 20;
+	}
+	return true;
+}
+
+// The target's linker script puts the count at GD32STUB_BAD_PAGES
+static void nand_peek_ram(void *ctx, uint32_t addr, void *dst, uint32_t n)
+{
+	if (addr == GD32STUB_BAD_PAGES && n == sizeof(stubnand_bad_pages)) {
+		uint32_t v = stubnand_bad_pages;
+		memcpy(dst, &v, n);
+	} else {
+		sim_read(ctx, addr, dst, n);
+	}
+}
+
+static bool nand_stuck(void *ctx, uint32_t addr, void *dst, uint32_t n)
+{
+	(void)ctx;
+	(void)addr;
+	(void)dst;
+	(void)n;
+	return false;
+}
+
+static bool nand_read(void *ctx, uint32_t addr, void *dst, uint32_t n)
+{
+	(void)ctx;
+	return stubnand_read(addr, dst, n);
+}
+
+static uint8_t peek(uint32_t addr, uint16_t n, unsigned len, uint8_t mem)
+{
+	uint8_t p[8] = { 0 };
+	put32(p, addr);
+	p[4] = (uint8_t)(n >> 8);
+	p[5] = (uint8_t)n;
+	p[6] = mem;
+	return request(STUB_OP_PEEK, p, (uint16_t)len);
+}
+
+static bool nand_same(uint32_t addr, uint32_t n)
+{
+	if (sent_len != 6u + n) {
+		return false;
+	}
+	for (uint32_t i = 0; i < n; i++) {
+		if (sent[6 + i] != stubnand_sim_byte(addr + i)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void test_nand(void)
+{
+	stubnand_sim_reset(2048, false, 0x98);
+	port.configure = nand_configure;
+	port.xread = nand_read;
+	stubeng_init(&eng, &port);
+	reset_flash();
+	CHECK(peek(0, 480, 7, STUB_MEM_SPI) == STUB_ST_BADARG, "no NAND before CONFIG");
+	uint8_t rec[16] = { 8, GD32_REC_LAYOUT_NAND, 0, 0 };
+	put32(rec + GD32_REC_APP_BASE, APP);
+	memcpy(rec + 8, (const uint8_t[]){ 0x18, 0x1E, 0x1F, 0x0F, STUBNAND_DUAL, 0, 1, 0 }, 8);	// 256 MB
+	CHECK(request(STUB_OP_CONFIG, rec, sizeof rec) == STUB_ST_OK, "a record with a 256 MB NAND");
+	const uint32_t end = 256u << 20;
+
+	CHECK(peek(0x00320000u, 480, 7, STUB_MEM_SPI) == STUB_ST_OK && nand_same(0x00320000u, 480), "480 bytes at a block's start");
+	CHECK(peek(0x00320000u + 1920u, 480, 7, STUB_MEM_SPI) == STUB_ST_OK && nand_same(0x00320000u + 1920u, 480), "and across a page's end");
+	CHECK(peek(end - 256u, 256, 7, STUB_MEM_SPI) == STUB_ST_OK && nand_same(end - 256u, 256), "the last bytes of 256 MB");
+	CHECK(peek(end - 255u, 256, 7, STUB_MEM_SPI) == STUB_ST_BADARG && peek(end, 1, 7, STUB_MEM_SPI) == STUB_ST_BADARG &&
+	      peek(0xFFFFFFF0u, 480, 7, STUB_MEM_SPI) == STUB_ST_BADARG, "nothing past the end");
+	CHECK(peek(0, 0, 7, STUB_MEM_SPI) == STUB_ST_BADARG && peek(0, 480, 7, STUB_MEM_INTERNAL) == STUB_ST_BADARG &&
+	      peek(0, 480, 7, 2) == STUB_ST_BADARG && peek(0, 480, 8, STUB_MEM_SPI) == STUB_ST_BADARG, "other requests are refused");
+	CHECK(peek(GD32_FLASH_START, 16, 6, 0) == STUB_ST_OK && memcmp(sent + 6, flash, 16) == 0, "PEEK of the program flash as before");
+	CHECK(peek(0, STUBENG_MAX_PAYLOAD, 7, STUB_MEM_SPI) == STUB_ST_OK && nand_same(0, STUBENG_MAX_PAYLOAD), "the longest reply");
+	CHECK(peek(0, STUBENG_MAX_PAYLOAD + 1u, 7, STUB_MEM_SPI) == STUB_ST_BADARG, "and none longer");
+
+	port.read = nand_peek_ram;
+	stubnand_bad_pages = 0x0102u;
+	stubnand_sim_bad_page(5, 0x20);	// more bit errors than the ECC corrects
+	CHECK(peek(4u * 2048u, 480, 7, STUB_MEM_SPI) == STUB_ST_OK && stubnand_bad_pages == 0x0102u, "a good page isn't counted");
+	CHECK(peek(5u * 2048u, 480, 7, STUB_MEM_SPI) == STUB_ST_OK && nand_same(5u * 2048u, 480), "a page whose ECC failed is given as read");
+	CHECK(peek(GD32STUB_BAD_PAGES, 4, 6, 0) == STUB_ST_OK && sent_len == 10u && memcmp(sent + 6, (const uint8_t[]){ 3, 1, 0, 0 }, 4) == 0,
+	      "and counted, low byte first");
+	port.read = sim_read;
+
+	port.xread = nand_stuck;
+	CHECK(peek(0, 480, 7, STUB_MEM_SPI) == STUB_ST_FLASHERR && sent_len == 6u, "a chip that stays busy is an error with no data");
+	port.xread = NULL;
+}
+
 int main(void)
 {
 	test_geometry();
 	test_record();
 	test_header();
 	test_engine();
+	test_nand();
 	printf("gd32stubTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

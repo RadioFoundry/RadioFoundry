@@ -61,6 +61,12 @@ enum {
 	RADIO_TRUNK_WHY_UNMAPPED,	// granted on a channel the codeplug doesn't list (Tier III: radio_t3_brief_t.unmapped)
 	RADIO_TRUNK_WHY_OTHER_KIND,	// no control channel held; a trunking system of another kind heard (Tier III: its FID)
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
+	// Tier III: why a call to a radio or a telephone number was refused
+	RADIO_TRUNK_WHY_CALLED_BUSY,	// the called party is busy
+	RADIO_TRUNK_WHY_AWAY,		// the called party can't be reached (away, not registered)
+	RADIO_TRUNK_WHY_SYS_BUSY,	// no channel or line free (a telephone gateway's failure too)
+	RADIO_TRUNK_WHY_CALL_REFUSED,	// the called party or the system refused this call
+	RADIO_TRUNK_WHY_UNANSWERED,	// it rang and nobody answered
 };
 
 // Phase 2 (TDMA) voice channels on a trunked channel (radio_p25_view_t.p2, docs/spec/p25-phase2.md 7.2). On the
@@ -176,6 +182,8 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 // The parameters in force, as settings (talkaround on or off): false when the engine isn't running. Any task: a read
 // that crosses a change of channel may mix the two (diagnostics only)
 bool radio_p25_in_force(radio_p25_settings_t *out);
+// Radio task, Copy to VFO: stored channel ch at number's parameters become the settings (the VFO's); the unit ID stays
+void radio_p25_vfo_copy(const channel_t *ch, uint16_t number);
 
 // Radio task. begin: the board tuned in its digital mode, its DMR stack stopped. False: no memory, no provider or
 // no fit (P25 then receives nothing and refuses PTT)

@@ -4,6 +4,8 @@
 #include "board.h"
 #include "config.h"
 #include "rt10.h"
+#include "rfchip_rt10.h"
+#include "rf/bk48xx/bk48xx_id.h"
 #include "pins.h"
 #include "platform.h"
 #include "ui/fmt.h"
@@ -35,7 +37,7 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2 };
 static const char *const side_key_names[] = { "SK1", "SK2" };
 
-// The support info (docs/spec/support-info.md 2): the RF chip's ID register as start-up read it (hardware-rt10.md);
+// The support info (docs/spec/support-info.md 2): the RF chip's ID and revision registers as start-up read them (hardware-rt10.md);
 // the HR_C7000 is the MCU line
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
@@ -48,8 +50,9 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	*role = BOARD_HW_RF;
 	sbuf_t b;
 	sb_init(&b, buf, len);
-	sb_str(&b, "FD6818 id ");
-	sb_hex(&b, id, 4);
+	char t[BK48XX_ID_TEXT];
+	bk48xx_id_text(t, (bk48xx_id_t){ id, rt10_rf_rev() });
+	sb_str(&b, t);
 	return true;
 }
 

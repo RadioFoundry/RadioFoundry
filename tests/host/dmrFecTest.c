@@ -295,6 +295,141 @@ static void testQr1676(void)
 	CHECK(bad == 0, "EMB: %d round trips wrong", bad);
 }
 
+// n of the low bits set, picked at random
+static uint32_t randomErrors(int n, int bits)
+{
+	uint32_t e = 0;
+
+	while (popcount(e) < n)
+	{
+		e |= 1u << (rand() % bits);
+	}
+	return e;
+}
+
+// Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 6 in the RC taken as weak
+// with the command always right, more never taken for it. A field with another EMB never passes, nor one as near to
+// another EMB; a random one seldom
+static void testRcFieldWeak(void)
+{
+	uint8_t field[6], got;
+	bool weak;
+	int bad = 0, taken = 0;
+
+	srand(1);
+	for (int i = 0; i < 200000; i++)
+	{
+		int ne = rand() % 6, nr = rand() % 8;
+		uint8_t c = (uint8_t)(rand() & 15), cc = (uint8_t)(rand() & 15);
+		uint32_t ee = randomErrors(ne, 16), er = randomErrors(nr, 32);
+
+		dmrFecRcField(cc, c, field);
+		field[0] ^= (uint8_t)(ee >> 8);
+		field[5] ^= (uint8_t)ee;
+		for (int k = 0; k < 4; k++)
+		{
+			field[1 + k] ^= (uint8_t)(er >> (24 - 8 * k));
+		}
+		int r = dmrFecRcFromField(field, cc, &got, &weak);
+
+		if (ne > 2 || nr > 6)
+		{
+			bad += r >= 0 && (ne > 2 || got == c);	// 7 in the RC can be within 6 of another command
+		}
+		else if (r < 0)
+		{
+			bad += nr < 6;	// 6 can be as near to another command
+		}
+		else
+		{
+			bad += r != ne + nr || got != c || weak != (nr > 3);
+		}
+	}
+	CHECK(bad == 0, "RC field with errors: %d wrong", bad);
+
+	// A clean cease field with any other EMB: never taken
+	for (int cc = 0; cc < 16; cc++)
+	{
+		for (int o = 0; o < 128; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
+
+			dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+			field[0] = (uint8_t)(emb >> 8);
+			field[5] = (uint8_t)emb;
+			bad += (dmrFecRcFromField(field, (uint8_t)cc, &got, &weak) >= 0) != (o == ((cc << 3) | 4));
+			// Nor with 2 bit errors, however near they bring it
+			for (int e = 0; e < 16 * 16 && o != ((cc << 3) | 4); e++)
+			{
+				uint16_t x = (uint16_t)(emb ^ (1u << (e & 15)) ^ (1u << (e >> 4)));
+
+				field[0] = (uint8_t)(x >> 8);
+				field[5] = (uint8_t)x;
+				bad += dmrFecRcFromField(field, (uint8_t)cc, &got, &weak) >= 0;
+			}
+		}
+	}
+	CHECK(bad == 0, "RC field with another EMB: %d wrong", bad);
+
+	// Any other EMB (a voice burst's or an RC's, of any color code) with 3 or 4 errors that bring it as near to the
+	// RC's: never taken
+	for (int cc = 0; cc < 16; cc++)
+	{
+		uint16_t ours = dmrFecEmbEncode((uint8_t)cc, true, 0);
+
+		for (int o = 0; o < 128; o++)
+		{
+			bool rival = o != ((cc << 3) | 4);
+			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
+
+			for (uint32_t e = 0; e < 0x10000u && rival; e++)
+			{
+				uint16_t x = (uint16_t)(emb ^ e);
+
+				if (popcount(e) > 4 || popcount(x ^ ours) != popcount(e))
+				{
+					continue;
+				}
+				dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+				field[0] = (uint8_t)(x >> 8);
+				field[5] = (uint8_t)x;
+				bad += dmrFecRcFromField(field, (uint8_t)cc, &got, &weak) >= 0;
+			}
+		}
+	}
+	CHECK(bad == 0, "RC field as near to a rival EMB: %d taken", bad);
+
+	// 3 or 4 errors in the EMB and 4 to 6 in the RC (any EMB 3 off, a fragment 6 off): never taken
+	for (uint32_t e = 0; e < 0x10000u; e++)
+	{
+		if (popcount(e) < 3 || popcount(e) > 4)
+		{
+			continue;
+		}
+		dmrFecRcField(2, DMR_RC_CEASE, field);
+		field[0] ^= (uint8_t)(e >> 8);
+		field[5] ^= (uint8_t)e;
+		uint32_t er = randomErrors(4 + (int)(e % 3), 32);
+		for (int k = 0; k < 4; k++)
+		{
+			field[1 + k] ^= (uint8_t)(er >> (24 - 8 * k));
+		}
+		bad += dmrFecRcFromField(field, 2, &got, &weak) >= 0;
+	}
+	CHECK(bad == 0, "RC field weak in both: %d taken", bad);
+
+	// Random fields: a cease command or request in about 1 of 65,000
+	for (int i = 0; i < 1000000; i++)
+	{
+		for (int k = 0; k < 6; k++)
+		{
+			field[k] = (uint8_t)(rand() >> 7);
+		}
+		taken += dmrFecRcFromField(field, 2, &got, &weak) >= 0 && (got == DMR_RC_CEASE || got == DMR_RC_CEASE_REQUEST);
+	}
+	CHECK(taken < 50, "RC in random fields: %d ceases of 1000000", taken);
+}
+
 static void testReverseChannel(void)
 {
 	// RC info by hand from B.3.13: x^7 = x^5 + x^2 + x + 1 mod G7, so cease (0100, x^9) has CRC 0111011 (0x3B),
@@ -375,6 +510,7 @@ static void testReverseChannel(void)
 
 	// The embedded field (6.4.2): EMB CC 2, PI 1, LCSS 00 is QR(16,7,6) of 0x14, split around the RC
 	uint8_t field[6], got;
+	bool weak = true;
 	uint16_t emb14 = dmrFecQr1676Encode(0x14);
 
 	dmrFecRcField(2, DMR_RC_CEASE, field);
@@ -404,11 +540,12 @@ static void testReverseChannel(void)
 	memcpy(f, onAirF, 4);
 	pi[1] = 0;
 	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: another FID");
-	CHECK(dmrFecRcFromField(field, 2, &got) == 0 && got == DMR_RC_CEASE, "RC field: decode");
+	CHECK(dmrFecRcFromField(field, 2, &got, &weak) == 0 && got == DMR_RC_CEASE && !weak, "RC field: decode");
 	field[2] ^= 0x41;	// two RC bit errors and one EMB bit error
 	field[0] ^= 0x02;
-	CHECK(dmrFecRcFromField(field, 2, &got) == 3 && got == DMR_RC_CEASE, "RC field: errors corrected");
-	CHECK(dmrFecRcFromField(field, 3, &got) < 0, "RC field: another color code");
+	CHECK(dmrFecRcFromField(field, 2, &got, &weak) == 3 && got == DMR_RC_CEASE && !weak,
+	      "RC field: errors corrected");
+	CHECK(dmrFecRcFromField(field, 3, &got, &weak) < 0, "RC field: another color code");
 	// Not an RC: PI 0 (a null fragment or this channel's LC), another LCSS, a BS voice or data sync
 	uint16_t embs[2] = { dmrFecEmbEncode(2, false, 0), dmrFecEmbEncode(2, true, 1) };
 	for (int k = 0; k < 2; k++)
@@ -416,13 +553,150 @@ static void testReverseChannel(void)
 		dmrFecRcField(2, DMR_RC_CEASE, field);
 		field[0] = (uint8_t)(embs[k] >> 8);
 		field[5] = (uint8_t)embs[k];
-		CHECK(dmrFecRcFromField(field, 2, &got) < 0, "RC field: EMB %04X taken", embs[k]);
+		CHECK(dmrFecRcFromField(field, 2, &got, &weak) < 0, "RC field: EMB %04X taken", embs[k]);
 	}
 	static const uint8_t syncs[2][6] = { { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0xDF, 0xF5, 0x7D, 0x75, 0xDF, 0x5D } };
 	for (int k = 0; k < 2; k++)
 	{
-		CHECK(dmrFecRcFromField(syncs[k], 2, &got) < 0, "RC field: sync %d taken", k);
+		CHECK(dmrFecRcFromField(syncs[k], 2, &got, &weak) < 0, "RC field: sync %d taken", k);
 	}
+	testRcFieldWeak();
+}
+
+// A field's symbols as received late twentieths of a symbol late (a mix of each symbol and the next), DMR_SYMBOL_SOFT
+// for +1, with the DMR_CEASE_LATE before it
+static void lateSymbols(const int8_t *x, int late, int8_t *y)
+{
+	int whole = (late + 20) / 20 - 1, part = late - 20 * whole;
+
+	for (int i = 0; i < DMR_CEASE_LATE + 24; i++)
+	{
+		int j = i - DMR_CEASE_LATE + whole;
+		int a = (j < 0 || j > 23) ? 0 : x[j], b = (j < -1 || j > 22) ? 0 : x[j + 1];
+
+		y[i] = (int8_t)(((20 - part) * a + part * b) * 7 / 20);
+	}
+}
+
+// A cease field received from 3/4 of a symbol early to DMR_CEASE_LATE symbols late: read right at every color code;
+// a field with another color code's EMB never taken, a power command, a sync or a random one seldom
+static void testCeaseFromSymbols(void)
+{
+	CHECK(dmrFecRcEncode(DMR_RC_CEASE) == DMR_RC_CEASE_FIELD, "cease field constant");
+	CHECK(dmrFecRcEncode(DMR_RC_CEASE_REQUEST) == DMR_RC_CEASE_REQUEST_FIELD, "cease request field constant");
+
+	int miss = 0, wrong = 0, other = 0, n = 0, taken = 0;
+	uint8_t field[6], got;
+	int8_t x[24], y[DMR_CEASE_LATE + 24];
+
+	for (int cc = 0; cc < 16; cc++)
+	{
+		for (int c = 0; c < 16; c++)
+		{
+			dmrFecRcField((uint8_t)cc, (uint8_t)c, field);
+			dmrFecFieldSymbols(field, x);
+			for (int late = -15; late <= 20 * DMR_CEASE_LATE; late += 5)	// 1/20 of a symbol each
+			{
+				lateSymbols(x, late, y);
+				for (int k = 0; k < 16; k++)
+				{
+					bool ok = dmrFecCeaseFromSymbols(y, (uint8_t)k, &got);
+
+					n++;
+					bool cease = k == cc && (c == DMR_RC_CEASE || c == DMR_RC_CEASE_REQUEST);
+
+					miss += cease && !ok;
+					wrong += k == cc && ok && got != c;
+					other += k != cc && ok;
+				}
+			}
+		}
+	}
+	CHECK(wrong == 0, "cease from symbols: %d wrong", wrong);
+	CHECK(miss == 0, "cease from symbols: %d missed", miss);
+	CHECK(other == 0, "cease from symbols: %d of %d with another color code taken", other, n);
+
+	// Our color code's EMB of a voice burst (PI 0, or another LCSS) before a cease's RC bits: not taken, as by the bits
+	int voice = 0;
+	for (int cc = 0; cc < 16; cc++)
+	{
+		for (int o = 0; o < 8; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)cc, (o & 4) != 0, (uint8_t)(o & 3));
+
+			if (o == 4)
+			{
+				continue;	// the RC's own
+			}
+			dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+			field[0] = (uint8_t)(emb >> 8);
+			field[5] = (uint8_t)emb;
+			dmrFecFieldSymbols(field, x);
+			for (int late = -15; late <= 20 * DMR_CEASE_LATE; late += 5)
+			{
+				lateSymbols(x, late, y);
+				voice += dmrFecCeaseFromSymbols(y, (uint8_t)cc, &got);
+			}
+		}
+	}
+	CHECK(voice == 0, "cease from symbols: %d voice EMBs taken", voice);
+
+	// Symbols halfway between the RC's EMB and any other, of any color code, before a cease's RC bits: as near to
+	// both, never taken
+	int half = 0;
+	for (int cc = 0; cc < 16; cc++)
+	{
+		int8_t xo[24];
+
+		dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+		dmrFecFieldSymbols(field, xo);
+		for (int o = 0; o < 128; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
+
+			if (o == ((cc << 3) | 4))
+			{
+				continue;
+			}
+			field[0] = (uint8_t)(emb >> 8);
+			field[5] = (uint8_t)emb;
+			dmrFecFieldSymbols(field, x);
+			for (int i = 0; i < 24; i++)
+			{
+				y[DMR_CEASE_LATE + i] = (int8_t)((x[i] + xo[i]) * 7 / 2);
+			}
+			memset(y, 0, DMR_CEASE_LATE);
+			half += dmrFecCeaseFromSymbols(y, (uint8_t)cc, &got);
+		}
+	}
+	CHECK(half == 0, "cease from symbols: %d halfway to another EMB taken", half);
+
+	static const uint8_t syncs[2][6] = { { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0xDF, 0xF5, 0x7D, 0x75, 0xDF, 0x5D } };
+
+	memset(y, 0, sizeof y);
+	for (int k = 0; k < 2; k++)
+	{
+		dmrFecFieldSymbols(syncs[k], &y[DMR_CEASE_LATE]);
+		for (int i = DMR_CEASE_LATE; i < DMR_CEASE_LATE + 24; i++)
+		{
+			y[i] *= DMR_SYMBOL_SOFT;
+		}
+		CHECK(!dmrFecCeaseFromSymbols(y, 2, &got), "cease from symbols: sync %d taken", k);
+	}
+	memset(y, 0, sizeof y);
+	CHECK(!dmrFecCeaseFromSymbols(y, 2, &got), "cease from symbols: silence taken");
+	srand(1);
+	for (int i = 0; i < 100000; i++)
+	{
+		for (int k = 0; k < DMR_CEASE_LATE + 24; k++)
+		{
+			static const int8_t level[4] = { 3, 1, -1, -3 };
+
+			y[k] = (int8_t)(level[(rand() >> 7) & 3] * DMR_SYMBOL_SOFT);
+		}
+		taken += dmrFecCeaseFromSymbols(y, 2, &got);
+	}
+	CHECK(taken == 0, "cease from symbols: %d of 100000 random fields taken", taken);
 }
 
 int main(void)
@@ -432,6 +706,7 @@ int main(void)
 	testSlotType();
 	testBptc();
 	testQr1676();
+	testCeaseFromSymbols();
 	testReverseChannel();
 
 	printf("# dmrFecTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);

@@ -24,6 +24,7 @@ static volatile uint16_t tail[HRC_FM_RX_READERS];	// each reader moves its own
 static volatile uint8_t readers;			// bit per running reader
 static volatile uint32_t halves, dropped;
 static void (*listen_fn)(bool on);
+static void (*aprs_fn)(bool on);
 
 static HRC_RAMFUNC void half_ready(void)
 {
@@ -168,13 +169,27 @@ void hrc_fm_rx_listen_hook(void (*listen)(bool on))
 	listen_fn = listen;
 }
 
+void hrc_fm_rx_aprs_hook(void (*aprs_rx)(bool on))
+{
+	aprs_fn = aprs_rx;
+}
+
 bool hrc_fm_rx_afsk_start(void)
 {
-	return hrc_fm_rx_use(HRC_FM_RX_APRS, true);
+	if (!hrc_fm_rx_use(HRC_FM_RX_APRS, true)) {
+		return false;
+	}
+	if (aprs_fn != NULL) {
+		aprs_fn(true);
+	}
+	return true;
 }
 
 void hrc_fm_rx_afsk_stop(void)
 {
 	hrc_fm_rx_use(HRC_FM_RX_APRS, false);
+	if (aprs_fn != NULL) {
+		aprs_fn(false);
+	}
 }
 #endif

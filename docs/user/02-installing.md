@@ -167,6 +167,30 @@ original firmware back, choose **Help**, pick the radio and the original firmwar
 manufacturer firmware version at once (`.CDD`, `.CDI` and `.spi`). The installer writes them only if the `.spi` names
 the model the radio reports.
 
+#### Bringing your codeplug to RadioFoundry
+
+Between **Build** and **Connect**, the installer offers to read the codeplug from the original firmware. RadioFoundry
+can't read that codeplug after the installation, so this is the time to do it. Turn the radio on as usual, connect the
+USB cable, and choose **Read Codeplug**. This step writes nothing to the radio. When the installation is complete and
+the radio shows RadioFoundry, choose **Check Radio**. The installer offers a backup of the original data, then writes
+your codeplug. If the button says **Write Codeplug** instead, there is no backup step.
+
+The installer converts the channels, zones, scan lists, contacts, and RX group lists, and lists what it changed or left
+out:
+
+- A scan list becomes a zone, because RadioFoundry scans the channels of a zone. A scan list with exactly the same
+  channels as one of your zones is left out.
+- Hidden zones become visible, because RadioFoundry does not hide zones.
+- Channels that are in no zone go into a zone called Other.
+- A zone of more than 80 channels is split into several zones.
+- RadioFoundry holds up to 1024 channels, 1024 contacts, 76 RX group lists, and 68 zones. If the radio has more, the
+  channels in a zone or scan list, and the contacts and lists your channels use, are kept first.
+- A contact whose ID is not a DMR ID (1 to 16777215) is left out.
+- A letter the radio can't show, such as a Greek or Cyrillic one, becomes a question mark. A name with no other letters
+  or digits is replaced with a default name.
+
+The contact list of DMR IDs and names, the radio's settings, and its APRS settings are not converted.
+
 ### Updating RadioFoundry
 
 Start the radio normally with RadioFoundry running and choose **Update** in the web installer:
@@ -214,7 +238,10 @@ Each radio lists every backup option and the time it takes: the program memory, 
 channels and settings. **Calibration only** (or **Factory calibration**) reads just the factory calibration. On a radio
 that keeps a calibration copy in its program memory, that option is named **Program Memory & Calibration**. On a radio
 whose channels and settings are in NAND memory, **All channels and settings** reads the whole NAND, which can take
-several minutes. Restore doesn't write the NAND back yet, so the NAND copy stays in the backup file for the record.
+20 minutes or more. If the radio stops answering, check the cable and leave the page open: the backup goes on from where
+it was. If part of the NAND can't be read, the page says how much, and **Save the Log** saves the details for a problem
+report. Blocks that the chip itself marks as bad are counted apart: that's normal, and the radio doesn't use them.
+Restore doesn't write the NAND back yet, so the NAND copy stays in the backup file for the record.
 
 Without the program memory, a backup can't be restored to your initial radio firmware using these tools. Restore
 writes back the program memory only; a backup's calibration and data memory are kept for the record. When you pick
