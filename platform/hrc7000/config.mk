@@ -3,6 +3,8 @@
 # HR_C7000 feature defaults, read after the board's config.mk (a board's ?= wins) and before config/features.mk.
 # The platform has no USB device driver: the host link (CPS, hotspot, debug link) runs on the programming cable's UART
 CONFIG_USB ?= n
+# The host port is a UART (platform.mk: HAL_HOST_PORT_UART): what CONFIG_USRP_SERIAL needs (config/features.mk)
+HOST_PORT_UART := y
 CONFIG_HOSTLINK ?= y
 # The IP link: PPP on the host port (no USB network adapter), and with it the IP gateway and every service riding it.
 # PPP is only the gateway's link here, so CONFIG_DMR_IP_GATEWAY=n on the command line takes it along

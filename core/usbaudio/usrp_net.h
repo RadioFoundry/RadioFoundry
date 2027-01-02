@@ -14,6 +14,7 @@
 #define RFOUNDRY_USRP_NET_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "config.h"
 #include "debuglink/dl_fmt.h"
@@ -25,6 +26,12 @@
 void usrp_net_start(void);
 // Every host link pass in network mode; up: the link is up
 void usrp_net_poll(uint32_t now_ms, bool up);
+#if CONFIG_USRP_SERIAL
+// The same service with SLIP frames on the serial port for transport (usrp_serial.c): a datagram from the host (true
+// when it was valid), and every host link pass while the port serves a USRP host (up false once, when it stops)
+bool usrp_net_frame_in(const uint8_t *data, size_t length, uint32_t now_ms);
+void usrp_net_serial_poll(uint32_t now_ms, bool up);
+#endif
 // usrp.* and the mux's counters, key=value lines (the debug link's net view)
 void usrp_net_view(dl_text_t *t);
 #if USRP_ADPCM

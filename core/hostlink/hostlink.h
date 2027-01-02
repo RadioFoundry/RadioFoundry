@@ -17,7 +17,9 @@
 //             Windows opens the port with DTR cleared (docs/spec/mmdvm-protocol.md 5.1)
 //   tnc       a request starting with a byte the TNC protocol claims (KISS 0xC0, NMEA '$'; core/aprs/aprs_host.c):
 //             its bytes go to it; back to idle after HOSTLINK_TNC_IDLE_MS without one. Its output (received
-//             packets, iGate lines) also goes out in idle mode when it has some (the user turned KISS on)
+//             packets, iGate lines) also goes out in idle mode when it has some (the user turned KISS on). With
+//             CONFIG_USRP_SERIAL the TNC slot holds core/usbaudio/usrp_serial.c, which passes the bytes on to KISS
+//             and takes the frames that are USRP datagrams (0xC0 then "USRP"; docs/spec/usb-audio.md 9.3)
 //   cps       anything else goes to the CPS handler, when one is registered (docs/spec/open-firmware-cps.md); back
 //             to idle after HOSTLINK_CPS_IDLE_MS without a CPS byte (side protocol frames don't count)
 //
@@ -100,8 +102,9 @@ typedef struct {
 } hostlink_side_t;
 void hostlink_set_side_protocol(const hostlink_side_t *side);
 // The TNC protocol (KISS for APRS): claims says whether a request starting with byte b is its own (checked in idle
-// mode at a request boundary); feed takes its bytes; in_frame says a frame is in progress (side protocol frames wait);
-// output copies bytes it has for the host (idle and TNC modes, every pass), 0 when none. Host link task only
+// mode at a request boundary, and with CONFIG_USRP_SERIAL in CPS mode too: hostlink_tnc_takes); feed takes its
+// bytes; in_frame says a frame is in progress (side protocol frames wait); output copies bytes it has for the host
+// (idle and TNC modes, every pass), 0 when none. Host link task only
 typedef struct {
 	bool (*claims)(uint8_t b);
 	void (*feed)(const uint8_t *buf, size_t len, uint32_t now_ms);
@@ -109,6 +112,21 @@ typedef struct {
 	size_t (*output)(uint8_t *buf, size_t max);
 } hostlink_tnc_t;
 void hostlink_set_tnc(const hostlink_tnc_t *tnc);
+#if CONFIG_USRP_SERIAL
+// The TNC registered so far, NULL if none (usrp_serial.c wraps it)
+const hostlink_tnc_t *hostlink_tnc(void);
+#endif
+#if CONFIG_USRP_SERIAL
+// A chunk of the main protocols goes straight to the TNC slot (usrp_serial.c, hostlink_policy.c), ahead of the
+// hotspot's 0xE0 and the CPS handler: while a USRP host holds the port (holds: all its bytes, wherever a chunk starts),
+// in TNC mode inside a 0xC0 frame whose bytes still come (in_frame: usrp_serial_in_frame, a 0xE0 there is data), and
+// for a 0xC0 the TNC claims starting a new request in CPS mode (no CPS request starts with it). While a host is served,
+// its stream split by the line's timing so never reaches the CPS handler, which writes flash on some binary requests,
+// nor starts a hotspot trial. Before that, a frame split by a pause of USRP_SERIAL_GAP_MS or more is cut there.
+// side_held (LINK_HOLD, debuglink.md 3.31) stops only that last case, the one that would open the TNC
+bool hostlink_tnc_takes(hostlink_mode_t mode, bool new_request, uint8_t b, bool holds, bool in_frame, bool claims,
+			bool side_held);
+#endif
 // Bytes to the host; only from the host link task (the CPS handler, the hotspot, the side protocol)
 size_t hostlink_write(const uint8_t *buf, size_t len);
 // The same to the serial port the current request came from, never UDP serial (PPP's own frames)
@@ -140,6 +158,12 @@ uint32_t hostlink_port_state(uint32_t now_ms);
 bool hostlink_mmdvm_first_frame(uint8_t len, uint8_t cmd);
 // Whether the byte after a first KISS FEND can be a KISS frame's: another FEND, or a command on port 0
 bool hostlink_kiss_second(uint8_t b);
+// The same for the TNC slot's first frame: also a USRP datagram's 'U' where CONFIG_USRP_SERIAL is on (usb-audio.md 9.3)
+#if CONFIG_USRP_SERIAL
+bool hostlink_tnc_second(uint8_t b);
+#else
+#define hostlink_tnc_second(b) hostlink_kiss_second(b)
+#endif
 
 // The MMDVM probe on a UART host port (hostlink_policy.c): a short low pulse reads as 0xE0, so an idle port holds a
 // 0xE0's first bytes until the length and command are in (across chunks) and changes mode only for a plausible frame.

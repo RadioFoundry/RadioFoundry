@@ -88,6 +88,10 @@ lib _dtoa_r 0
 ptr aprs_lock_fn core/aprs/aprs.c:nolock core/radio/radio_task.c:copy_lock
 ptr aprs_unlock_fn core/aprs/aprs.c:nolock core/radio/radio_task.c:copy_unlock
 
+# The USRP serial transport's TNC (usrp_serial.c) passes the port's bytes on to the TNC registered before it, the APRS
+# host's KISS TNC (aprs_host.c), never to itself: the hostlink_tnc_t calls through its kiss pointer are not recursion
+recursion core/usbaudio/usrp_serial.c:tnc_claims core/usbaudio/usrp_serial.c:tnc_feed core/usbaudio/usrp_serial.c:tnc_in_frame core/usbaudio/usrp_serial.c:tnc_output
+
 # A privacy scheme's voice keystream, called through the scheme table's entry for the call's type (dmrPrivacy.c scheme)
 ptr voiceFrame core/dmr/dmrPrivacy.c:motorolaVoiceFrame core/dmr/dmrPrivacy.c:anytoneVoiceFrame
 
