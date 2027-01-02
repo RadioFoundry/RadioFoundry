@@ -238,7 +238,7 @@ static bk48xx_air_t air_rx;	// the open session's, kept while the radio is out o
 void rt10_rx_profile(const air_profile_t *p)
 {
 	air_rx = p == NULL ? BK48XX_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? BK48XX_AIR_C4FM : BK48XX_AIR_OTHER;
-	rt10_rf_air(air_rx);
+	rt10_rf_air(air_rx, !transmitting && !dmr_armed);
 }
 #endif
 
@@ -251,7 +251,7 @@ static void set_mode(radio_mode_t m)
 	if (m == RADIO_MODE_DMR) {
 		rt10_rf_mode(true);
 #if CONFIG_AIR
-		rt10_rf_air(air_rx);	// back under an open session
+		rt10_rf_air(air_rx, !transmitting && !dmr_armed);	// back under an open session
 #endif
 		DAC_DATA_C = rt10_rf_dmr_dac_c();
 		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)),
@@ -304,7 +304,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 	}
 	if (back) {
 #if CONFIG_DMR && CONFIG_AIR
-		rt10_rf_air(air_rx);	// receiving already (back: DMR mode), maybe on the transmission's bandwidth
+		rt10_rf_air(air_rx, true);	// receiving already (back: DMR mode), maybe on the transmission's bandwidth
 #endif
 		return true;
 	}

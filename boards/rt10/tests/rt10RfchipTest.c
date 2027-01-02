@@ -316,23 +316,23 @@ static void test_bk4829(void)
 	rt10_rf_rx(920000000u, false, NULL, true);
 	CHECK(regs[0x43] == v->chip->bw_dmr && regs[0x47] == 0x6943 && regs[0x30] == BK48XX_STATE_RX);
 	// A P25 Phase 1 session: its bandwidth at once and on every tune, the DMR one for the others and after it
-	rt10_rf_air(BK48XX_AIR_C4FM);
+	rt10_rf_air(BK48XX_AIR_C4FM, true);
 	CHECK(regs[0x43] == v->chip->bw_c4fm);
 	rt10_rf_rx(920100000u, false, NULL, true);
 	CHECK(regs[0x43] == v->chip->bw_c4fm);
-	rt10_rf_air(BK48XX_AIR_OTHER);
+	rt10_rf_air(BK48XX_AIR_OTHER, true);
 	CHECK(regs[0x43] == v->chip->bw_dmr);
-	rt10_rf_air(BK48XX_AIR_C4FM);
-	rt10_rf_air(BK48XX_AIR_OFF);
+	rt10_rf_air(BK48XX_AIR_C4FM, true);
+	rt10_rf_air(BK48XX_AIR_OFF, true);
 	CHECK(regs[0x43] == v->chip->bw_dmr);
 	// Transmit in a P25 session keeps the DMR bandwidth; receiving again on it puts the session's back
-	rt10_rf_air(BK48XX_AIR_C4FM);
+	rt10_rf_air(BK48XX_AIR_C4FM, true);
 	CHECK(regs[0x43] == v->chip->bw_c4fm);
 	rt10_rf_dmr_tx_prepare(4);
 	CHECK(regs[0x43] == v->chip->bw_dmr);
-	rt10_rf_air(BK48XX_AIR_C4FM);
+	rt10_rf_air(BK48XX_AIR_C4FM, true);
 	CHECK(regs[0x43] == v->chip->bw_c4fm);
-	rt10_rf_air(BK48XX_AIR_OFF);
+	rt10_rf_air(BK48XX_AIR_OFF, true);
 	rt10_rf_rx(920000000u, false, NULL, true);
 	rt10_rf_dmr_tx_prepare(4);
 	CHECK(regs[0x50] == 0xBB18 && regs[0x36] == 0x80 + 4 + (4 << 3));
@@ -342,6 +342,12 @@ static void test_bk4829(void)
 	at = n_ev;
 	rt10_rf_burst(920000000u, false);
 	CHECK(n_ev - at == v->chip->burst_rx_n && regs[0x37] == 0x9F1F && regs[0x30] == BK48XX_STATE_RX);
+	// Between armed bursts the state reads RX: a session opening or closing then leaves the bandwidth alone
+	uint16_t bw = regs[0x43];
+	rt10_rf_air(BK48XX_AIR_C4FM, false);
+	CHECK(regs[0x43] == bw);
+	rt10_rf_air(BK48XX_AIR_OFF, false);
+	CHECK(regs[0x43] == bw);
 	rt10_rf_burst(920100000u, true);
 	CHECK(regs[0x38] == (uint16_t)92010000u && regs[0x30] == BK48XX_STATE_TX);
 	rt10_rf_burst(920000000u, false);

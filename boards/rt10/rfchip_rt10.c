@@ -238,11 +238,12 @@ void rt10_rf_mode(bool digital)
 	}
 }
 
-void rt10_rf_air(bk48xx_air_t air)
+void rt10_rf_air(bk48xx_air_t air, bool receiving)
 {
 	if (chip == RT10_RF_BK48XX && dmr) {
 		bk48xx_set_air(&rf.bk.dev, air);
-		if (rf.bk.dev.state == BK48XX_STATE_RX && rf.bk.dev.bw_reg != bk48xx_dmr_bw(&rf.bk.dev)) {
+		// Between armed bursts the state reads RX too, so the caller says whether the radio is receiving
+		if (receiving && rf.bk.dev.state == BK48XX_STATE_RX && rf.bk.dev.bw_reg != bk48xx_dmr_bw(&rf.bk.dev)) {
 			bk48xx_set_bandwidth(&rf.bk.dev, bk48xx_dmr_bw(&rf.bk.dev));
 		}
 	}

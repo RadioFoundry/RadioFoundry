@@ -26,8 +26,9 @@ const char *rt10_rf_name(uint16_t id);
 void rt10_rf_init(void);
 // The digital set (DMR) or the analog one; both end idle, the caller tunes
 void rt10_rf_mode(bool dmr);
-// The BK4829's receive bandwidth for an open P25 or NXDN session, in the digital mode. The FD6818 has one digital set
-void rt10_rf_air(bk48xx_air_t air);
+// The BK4829's receive bandwidth for an open P25 or NXDN session, in the digital mode. The FD6818 has one digital set.
+// receiving: false while a transmission is on or DMR TX is armed: the bandwidth waits for the next receive tune
+void rt10_rf_air(bk48xx_air_t air, bool receiving);
 void rt10_rf_idle(void);
 // Receive on hz: tune, the bandwidth and receive sub-audio (analog), the AF output, the RX state
 void rt10_rf_rx(uint32_t hz, bool wide, const subtone_t *tone, bool af);
