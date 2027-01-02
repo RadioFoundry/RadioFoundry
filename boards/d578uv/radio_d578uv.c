@@ -1572,16 +1572,10 @@ static bool side_rx(uint8_t trx, fd6818_job_t *qa_trx, fd6818_job_t *qa_lo, uint
 }
 
 // Side A's transmitter set up and keyed
-#if D578UV_RF_WX
-static uint16_t wx_drive, wx_level;	// a WX4818N's FM drive and sub-audio level (0x31, 0x2E) for this transmission
-#define WX_LINE_BOOST		0x0100u	// one coarse drive step
-#define WX_DRIVE_MAX		0x0FFFu
-#endif
 static void a_tx_run(const superhet_tx_t *t)
 {
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
-		wx4818n_tx_levels(&wx_board, t, &wx_drive, &wx_level);
 		wx4818n_tx_run(&wx[0], &wx_board, t);
 		return;
 	}
@@ -2668,7 +2662,6 @@ static void mic_again(void)
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
 			wx4818n_line_in(&wx[0], false, &wx_line);
 			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
-			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
 	} else
 #endif
@@ -2805,14 +2798,6 @@ bool d578uv_line_in(bool on)
 		return false;
 	}
 	line_in();
-#if D578UV_RF_WX
-	// APRS's tones: one coarse drive step up on a WX4818N (AFSK_AMP_NOMINAL_WX is the level with it); mic_again()
-	// puts the drive back
-	if (IS_WX(0) && wx_drive != 0) {
-		uint16_t d = (uint16_t)(wx_drive + WX_LINE_BOOST);
-		wx4818n_tx_drive(&wx[0], d > WX_DRIVE_MAX ? WX_DRIVE_MAX : d, wx_level);
-	}
-#endif
 	return true;
 }
 

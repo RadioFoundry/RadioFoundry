@@ -104,9 +104,9 @@ void d578uv_tone_stop(void)
 // 2.0 kHz peak, 108 2.34 kHz, 126 2.74 kHz, with the twist the same (no clipping). Full scale is 127, so the path tops
 // out near 2.75 kHz, short of the 3 kHz aimed for (aprs.md 13): level 50 sits there and a higher level changes nothing
 #define AFSK_AMP_NOMINAL	125
-// A WX4818N side A, with one coarse drive step up while the tones play (d578uv_line_in): 76 gave 3.25-3.34 kHz there
-// (the same chip and PWM on another radio, 446 MHz)
-#define AFSK_AMP_NOMINAL_WX	76
+// A WX4818N side A at the voice drive, measured on an AT-D578UV at 446 MHz, 25 kHz: 9 gave a 1.25 kHz tone, 15 2.2 kHz,
+// 24 3.5 kHz. From about 26 the chip limits, near 4 kHz. One coarse drive step more, as it was, limits near 8 kHz
+#define AFSK_AMP_NOMINAL_WX	21
 
 // hal_afsk.h transmit. The core has keyed the transmitter in FM; the RF chip goes to its audio input (the DTMF set-up),
 // then the tones play from the sample tap. Bell 202 only, as the core sends

@@ -184,8 +184,8 @@ The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
 FM transmit's tones (the 1750 Hz burst, keyed tones, DTMF, the roger beep) and APRS go into the pin from the MCU, on a
 board that drives the pin (a PWM pin through the shared sample tap). The tone generator (0x14) is not used in
 transmit. Because the gain on 0x10 settles slowly, a board that switches between tones within one transmission (DTMF
-digits) keeps the line word until the transmission ends. APRS takes one coarse drive step up (0x31 + 0x0100) while
-the tones play.
+digits) keeps the line word until the transmission ends. The tones play at the voice's drive (0x31): a coarse step more
+(0x0100) doubles the deviation the chip limits at, from about 4 to 8 kHz on a 25 kHz channel.
 
 Not written yet for this class: the voice level for VOX. VOX never keys with a WX4818N transceiver.
 
