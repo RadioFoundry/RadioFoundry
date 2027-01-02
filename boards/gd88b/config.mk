@@ -70,6 +70,7 @@ BOARD_UNSUPPORTED += AM_RX	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += BCAST_FM	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS_RX	# the air band, broadcast tuner and APRS are SoC A's
+BOARD_UNSUPPORTED += DTMF_RX	# the receive audio DTMF needs is APRS receive's, which is SoC A's
 BOARD_UNSUPPORTED += APRS_IGATE	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += GPS_SKY	# the GPS receiver and APRS are SoC A's
 BOARD_NOT_WRITTEN += P25	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
