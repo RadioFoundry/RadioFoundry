@@ -8,7 +8,8 @@ collects what is known about the family and what a port to the other models woul
 **Summary.** These radios are a GD32F303 (or, on late D578UVs, an AT32F43x) MCU driving a Sicomm SCT3258 DMR
 baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 and the AMBE+2 vocoder itself, and
 voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The handhelds' RF chip is the AT1846S,
-which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with a different register set.
+which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with other register sets: the QA4818N is the FD6818 family's 0x7813
+part ([rf-fd6818.md](rf-fd6818.md)).
 Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
 by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 and the
 support info show the result, `qa|wx|no` per chip 0-3). The
@@ -36,7 +37,7 @@ A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "
 | DMR baseband | Sicomm SCT3258 (CML Microcircuits sells it as SCT3258TD) | SCT3258 | SCT3258 |
 | Vocoder | AMBE+2 inside the SCT3258. No separate DVSI chip | same | same |
 | Audio codec | TI TLV320AIC3204, I2S to the SCT3258 | same | same |
-| RF transceiver | AT1846S, 26 MHz TCXO | AT1846S | 4× QA4818N / WX4818N, the same 3-wire bus as the AT1846S but BK4819-like registers: two as the side A/B local oscillators, two as receivers. True dual receive |
+| RF transceiver | AT1846S, 26 MHz TCXO | AT1846S | 4× QA4818N / WX4818N, the same 3-wire bus as the AT1846S; the QA4818N on the FD6818 register map: two as the side A/B local oscillators, two as receivers. True dual receive |
 | External flash | 1 Gbit SPI NAND, Toshiba TC58CVG0S3HRAIG (V2) | 1 Gbit; 878UVII: 2 Gbit (the vendor firmware won't boot on 1 Gbit) | 2 Gbit TC58CVG1S3HRAIG |
 | FM broadcast | RDA5802N | RDA5802N | RDA5802N |
 | PA | 2× NXP AFT05MS006 | same | 2× AFT05MP075N |
@@ -229,7 +230,7 @@ of this table is what the handhelds still need.
 | MCU | `platform/stm32f4` (a different family) | `platform/gd32f30x` (clock tree, GPIO, timers, DAC, ADC, USART, USB FS device). The AT32F43x for late 578s is a second platform |
 | Baseband | `drivers/modem/sct` ([modem-sct.md](modem-sct.md)): packets, boot, layer 2, 60 ms pacing | Per radio: the bit-banged HPI on GPIO, the reset sequence, calibration |
 | Boot block | RadioFoundry's own, built into the image (2.2) | — |
-| RF | `drivers/rf/at1846s` | A bit-banged 3-wire transport; per-radio tuning tables; on the 578 a driver for the QA4818N, whose registers differ |
+| RF | `drivers/rf/at1846s` | A bit-banged 3-wire transport; per-radio tuning tables; on the 578 the FD6818 family's jobs for the QA4818N (`drivers/rf/fd6818`) and `drivers/rf/wx4818n` |
 | Audio codec | none | Codec setup sent through the SCT3258 (codec-bypass packets or `I2C_OPERATION`); register values to work out from the TLV320AIC3204 datasheet |
 | Storage | `spi_nand` (Toshiba and GigaDevice) and `nand_sectors` | Per radio: the bit-banged bus and a NAND range RadioFoundry may use |
 | Display | `st7735`, `st7789` | An 8080 parallel transport for `st7735`, sharing its data lines with the keypad scan |

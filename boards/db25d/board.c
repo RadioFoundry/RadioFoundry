@@ -98,7 +98,7 @@ static const hal_cps_t cps = {
 static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
 static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 
-// The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
+// The support info (docs/spec/support-info.md 2): each RF chain's part, ID and revision registers as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
@@ -106,10 +106,10 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	sb_init(&b, buf, len);
 	if (i < 2) {
 		*role = BOARD_HW_RF;
+		char t[BK48XX_ID_TEXT];
+		db25d_rf_chip_text(i == 1, t);
 		sb_str(&b, i == 0 ? "main " : "LO ");
-		sb_str(&b, db25d_rf_chip_name(i == 1));
-		sb_str(&b, " id ");
-		sb_hex(&b, i == 0 ? db25d_rf_main_id() : db25d_rf_lo_id(), 4);
+		sb_str(&b, t);
 		return true;
 	}
 	if (i == 2) {
