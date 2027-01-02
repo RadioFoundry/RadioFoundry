@@ -20,6 +20,9 @@
 #include "net/tftp.h"
 #include "net/tftp_codeplug.h"
 #include "net/tftp_iddb.h"
+#if CONFIG_TFTP_CJKFONT
+#include "net/tftp_cjkfont.h"
+#endif
 #endif
 
 #ifndef RFOUNDRY_GIT
@@ -214,6 +217,9 @@ static const tftp_file_t *const files[] = {
 	&info_file, &tftp_codeplug_file,
 #if CONFIG_TFTP_IDDB
 	&tftp_iddb_file,
+#endif
+#if CONFIG_TFTP_CJKFONT
+	&tftp_cjkfont_file,
 #endif
 };
 

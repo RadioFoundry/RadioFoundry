@@ -36,6 +36,10 @@ typedef struct {
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
+	// The CJK glyph face beyond the built-in table (core/ui/cjk_font.c, docs/spec/ui.md 2.5): a read-only image the
+	// radio never writes outside its own update path. 0 size: no room on this chip, the built-in table alone draws
+	uint32_t cjk_font_addr;
+	uint32_t cjk_font_size;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
@@ -55,6 +59,7 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->native_size != 0u ? m->native_addr + m->native_size : 0u,
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
 		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
+		m->cjk_font_size != 0u ? m->cjk_font_addr + m->cjk_font_size : 0u,
 	};
 	uint32_t end = 0;
 	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {

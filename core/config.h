@@ -218,6 +218,16 @@
 #ifndef CONFIG_LANG_ZH
 #define CONFIG_LANG_ZH			0
 #endif
+// The wider CJK face in the data flash (core/ui/cjk_font.c): a channel or zone name character the catalog's table
+// lacks is read from the stored image (tools/cjkfont.py --out-bin --gb2312-level1), and cjk_font_names.c is left out.
+// Needs a board with the area in its flash map (hal_flash_map_t.cjk_font_*)
+#ifndef CONFIG_CJK_FONT_FLASH
+#define CONFIG_CJK_FONT_FLASH		0
+#endif
+// TFTP put/get cjkfont.bin (core/net/tftp_cjkfont.c, docs/spec/tftp.md 5.3)
+#ifndef CONFIG_TFTP_CJKFONT
+#define CONFIG_TFTP_CJKFONT		0
+#endif
 #define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_PT || CONFIG_LANG_ZH)
 // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
 // all 0 = English
