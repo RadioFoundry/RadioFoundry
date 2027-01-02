@@ -3,7 +3,7 @@
 
 import {
 	AMSAT_BULLETIN, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	parseTleCatalog, SATELLITES,
+	isProviderUrl, oldestTleDays, parseTleCatalog, parseTleFile, SATELLITES,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -22,27 +22,40 @@ const providerInput = document.getElementById("tle-provider");
 const searchInput = document.getElementById("satellite-tle-search");
 const profileById = new Map(SATELLITES.map((satellite) => [satellite.id, satellite]));
 const RADIO_PORT_FILTERS = [RFOUNDRY_USB, ...CABLES];
+// a file's TLEs this old get a hint to load newer ones: the age at which the radio warns (core/ui/ui_satellite.c)
+const OLD_TLE_DAYS = 14;
 let catalog = null;
 let usingAmsat = false;
+// the frequencies saved in an open bundle, by catalog ID; they win over the built-in ones
+let savedProfiles = new Map();
 const selected = new Set(DEFAULT_SELECTED_IDS);
 
 function selectedIds() {
 	return [...selected];
 }
 
-function profileValues(selected) {
-	return selected.map((id) => {
-		const satellite = profileById.get(id);
-		if (!satellite) throw new Error(`NORAD ${id}: no FM frequency profile is available`);
-		return { catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
-	});
+function builtInProfile(id) {
+	const satellite = profileById.get(id);
+	if (!satellite) throw new Error(`NORAD ${id}: no FM frequency profile is available`);
+	return { catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
+}
+
+function profileOf(id) {
+	return savedProfiles.get(id) || builtInProfile(id);
+}
+
+// The selected satellites, by the page's own names, whose frequencies or tone a bundle changes
+function changedProfiles() {
+	return selectedIds().filter((id) => {
+		const own = builtInProfile(id), used = profileOf(id);
+		return Object.keys(own).some((key) => own[key] !== used[key]);
+	}).map((id) => profileById.get(id).name);
 }
 
 function makeBundle(source = catalog) {
-	const provider = new URL(providerInput.value.trim());
-	if (provider.protocol !== "https:" || provider.username || provider.password || provider.hash)
+	if (!isProviderUrl(providerInput.value.trim()))
 		throw new Error("Catalog URL must use HTTPS and contain no credentials or fragment");
-	return buildTleBundle(source, selectedIds(), { provider: provider.href, profiles: profileValues(selectedIds()) });
+	return buildTleBundle(source, selectedIds(), { provider: new URL(providerInput.value.trim()).href, profiles: selectedIds().map(profileOf) });
 }
 
 function showReadyState() {
@@ -66,6 +79,10 @@ function showReadyState() {
 		buildButton.disabled = false;
 		pushButton.disabled = false;
 		status.textContent = t("tools.satellite.status.ready", { n: selected.length });
+		const days = usingAmsat ? 0 : oldestTleDays(catalog.filter((record) => selected.includes(record.catalog_id)));
+		if (days >= OLD_TLE_DAYS) status.textContent += ` ${t("tools.satellite.status.old", { days })}`;
+		const changed = changedProfiles();
+		if (changed.length) status.textContent += ` ${t("tools.satellite.status.changed", { names: changed.join(", ") })}`;
 	} catch (error) {
 		status.textContent = t("tools.satellite.status.invalid", { error: error.message });
 	}
@@ -78,7 +95,7 @@ function renderOptions() {
 	const query = searchInput.value.trim().toLocaleLowerCase();
 	const matching = records.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(query));
 	for (const record of matching) {
-		const satellite = profileById.get(record.catalog_id);
+		const profile = profileOf(record.catalog_id);
 		const row = document.createElement("div");
 		row.className = "tle-profile";
 		row.dataset.id = String(record.catalog_id);
@@ -103,8 +120,8 @@ function renderOptions() {
 		name.textContent = record.name;
 		const detail = document.createElement("small");
 		detail.className = "tle-profile-detail";
-		detail.textContent = t("tools.satellite.option", { id: record.catalog_id, rx: (satellite.rxHz / 1e6).toFixed(3),
-			tx: (satellite.txHz / 1e6).toFixed(3) });
+		detail.textContent = t("tools.satellite.option", { id: record.catalog_id, rx: (profile.rx_hz / 1e6).toFixed(3),
+			tx: (profile.tx_hz / 1e6).toFixed(3) });
 		row.append(checkbox, name, detail);
 		options.append(row);
 	}
@@ -117,14 +134,23 @@ function renderOptions() {
 }
 
 function loadText(text, provider, fromAmsat) {
-	catalog = parseTleCatalog(text);
+	const file = parseTleFile(text);
+	catalog = file.records;
+	savedProfiles = file.profiles;
 	usingAmsat = fromAmsat;
-	providerInput.value = provider;
+	providerInput.value = file.provider ?? provider;
 	const available = new Set(filterFmSatellites(catalog).map((record) => record.catalog_id));
-	for (const id of selected) if (!available.has(id)) selected.delete(id);
+	if (file.bundle) {
+		// a bundle is a saved selection
+		selected.clear();
+		for (const id of available) selected.add(id);
+		searchInput.value = "";
+	} else for (const id of selected) if (!available.has(id)) selected.delete(id);
 	options.replaceChildren();
 	renderOptions();
 	showReadyState();
+	const skipped = catalog.length - available.size;
+	if (file.bundle && skipped) status.append(" ", t("tools.satellite.status.skipped", { n: skipped }));
 }
 
 async function fetchAmsatText() {
@@ -153,6 +179,16 @@ async function refreshAmsat() {
 	catalog = refreshed;
 }
 
+// After a source that couldn't be read: nothing to push, and the list shows the page's own frequencies again
+function dropCatalog() {
+	catalog = null;
+	savedProfiles = new Map();
+	options.replaceChildren();
+	renderOptions();
+	buildButton.disabled = true;
+	pushButton.disabled = true;
+}
+
 function setPushProgress(step) {
 	status.textContent = t(`tools.satellite.status.radio_${step}`);
 }
@@ -169,9 +205,7 @@ amsatButton.addEventListener("click", async () => {
 	try {
 		loadText(await fetchAmsatText(), AMSAT_BULLETIN, true);
 	} catch (error) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		dropCatalog();
 		status.textContent = error.message;
 	} finally {
 		setBusy(false);
@@ -185,18 +219,25 @@ fileInput.addEventListener("change", async () => {
 	const file = fileInput.files?.[0];
 	if (!file) return;
 	if (file.size > 1000000) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		dropCatalog();
 		status.textContent = t("tools.satellite.status.too_large");
 		return;
 	}
+	// no push while the file is read: it would mix this file with the last one
+	setBusy(true);
+	let text, failure;
 	try {
-		loadText(await file.text(), providerInput.value.trim() || AMSAT_BULLETIN, false);
+		text = await file.text();
 	} catch (error) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		failure = error;
+	}
+	setBusy(false);
+	fileInput.value = "";	// so that choosing the same file again opens it again
+	try {
+		if (failure) throw failure;
+		loadText(text, providerInput.value.trim() || AMSAT_BULLETIN, false);
+	} catch (error) {
+		dropCatalog();
 		status.textContent = t("tools.satellite.status.read_failed", { error: error.message });
 	}
 });

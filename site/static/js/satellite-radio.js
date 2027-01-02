@@ -89,7 +89,7 @@ async function radioBands(link) {
 	// The board section's board.bands (28); the core section's bands (0) before view version 7
 	const match = await viewKey(link, 28, /^board\.bands=([^\r\n]*)$/m) ?? await viewKey(link, 0, /^bands=([^\r\n]*)$/m);
 	if (!match || !match[1]) throw new Error("Radio did not report its supported frequency bands");
-	// The view includes RX-only ranges; no catalog satellite uplink currently falls in one.
+	// The view includes RX-only ranges. No uplink in the page's list falls in one, and the firmware refuses a bundle's that does
 	return match[1].split(",").map((range) => {
 		const parsed = /^(\d+)-(\d+)$/.exec(range);
 		if (!parsed || Number(parsed[1]) > Number(parsed[2]))

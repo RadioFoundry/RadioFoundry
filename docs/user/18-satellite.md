@@ -19,7 +19,13 @@ For a browser workflow, open **Tools > Satellite TLE Update** on the RadioFoundr
 or browse for a TLE file, then choose up to 10 FM satellites by name. Non-FM objects are not shown. ISS, SO-50 and
 AO-91 start selected when present. Search does not clear checked selections. The page refreshes the AMSAT bulletin
 before each push or bundle download; a selected file is used as supplied. A push replaces checked satellites' existing
-TLEs and verifies their epochs. The page can push directly over USB/serial or create a JSON bundle for the PC utility.
+TLEs and verifies their epochs. The page can push directly over USB/serial or save the selection as a JSON bundle. To
+use a bundle later, open it on the page with **Browse for TLE file or bundle**, or install it with the PC utility. The
+page selects the bundle's satellites, except any that aren't in its list, and uses the frequencies saved in the bundle,
+or its own if the bundle has none, as with bundles from `fetch`. If a bundle's frequencies or tones differ from the
+page's, the page names those satellites: check them before you transmit. Predictions get less accurate as TLEs age, so
+for a file or bundle the page shows the age of the oldest selected TLE from 14 days on, when the radio also warns. It
+refuses TLEs more than 30 days old.
 Direct push requires a supported browser and a secure context (HTTPS or localhost). If the browser's list doesn't show
 your cable, close the list and choose **Show All Serial Ports**.
 After an install or update, the web flasher offers this page when the installed build reports satellite support.
@@ -53,7 +59,8 @@ python tools/satellite_tle.py read
 ```
 
 Frequency profiles are separate from orbital elements. The daily TLE bulletin contains no frequencies; the page uses
-the known entries in AMSAT's live FM table, which currently covers all listed FM satellites. Non-FM objects are omitted.
+the known entries in AMSAT's live FM table, which currently covers all listed FM satellites, unless you open a bundle
+that has its own frequencies. Non-FM objects are omitted.
 A profile list has a maximum of 10 entries. A website push replaces the radio's satellite TLE and frequency tables with
 the selected satellites, so unselected satellites disappear from the tracking list. The codeplug is left unchanged.
 The PC utility also reads or changes the built-in profile ID list directly:
