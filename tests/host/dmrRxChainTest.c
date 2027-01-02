@@ -229,6 +229,12 @@ typedef struct {
 	unsigned change_at;	// digital monitor on: at the report of this voice burst (0 none) the radio changes to
 	unsigned back_at;	// TS2, and back to TS1 at this one
 	bool no_call_ended;	// the board glue without rx_call_ended
+	const uint8_t *embedded[16];	// LC of each superframe, NULL for the header's LC
+	const uint8_t *header;	// full header as read, if different from the encoded call_lc
+	const uint8_t *tap;	// B-E from the air when the chip's assembled LC differs
+	uint32_t target;	// group to listen to, default 9
+	bool no_tap;		// page 2 is the only source of embedded LC
+	bool bad_header_copy;	// drop the low group bit after the chip checked the header, and once more at F
 } chip_t;
 
 typedef struct {
@@ -243,6 +249,13 @@ typedef struct {
 static report_t sched[4096];	// per tick: the report at that tick (r51 0xFF = none)
 
 static const uint8_t call_lc[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x23, 0x45, 0x67 };	// TG 9 from 0x234567
+
+static const uint8_t *voice_lc(const chip_t *c, unsigned burst_no)
+{
+	const uint8_t *lc = c->embedded[(burst_no - 1u) / 6u];
+
+	return lc != NULL ? lc : call_lc;
+}
 
 static unsigned build(const chip_t *c, unsigned start)
 {
@@ -275,7 +288,7 @@ static unsigned build(const chip_t *c, unsigned start)
 		r->r52 = 0x20;
 		if (i < 8) {
 			r->r51 = 0x12;
-			memcpy(r->page2, hdr, 12);
+			memcpy(r->page2, c->header != NULL ? c->header : hdr, 12);
 		} else if (i < 8 + 96) {
 			int v = (i - 8) % 6, sf = (i - 8) / 6;
 			r->voice = true;
@@ -290,7 +303,7 @@ static unsigned build(const chip_t *c, unsigned start)
 				bool bit7 = ((sf + v) & 1) != 0;
 				r->r51 = (uint8_t)(((bit7 ? 0x8 : 0x0) | (v + 1)) << 4);
 			}
-			memcpy(r->page2, call_lc, 9);	// the embedded LC, complete at F (and sticky)
+			memcpy(r->page2, voice_lc(c, r->burst_no), 9);	// the embedded LC, complete at F (and sticky)
 			if (c->page2_before != NULL) {
 				// Complete at the first F whose B-E were all on air: until then the chip holds the old LC (and
 				// at that F's own report too, unless page2_at_f)
@@ -383,7 +396,7 @@ static void run_call(const chip_t *c, result_t *res)
 	memset(&sk, 0, sizeof(sk));
 	sk.next_burst = 1;
 	sk.in_order = true;
-	sk.from_any = c->late != 0;
+	sk.from_any = c->late != 0 || c->header != NULL;
 	task_voice_events = 0;
 	vb_back = 0;
 	t_us = 1000000;
@@ -397,7 +410,7 @@ static void run_call(const chip_t *c, result_t *res)
 	cfg.own_id = 1234;
 	cfg.cc = 2;
 	cfg.ts = 1;
-	cfg.talk_target.id = 9;
+	cfg.talk_target.id = c->target != 0 ? c->target : 9;
 	cfg.listen.both_ts = c->change_at != 0;
 	dmr_call_configure(&cfg);
 	CHECK(dmr_call_start());
@@ -452,8 +465,10 @@ static void run_call(const chip_t *c, result_t *res)
 		const report_t *r = &sched[tick];
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
-			if (r->voice && r->v > 0) {
-				tap_put(r->v, call_lc);
+			if (c->bad_header_copy && (r->r51 == 0x12 || (r->voice && r->burst_no == 12)))
+				rd[2][5] &= (uint8_t)~1u;	// TG 9 reads as 8, but its full header still corrects to 9
+			if (r->voice && r->v > 0 && !c->no_tap) {
+				tap_put(r->v, c->tap != NULL ? c->tap : voice_lc(c, r->burst_no));
 			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
@@ -1323,9 +1338,114 @@ static void test_join_before_slot_number(void)
 	lc_post_only = false;
 }
 
+// A header, two superframes from a different talker without a header, then back to the first.
+// Both the chip's assembled LC and the tap carry the new voice LC at each F.
+static void test_return_to_header(void)
+{
+	const uint8_t other[9] = { 0, 0, 0, 0, 0, 96, 0x23, 0x45, 0x68 };
+	chip_t c = base;
+	c.embedded[3] = c.embedded[4] = other;
+	result_t r;
+	sink_verbose = false;
+	run_call(&c, &r);
+	// The talk group changes at F of superframes 4 and 6. Only bursts 24 through 35 are for the other group.
+	printf("  return to header: %u starts, %u frames, %u voice bursts\n", sk.begins, sk.frames, r.voice_events);
+	CHECK(r.voice_events == 96 && sk.begins == 2 && sk.frames == 3 * (96 - 12));
+	c.no_tap = true;
+	run_call(&c, &r);
+	sink_verbose = true;
+	CHECK(r.voice_events == 96 && sk.begins == 2 && sk.frames == 3 * (96 - 12));
+}
+
+// A normal LC between two emergency indications must reach the call stack. Otherwise the second
+// indication confirms the first as though they came in consecutive superframes (issue 1652).
+static void test_emergency_confirmation(void)
+{
+	uint8_t emergency[DMR_LC_BYTES];
+	chip_t c = base;
+	result_t r;
+
+	memcpy(emergency, call_lc, sizeof(emergency));
+	emergency[2] |= DMR_SVC_EMERGENCY;
+	c.embedded[3] = c.embedded[5] = emergency;
+	sink_verbose = false;
+	run_call(&c, &r);
+	printf("  separated indications: %u emergencies\n", (unsigned)r.cs.rx_emergency_calls);
+	CHECK(r.voice_events == 96 && r.cs.rx_emergency_calls == 0 && sk.frames == 288);
+
+	c.embedded[5] = NULL;
+	c.embedded[4] = emergency;
+	run_call(&c, &r);
+	printf("  consecutive indications: %u emergencies\n", (unsigned)r.cs.rx_emergency_calls);
+	CHECK(r.voice_events == 96 && r.cs.rx_emergency_calls == 1 && sk.frames == 288);
+	sink_verbose = true;
+}
+
+// A header repaired by the call stack did not establish the raw group read from the chip.
+// The first F has the right identity, the second repeats the damaged header and the rest are good.
+static void test_damaged_header_copy(void)
+{
+	chip_t c = base;
+	c.bad_header_copy = true;
+	result_t r;
+	sink_verbose = false;
+	run_call(&c, &r);
+	sink_verbose = true;
+	printf("  damaged header copy: %u starts, %u frames, %u voice bursts\n", sk.begins, sk.frames, r.voice_events);
+	CHECK(r.voice_events == 96 && sk.begins == 1 && sk.frames == 288 && sk.in_order);
+}
+
+// Issue 2441: the chip accepted the header, but its copy reads TG 96 from 873 and fails full LC
+// decoding. The assembled LC still reads 96. B-E independently give TG 100 from 1001 each time.
+static void test_damaged_group(void)
+{
+	const uint8_t header[12] = { 0, 0, 0, 0, 0, 96, 0, 3, 0x69, 0x73, 0x1C, 0x3B };
+	const uint8_t wrong[9] = { 0, 0, 0, 0, 0, 96, 0, 3, 0xE9 };
+	const uint8_t good[9] = { 0, 0, 0, 0, 0, 100, 0, 3, 0xE9 };
+	chip_t c = base;
+	result_t r;
+
+	c.header = header;
+	c.tap = good;
+	for (unsigned i = 0; i < 16; ++i)
+		c.embedded[i] = wrong;
+	c.target = 100;
+	run_call(&c, &r);
+	printf("  damaged group: %u starts, %u frames from burst %u\n", sk.begins, sk.frames, sk.first_burst);
+	// Two matching tap LCs name the call at the second F. All frames from there on are in order.
+	CHECK(r.voice_events == 96 && sk.begins == 1 && sk.first_burst == 12 && sk.frames == 255 && sk.in_order);
+	c.target = 96;
+	run_call(&c, &r);
+	CHECK(r.voice_events == 96 && sk.begins == 0 && sk.frames == 0);
+}
+
+// A caller ID that changes only in the chip's assembled LC must not restart the voice decoder.
+// When the same changes are on the air too, each new talker must still start a call.
+static void test_caller_change(void)
+{
+	const uint8_t other[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x65 };
+	chip_t c = base;
+	result_t r;
+
+	for (unsigned i = 1; i < 16; i += 2)
+		c.embedded[i] = other;
+	c.tap = call_lc;
+	run_call(&c, &r);
+	printf("  steady caller: %u starts, %u frames\n", sk.begins, sk.frames);
+	CHECK(r.voice_events == 96 && sk.begins == 1 && sk.frames == 288 && sk.in_order);
+	c.tap = NULL;
+	run_call(&c, &r);
+	CHECK(r.voice_events == 96 && sk.begins == 16 && sk.frames == 288 && sk.in_order);
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
+	test_damaged_group();
+	test_caller_change();
+	test_damaged_header_copy();
+	test_return_to_header();
+	test_emergency_confirmation();
 	test_clean_chain();
 	test_burst_a_cc();
 	test_batched_delivery();

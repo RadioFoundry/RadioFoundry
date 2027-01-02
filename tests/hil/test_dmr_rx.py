@@ -9,6 +9,9 @@ Tolerances (documented in README.md): voice bursts 120 - 0 / + 0, headers 14..16
 fall in the receiver's acquisition), terminators 5..6, CRC errors 0, two calls seen by the call stack. Without modem.*
 counters (a baseband that plays the voice, or a build without the board's diagnostics lines, CONFIG_DIAG off), the call
 stack's voice bursts are counted instead, 120 with none lost."""
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 import dmr_burst as B
@@ -129,6 +132,75 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
 
 BAD_LC_SUPERFRAMES = 6
 BAD_LC_SRC = 3100200
+
+
+def _check_group_return(samples, tg, other, src):
+    # A fade followed by a fresh late entry can play the first group again even with the bug.
+    # A real group change within a call leaves all four counters alone.
+    start, middle = None, None
+    for v in samples:
+        call = (v["call.rx_calls"], v["call.rx_calls_resumed"], v["call.rx_end_sync"], v["call.rx_end_fade"])
+        if start is not None and call != start:
+            skip("inconclusive", "reception broke before a continuous return to the original group could be measured")
+        if v.get("call.src") != str(src) or v.get("call.group") != "1":
+            continue
+        state, dst = v.get("dmr.state"), v.get("call.dst")
+        if state == "rx" and dst == str(tg):
+            if start is None and v.get("call.late_entry") == "0":
+                start = call
+            elif middle is not None and int(v["call.rx_voice_bursts"]) >= middle + 18:
+                return
+        elif start is not None and middle is None and state == "rx_other" and dst == str(other):
+            middle = int(v["call.rx_voice_bursts"])
+    if middle is None:
+        skip("inconclusive", "did not observe the header group playing followed by the intervening group filtered")
+    pytest.fail("the original group did not resume for at least three superframes")
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_dmr_rx_group_return(radio, sdr_bench, pytestconfig):
+    """One direct call returns to the header group after two superframes with a different embedded group."""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    freq = rig(pytestconfig, "dmr-freq")
+    radio.go_home()
+    cc, tg, private = radio.dmr_vfo(round(freq * 1e6))
+    setup = radio.view(["dmr", "dmr_call", "dmr_stats"])
+    if setup.get("dmr.hear_all") != "0" or setup.get("dmr.hear_all_latch") != "0":
+        skip("state", "group return needs digital monitor off")
+    if private or not 0 < tg < 0xFFFFFF:
+        skip("state", "group return needs an ordinary group talk target")
+    counters = ("call.rx_calls", "call.rx_calls_resumed", "call.rx_end_sync", "call.rx_end_fade", "call.rx_voice_bursts")
+    if any(key not in setup for key in counters):
+        skip("not_built", "group return needs call and voice burst counters")
+    src = 3100244
+    other = tg + 1 if tg < 0xFFFFFE else 1
+    a, b = B.voice_lc(tg, src), B.voice_lc(other, src)
+    bursts = [B.burst(B.full_lc(a, B.DT_VOICE_HEADER), B.DT_VOICE_HEADER, cc)] * HEADERS
+    bursts += B.voice_bursts(a, cc, 3) + B.voice_bursts(b, cc, 2) + B.voice_bursts(a, cc, 6)
+    bursts += [B.burst(B.full_lc(a, B.DT_TERMINATOR), B.DT_TERMINATOR, cc)] * TERMINATORS
+    stopped = threading.Event()
+    samples = []
+
+    def capture():
+        for _ in range(160):
+            if stopped.wait(0.08):
+                break
+            samples.append(radio.view(["dmr", "dmr_call", "dmr_stats"]))
+
+    radio.dmr_call_ended()
+    with sdr_bench.lease(), ThreadPoolExecutor(max_workers=1) as pool:
+        recording = pool.submit(capture)
+        try:
+            sdr_bench.dmr_bursts(freq, cc, bursts)
+        finally:
+            stopped.set()
+            recording.result()
+    radio.dmr_call_ended()
+    _check_group_return(samples, tg, other, src)
 
 
 @pytest.mark.hil_channels("dmr", "dmr_bad_crc")

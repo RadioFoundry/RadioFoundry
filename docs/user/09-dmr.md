@@ -40,6 +40,10 @@ Transmitting keeps the channel's color code even while listening on any color co
 Unless digital monitor is on, a repeater channel hears only its own timeslot. A call the radio joins partway
 through shows that call's caller and talkgroup, never those of a call on the other timeslot or of an earlier call.
 
+If your talkgroup returns on the same timeslot after a brief switch to another group, you can hear it again
+without waiting for a new call. On some radios, if the first call header is damaged, you may miss the start
+of the call while the radio checks the talkgroup and caller again.
+
 ## Who you talk to
 
 **PTT** sends to, in this order:
