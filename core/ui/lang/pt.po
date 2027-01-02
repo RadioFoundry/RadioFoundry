@@ -483,6 +483,11 @@ msgid "VFO: no FM in this build"
 msgstr "VFO: sem FM nesta versão"
 
 #: core/ui/ui_app.c
+msgctxt "WHY_VFO_CHANNEL_KIND"
+msgid "VFO: can't copy this channel"
+msgstr "VFO: não é possível copiar este canal"
+
+#: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
 msgstr "VFO: frequência fora das bandas"

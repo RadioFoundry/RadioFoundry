@@ -12,6 +12,7 @@
 #include "dmr_glue.h"
 #include "audio_pcm.h"
 #include "vocoder.h"
+#include "rf/bk48xx/bk48xx_id.h"
 
 // The data flash is the shared SPI0 one (platform/hrc7000/flash_spi0.c, configured in board.c)
 extern hal_flash_t hrc_flash_spi0;
@@ -65,7 +66,7 @@ typedef struct {
 } dm32_radio_diag_t;
 void dm32_radio_diag(dm32_radio_diag_t *d);
 bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len);
-char dm32_rf_setup(void);	// the RF section start-up found, as rf_setup: no bus traffic
+bk48xx_id_t dm32_rf_chip(void);	// the RF chip's ID and revision registers as start-up read them
 void bands_rf_section(bool setup_b);	// the band table for that RF section (bands.h)
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len);
 void dm32_diag_reset(void);

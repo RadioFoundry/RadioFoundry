@@ -159,10 +159,9 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 	if (id >= THEME_F_ZONE_LEFT)	// Home's (registry.toml numbers them after the call screens')
 		return ui_home_field(id, b, c);
 	const radio_view_t *v = c->v;
-	bool dmr = false;
 #if CONFIG_DMR
 	const radio_dmr_view_t *d = &v->dmr;
-	dmr = v->ch.mode == RADIO_MODE_DMR;
+	bool dmr = v->ch.mode == RADIO_MODE_DMR;
 #endif
 #if CONFIG_AIR
 	air_call_t a;

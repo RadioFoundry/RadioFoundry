@@ -61,7 +61,7 @@ radio. So the page sends nothing while the user switches loaders: the second ste
 finds the other receiver's loader, or in the second step no answer for a few seconds, stops until the user checks the
 radio and selects Continue again.
 
-Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Codeplug after
 an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
 (`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
 the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
@@ -538,14 +538,46 @@ base; the bootloader is never read or written), `spi-flash.bin`, `security-regis
 
 `nand.bin` is the whole SPI NAND of a radio whose loader reads one (`f4stub.boards.<id>.spi_nand`, the board's
 `[flash.stub] spi_nand`): every block's main area in order, bad blocks included, no spare bytes. Only the loader reads
-it. On such a radio "Everything" is the internal flash and the NAND. After a first install the done step offers this
-backup while the NAND still holds the original firmware's data (`backupAfterInstall`), before anything claims it.
+it ([below](#the-copy-of-an-spi-nand)), and `backup.json` lists what may differ from the radio's in the part's `unread`
+(blocks of 4 KB) and `bit_errors` ([start, end)), and in `bad_blocks` the 128 KB blocks the chip's own table lists. On such a radio "Everything" is the internal flash and the NAND. After a first install the done step offers this
+backup while the NAND still holds the original firmware's data (`backupAfterInstall`), before anything claims it. A
+backup with the NAND is saved as a download only: it holds the user's channels and contacts, so it is not kept for the
+report attachments (`S.lastBackup`).
 
 Every loader sizes an SPI NAND by its ID: `nandparts.js` `nandSize` looks the maker and device bytes up in
 `flash-boards.json` `nand_parts` ([maker, device, blocks of 128 KB], the firmware driver's table in
 `drivers/flash/spi_nand/spi_nand.c`, exported by `tools/boards.py`). The board's size is the upper limit; a part the
 table doesn't know is read to that limit. `rfoundry.boards.nand_size` does the same for `stub/f4stub.py` and
 `stub/stubtool.py`.
+
+### The copy of an SPI NAND
+
+`nandcopy.js` reads the whole NAND for a backup (`readers.js` `f4LoaderReader`), in the Back Up task and in the backups
+before and after an install. `NandCopy` holds the data and how far it is; `copyNand` reads on from there.
+
+- **Short replies.** A browser on macOS opens a port so that each 0xFF received takes two bytes of its 1024-byte input
+  queue. What doesn't fit is lost, and no serial error says so. A 4 KB block that doesn't compress can't get through
+  whole if the page is slow to read. The copy asks for 8 blocks at once while that works. After a lost reply it reads
+  one block at a time: the radio's checksum of the address, then the block in PEEKs of 480 bytes (loader protocol 2,
+  [stub-gd32f30x.md](../spec/stub-gd32f30x.md)). The more often replies are cut, the more blocks it reads that way.
+  A loader without NAND PEEKs gets READs of one block instead.
+- **A radio that went away** is waited for, 3 minutes at most. Before each run and after each reconnect, the radio must
+  have the same unique ID and NAND size. The ID is checked before the board record makes the loader drive the NAND's
+  pins. A backup starts over after an error, because RadioFoundry runs in between and may write the NAND. A radio that
+  didn't come back isn't waited for again (`returning`).
+- **What can't be read** is listed, and the rest is read: a block the chip never gives (`unread`), and the blocks in
+  which the loader counted pages with more bit errors than the ECC corrects (`ecc`). The loader counts those pages over
+  a whole READ, so a read of several blocks whose count went up is read again one block at a time, and only the blocks
+  with errors are listed.
+- **Bad blocks the chip lists.** Where block 0 holds a bad-block table ([spi-nand-bbt.md](../spec/spi-nand-bbt.md)) and
+  block 0 read without an error, the blocks it lists are named apart (`bad`): their data is in a replacement block. The
+  page says how many there are, and that this is normal. How much may be wrong (`doubtful`) counts only the other
+  blocks. A table a reader may not trust (no written copy, a count over 125, a block outside the chip) lists nothing.
+- **The log** groups what may be wrong by 128 KB block: runs of whole blocks, and the 4 KB parts of others, with a
+  block's last 4 KB named on its own. Some radios' original firmware writes marks there after the data, which the
+  chip's ECC can report as errors though the data is good.
+- **Save the Log** saves what happened and when, with no memory contents and no unique ID.
+- The page keeps the computer awake during the backup (`dom.js` `stayAwake`).
 
 `spi-flash.bin` is the radio's own memory chip: `backup.spi_size`, or less when the radio reports a smaller chip
 (`spiBytes`: the radio info's flash part id, or the loader's SPI flash size from HELLO). Some radios of a model came
@@ -598,7 +630,7 @@ writes without asking; without one it asks first:
 | 2. Recognize | `classify` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md) 2). A RadioFoundry codeplug, a blank chip or an unknown layout ends the step: nothing is written |
 | 3. Convert | `importStock`, the Codeplug Editor's conversion, with its counts and notes. No channels ends the step |
 | 4. Prepare | The settings area is claimed (`prepareStorage`), as before a codeplug restore |
-| 5. Write | The radio's bytes with the converted image over the codeplug's regions (`writeRanges`, as a Codeplug Editor write), in the 4 KB sectors that differ (`codeplugSectors`). The radio's own settings block, the VFO pair, the ID database area, RadioFoundry's own areas and protected data keep the radio's bytes |
+| 5. Write | The radio's bytes with the converted image over the codeplug's regions (`writeRanges`, as a Codeplug Editor write), in the 4 KB sectors that differ (`codeplugSectors`). The radio's own settings block, the VFO pair, the ID database area, RadioFoundry's own areas and protected data keep the radio's bytes. The codeplug settings area sent keeps the radio's own keys and takes the conversion's codeplug records (systems, tags, targets and the other families of [channel-modes.md](../spec/channel-modes.md) 3) in place of the old codeplug's (`conversionArea`). It is a valid area, so the radio takes it ([codeplug-settings.md](../spec/codeplug-settings.md) 6); a radio area of a newer version stays the radio's |
 | 6. Check | The span read back: every written sector holds its bytes (the VFO pair aside: a read shows the live VFOs), and the decoded codeplug has the converted counts. A mismatch is reported as a problem and the step stops |
 
 The backup's copy comes first because the backup ends by claiming the settings area. On a family whose stock tables
@@ -623,16 +655,16 @@ writes there. So the step needs no backup and loses nothing:
 | 0. Skip | Not an install, a radio that ran RadioFoundry before, or a board without a paged stock area (`calibration.area`) or a codeplug base |
 | 1. Read | The stock area as this visit's check step read it (`c.calArea`). Without one (the factory update mode route reads no data memory), RadioFoundry reads it over the CPS, area 1 at its physical addresses |
 | 2. Convert | `convertPagedStock`. No stock codeplug, or one without channels, ends the step |
-| 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back. A codeplug with channels already on the radio is replaced only when the user says so |
+| 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back (the VFO pair and the settings area as above). A codeplug with channels already on the radio is replaced only when the user says so |
 | 4. Check | The radio's codeplug read again and counted. A mismatch is reported as a problem |
 The HR_C7000 backend has no conversion: its stock codeplug stays in the data flash and in the backup
 (`original-channels.bin`), and `tools/backup_codeplug.py` ports it.
 
 The AnyTone update mode backend (`anytoneui.js`) reads before the install instead: RadioFoundry keeps its codeplug in
 its own NAND blocks and can't read the stock tables once it runs. Its optional `at_channels` step, before Connect,
-asks for the radio on in normal mode, reads what the zones reach through the radio's PC mode
-(`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
-(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Channels**, which runs
+asks for the radio on in normal mode, reads the zones, channels, scan lists, contacts, and RX group lists it holds
+through the radio's PC mode (`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
+(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Codeplug**, which runs
 steps 1 and 4-6 above with that converted image (`bringChannels` with `converted`): the original stays in the radio's
 NAND, so it runs without asking.
 

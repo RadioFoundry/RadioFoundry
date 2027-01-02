@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rf/wx4818n/wx4818n.h"
-#include "rf/qa4818/qa4818.h"
+#include "rf/fd6818/fd6818_job.h"
 #include "rf/subaudio/subaudio.h"
 #include "radio/radio_squelch.h"
 
@@ -87,7 +87,7 @@ static void w_clk(bool level)
 		ws.regs[reg] = (uint16_t)ws.shift;
 		// A QA4818N answers its id at 0x00 whatever was written there; 0x57 echoes on a WX4818N
 		if (ws.kind == WIRE_QA) {
-			ws.regs[0] = QA4818_ID;
+			ws.regs[0] = FD6818_ID_7813;
 		}
 	}
 }
@@ -106,7 +106,7 @@ static void wire(wire_kind_t kind)
 {
 	memset(&ws, 0, sizeof ws);
 	ws.kind = kind;
-	ws.regs[0] = kind == WIRE_QA ? QA4818_ID : 0;
+	ws.regs[0] = kind == WIRE_QA ? FD6818_ID_7813 : 0;
 	ms_total = 0;
 }
 
@@ -157,7 +157,7 @@ static wire_kind_t probe(wire_kind_t kind, int *frames, int *ms)
 	rfbus_3w_attach(&a, &pins);
 	rfbus_3w_attach_lsb(&b, &pins);
 	wire_kind_t got = WIRE_NONE;
-	if (qa4818_probe(&a.bus, 101)) {
+	if (fd6818_job_probe(&a.bus, 101)) {
 		got = WIRE_QA;
 	} else if (wx4818n_probe(&b.bus, 101)) {
 		got = WIRE_WX;

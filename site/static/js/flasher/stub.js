@@ -484,6 +484,20 @@ export class Stub {
 		return this.s.take(Math.min(n, this.s.buf.length));
 	}
 
+	// n bytes, waiting only as long as no more than gap ms pass between two arrivals, and never longer than a reply of n
+	// bytes can take
+	async readSteady(n, gap) {
+		const until = Date.now() + 500 + n * 0.5;
+		for (let had = this.s.buf.length, since = Date.now(); this.s.buf.length < n && Date.now() - since < gap && Date.now() < until;) {
+			await moreData(this.s);
+			if (this.s.buf.length !== had) {
+				had = this.s.buf.length;
+				since = Date.now();
+			}
+		}
+		return this.s.take(Math.min(n, this.s.buf.length));
+	}
+
 	// ---- boot ROM
 
 	// Resolves once the boot ROM greets the host (the radio was just switched on, or soft-reset). signal stops it.
@@ -1132,11 +1146,12 @@ export class Stub {
 		return bad;
 	}
 
-	async readFrame(timeout) {
+	// gap: how long the reply may stand still once it has begun (ms); 0: by its length instead, for a slow cable
+	async readFrame(timeout, { gap = 0 } = {}) {
 		const hdr = await this.readExact(6, timeout);
 		if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) throw new FrameError(`no or malformed frame header, ${this.came(hdr)}`);
 		const n = (hdr[2] << 8) | hdr[3];
-		const body = await this.readExact(n, 500 + n * 0.2);
+		const body = gap ? await this.readSteady(n, gap) : await this.readExact(n, 500 + n * 0.2);
 		if (body.length !== n) throw new FrameError(`frame short (${body.length} of ${n} bytes)`);
 		if (sum8(body) !== hdr[4]) throw new FrameError("frame checksum");
 		return [hdr[1], body];

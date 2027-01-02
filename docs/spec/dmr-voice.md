@@ -157,7 +157,7 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 ### 2.2 Copy to VFO
 
-From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
+From a channel (FM, DMR, or a conventional P25, NXDN or YSF one), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
 own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
 VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO`.
 
@@ -170,9 +170,10 @@ back the channel as it was, without the temporary changes, as any channel change
 | RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). Direct-mode channels (DMO) copy RX only |
 | Mode, bandwidth | Both |
 | Power | The level in effect; a channel on "default" stays on the radio's default |
-| CTCSS / DCS, RX and TX (FM) | Both. A DMR channel has none: the VFO keeps its own for its FM mode |
+| CTCSS / DCS, RX and TX (FM) | Both. A digital channel has none: the VFO keeps its own for its FM mode |
 | Color code, timeslot (DMR) | Both. The slot is the one in use: a timeslot chosen for now, else the talk contact's override, else the channel's |
 | Talk target (DMR) | The ID and the group / private flag of what the channel would send now: a target chosen for now, else its contact, else the first talkgroup of its RX group list, else talkgroup 9 (the channel default). A one-shot or reply target is not copied |
+| P25, NXDN, YSF | The mode's settings, which the VFO runs on (RAM only, as the VFO's P25, NXDN and YSF settings are): P25 the NACs, talk group, selective squelch and talkaround; NXDN the rate, RANs, group and selective squelch; YSF the DG-IDs and DN / VW, those set on the channel for now where there are. The unit ID stays the VFO's, and so does NXDN's emergency bit |
 | FM channel into a VFO that has DMR values | Color code, timeslot and talk target stay as the VFO had them |
 
 Not copied, because the VFO has nothing to hold them: the RX group list, the privacy key, roaming, the data and
@@ -186,6 +187,7 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 |---|---|---|
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_DMR`, or an FM channel without `CONFIG_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
+| A channel of a kind the VFO can't be (trunked, AES, an NXDN channel that scrambles or enciphers), or one of a kind not running in its mode (parked: the board or the band can't carry it) | "VFO: can't copy this channel" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 

@@ -7884,6 +7884,447 @@ static void test_pcm_task(void)
 	sct_dmr_init(&port);
 }
 
+// Speaker handshake guards with pcm_ctl: hold back any second write within PCM_SPK_MIN_MS (back-to-back queued
+// requests or a delayed vocoder callback racing a newly polled request) and answer the held request at the first poll
+// after the window, keep turning away a repeat of the half just answered, and clear pending callback speaker state
+// when pcm_tx switches to/from spk_pull
+static void test_pcm_spk_handshake(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.spk_pull = spk_pull_test;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+
+	// 1. Back-to-back queued requests during spk_feed() (same poll pass / within 5 ms): the second waits, no samples
+	//    pulled, and a repeat of the half just answered is turned away. The first poll after 5 ms answers the
+	//    waiting request; a repeat of that half after it is still turned away
+	m->pcm_tx(true);
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+	chip_spk_request(0x02, 100);
+	chip_spk_request(0x00, 104);
+	sct_dmr_poll(104);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2 && spk_next == AUDIO_BLOCK_SAMPLES);
+	sct_dmr_poll(105);
+	CHECK(nsent == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	chip_spk_request(0x02, 106);
+	sct_dmr_poll(111);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 3);
+	m->pcm_stop();
+
+	// 2. Late first read on a 20 ms stream, polled every 2 ms: 12 and 14 ms late answer all six requests at once;
+	//    20 ms late holds the queued second request for one window, and all six still get their block
+	static const uint32_t late_ms[3] = { 12, 14, 20 };
+	for (int c = 0; c < 3; c++) {
+		sct_dmr_init(&pr);
+		CHECK(m->pcm_start(buf, pcm_cb, NULL));
+		m->pcm_tx(true);
+		nsent = 0;
+		spk_next = 0;
+		sct_dmr_poll(100);
+		nsent = 0;	// the poll's own writes, if any, before the first request
+		for (uint32_t t = 102, i = 0; t <= 220; t += 2) {
+			sct_dmr_poll(t);
+			for (; i < 6 && t == (i == 0 ? 100 + late_ms[c] : 100 + 20 * i); i++)
+				chip_spk_request((i & 1u) ? 0x02 : 0x00, t);
+		}
+		sct_dmr_get_stats(&st);
+		CHECK(nsent == 6 && st.spk_held == (late_ms[c] < 20 ? 0u : 1u));
+		m->pcm_stop();
+	}
+
+	// 3. Back-to-back queued requests during rec_begin() (spk_request path), starting immediately after pcm_stop()
+	//    to verify pcm_switch() clears spk_sent across sessions
+	CHECK(m->rec_begin());
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 202);	// 2 ms after previous session's send at 200: not held after pcm_switch()
+	chip_spk_request(0x02, 203);	// 1 ms after 202 in same session: held
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2 && spk_block_is(0, 0));
+	sct_dmr_poll(207);		// the held request, once the window has passed
+	CHECK(nsent == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	m->rec_end();
+
+	// 4. Delayed vocoder callback calling pcm_send() just before pcm_tx(true) and a queued opposite-half request:
+	//    the queued request is held instead of overwriting the chip's speaker mailbox, and answered after the window
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);
+	chip_mic(-300, 105);
+	sct_dmr_poll(120);
+	sct_dmr_pcm_run();
+	CHECK(nsent == 1 && spk_block_is(0, -300));
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x02, 121);	// already queued from the 120 ms tick; 1 ms after pcm_send()
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 0 && st.spk_held == 1 && spk_next == 0);
+	sct_dmr_poll(125);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+	chip_spk_request(0x00, 140);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 1 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	m->pcm_stop();
+
+	// 5. RX pcm_report() with pcm_ready == true and a request within 5 ms: held, and the block goes out once the window
+	//    has passed
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	mic_run(1000, 200);
+	chip_spk_request(0x00, 200);
+	CHECK(nsent == 1 && spk_block_is(0, 1000));
+	mic_run(2000, 203);
+	chip_spk_request(0x02, 204);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 1);
+	sct_dmr_poll(205);
+	CHECK(nsent == 2 && spk_block_is(1, 2000));
+
+	// 6. RX sct_dmr_pcm_run() answering pcm_want within 5 ms of the previous write: held, pcm_want kept, and the
+	//    block goes out once the window has passed
+	nsent = 0;
+	mic_run(3000, 300);
+	chip_spk_request(0x00, 300);	// step 5 left half 0 expected
+	CHECK(nsent == 1 && spk_block_is(0, 3000));
+	chip_spk_request(0x02, 302);	// sets pcm_want
+	chip_mic(4000, 304);
+	sct_dmr_pcm_run();		// 4 ms after send at 300: held, pcm_want kept, block stays in pcm_ready
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2);
+	sct_dmr_poll(305);		// the window has passed: the block goes on the held request
+	CHECK(nsent == 2 && spk_block_is(1, 4000));
+	mic_run(4500, 315);		// no second write without a new speaker request
+	CHECK(nsent == 2);
+	chip_spk_request(0x00, 320);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 3 && st.spk_held == 2 && spk_block_is(2, 4500));
+	m->pcm_stop();
+
+	// 7. pcm_tx(true) with spk_pull:
+	//    (a) clears abandoned pcm_want and resets spk_half so the opposite half is accepted immediately in TX,
+	//        and leaves no stale pcm_want on return to RX
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);	// sets pcm_want, spk_half = 0
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x02, 120);	// opposite half: accepted immediately without stale-half hold
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 0 && spk_block_is(0, 0));
+	m->pcm_tx(false);
+	nsent = 0;
+	mic_run(5000, 140);		// no stale pcm_want firing without an RX request
+	CHECK(nsent == 0);
+	//    (b) clears stale pcm_ready so the first TX mic block does not falsely increment pcm_spk_lost
+	sct_dmr_get_stats(&st);
+	uint32_t lost0 = st.pcm_spk_lost;
+	m->pcm_tx(true);
+	mic_run(6000, 160);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_spk_lost == lost0);
+	m->pcm_tx(false);
+	//    (c) when pcm_want is false, pcm_tx(true) preserves spk_half so a stale repeat of the answered half is held
+	mic_run(7000, 200);
+	nsent = 0;
+	chip_spk_request(0x00, 200);	// answers half 0, spk_half becomes 1, pcm_want is false
+	CHECK(nsent == 1);
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x00, 220);	// stale repeat of half 0 -> held
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 0 && st.spk_held == 1);
+	chip_spk_request(0x02, 240);	// expected half 1 -> accepted
+	CHECK(nsent == 1);
+	m->pcm_stop();
+
+	// 8. Without pcm_ctl (pcm_play_io playback), the PCM_SPK_MIN_MS guard stays off: a request right after the
+	//    priming block is answered immediately
+	sct_dmr_port_t play_pr = port;
+	play_pr.pcm_rec_io = 0x01;
+	play_pr.pcm_play_io = 0x80;
+	play_pr.pcm_wake = pcm_wake;
+	play_pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&play_pr);
+	sct_dmr_poll(100);
+	nsent = 0;
+	CHECK(m->pcm_start(buf, play_cb, NULL));	// primes at s.now == 100
+	nsent = 0;
+	chip_spk_request(0x00, 101);			// 1 ms after priming block
+	sct_dmr_pcm_run();
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 0 && spk_block_is(0, 500));
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
+static bool pcm_restart_due_in_cb;
+
+static void pcm_cb_restart_check(const int16_t *mic, int16_t *spk, void *ctx)
+{
+	(void)mic;
+	(void)spk;
+	(void)ctx;
+	CHECK(sct_dmr_pcm_busy());
+	for (uint8_t i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_dmr_board_answer(false, 200u);
+	pcm_restart_due_in_cb = sct_dmr_restart_due(200u);
+}
+
+// A chip restart waits for encoder-loopback transmit (s.rec) and an in-flight PCM callback (s.pcm_busy) to end, and
+// PCM reports stop waking the vocoder task while a persistent restart is due (outside pcm_tx)
+static void test_restart_guards(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+	sct_health_t sh;
+
+	// Encoder-loopback transmit holds off a chip restart until rec_end
+	sct_dmr_init(&port);
+	CHECK(m->rec_begin());
+	for (uint8_t i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_dmr_board_answer(false, 100u);
+	CHECK(!sct_dmr_restart_due(100u));
+	m->rec_end();
+	CHECK(sct_dmr_restart_due(100u));
+
+	// An unlocked PCM callback holds off a chip restart until sct_dmr_pcm_run finishes; a live microphone block on
+	// SCT_FAULT_SILENT clears the fault and still wakes the vocoder normally
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_wakes = 0;
+	pcm_restart_due_in_cb = true;
+	CHECK(m->pcm_start(buf, pcm_cb_restart_check, NULL));
+	chip_mic(100, 180u);
+	CHECK(pcm_wakes == 1);
+	sct_dmr_pcm_run();
+	CHECK(!pcm_restart_due_in_cb);
+	CHECK(sct_dmr_restart_due(200u));
+	chip_mic(200, 220u);
+	CHECK(pcm_wakes == 2);
+	CHECK(!sct_dmr_restart_due(220u));
+	sct_dmr_pcm_run();
+	m->pcm_stop();
+
+	// Persistent fault (SCT_FAULT_MODE) with full-duplex PCM: pcm_tx(true) holds off the restart and keeps waking
+	// the vocoder; once pcm_tx(false) allows the restart, mic reports stop waking it without discarding s.pcm_ready
+	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	pcm_wakes = pcm_calls = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	m->pcm_tx(true);
+	CHECK(!sct_dmr_restart_due(2000u));
+	chip_mic(300, 2000u);
+	CHECK(pcm_wakes == 1);
+	sct_dmr_pcm_run();	// leaves s.pcm_ready = true (no spk request yet)
+	CHECK(pcm_calls == 1);
+	m->pcm_tx(false);
+	CHECK(sct_dmr_restart_due(2020u));
+	chip_mic(400, 2020u);
+	sct_dmr_get_stats(&st);
+	CHECK(pcm_wakes == 1 && st.pcm_spk_lost == 0);
+	m->pcm_stop();
+
+	// Persistent fault (SCT_FAULT_MODE) in half-duplex playback: speaker requests stop waking the vocoder while
+	// the restart is due
+	pr = port;
+	pr.pcm_play_io = 0x80;
+	pr.pcm_rec_io = 0x20;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	pcm_wakes = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	CHECK(sct_dmr_restart_due(2000u));
+	chip_spk_request(0x00, 2020u);
+	CHECK(pcm_wakes == 0);
+	m->pcm_stop();
+
+	// A queued vocoder wake does not run the unlocked callback if port->ready() became false (chip reboot started)
+	pr = port;
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_wakes = pcm_calls = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	chip_mic(500, 100u);
+	CHECK(pcm_wakes == 1);
+	booted = false;
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 0 && !sct_dmr_pcm_busy());
+	booted = true;
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
+// Loopback playback recovers on a booted restart (discarding any partial pre-restart block) and clears stale state
+// when the boot, enter, or setup fails, so subsequent play_frame/play_end, rec_begin, pcm_start, and chip_leave work
+static void test_play_restart(void)
+{
+	static const uint8_t io_in[] = { SCT_F_VOCODER_IO_SET, 0x08 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	uint8_t f1[9], f2[9], flen = 0;
+	const uint8_t *blk;
+
+	memset(f1, 0x11, sizeof(f1));
+	memset(f2, 0x22, sizeof(f2));
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+
+	// Booted non-ring loopback playback recovery: partial block dropped, 3 setup packets sent, fresh block plays
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	m->play_frame(f1);
+	nsent = 0;
+	sct_dmr_restarted(true, 100u);
+	CHECK(sct_dmr_playing());
+	CHECK(nsent == 3 && pkt_is(2, SCT_TYPE_CONTROL, io_in, sizeof(io_in)));
+	for (int i = 0; i < 3; i++)
+		m->play_frame(f2);
+	CHECK(nsent == 3);
+	m->play_frame(f2);
+	CHECK(nsent == 4);
+	blk = sent_field(3, SCT_F_CHAN_D, &flen);
+	CHECK(blk != NULL && flen == 36);
+	if (blk != NULL && flen == 36)
+		for (int i = 0; i < 4; i++)
+			CHECK(memcmp(&blk[9 * i], f2, sizeof(f2)) == 0);
+	m->play_end();
+	CHECK(!sct_dmr_playing());
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_stop();
+
+	// Booted non-ring playback with enter/leave hooks: recovery re-enters and play_end leaves cleanly
+	pr.enter = c_enter;
+	pr.leave = c_leave;
+	enters = leaves = 0;
+	enter_ok = true;
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	nsent = 0;
+	sct_dmr_restarted(true, 200u);
+	CHECK(enters == 2 && leaves == 0 && sct_dmr_playing());
+	for (int i = 0; i < 4; i++)
+		m->play_frame(f2);
+	CHECK(nsent == 4);
+	m->play_end();
+	CHECK(!sct_dmr_playing() && leaves == 1);
+
+	// enter_ok = false during booted restart clears playback state and unblocks rec_begin once enter_ok is restored
+	enters = leaves = 0;
+	enter_ok = true;
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	enter_ok = false;
+	sct_dmr_restarted(true, 250u);
+	CHECK(enters == 2 && leaves == 0 && !sct_dmr_playing());
+	enter_ok = true;
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(enters == 3 && leaves == 1);
+
+	// Failed play_loop_setup during booted restart clears playback state and calls chip_leave
+	enters = leaves = 0;
+	enter_ok = true;
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	nsent = 0;
+	bus_refuses = 1;
+	sct_dmr_restarted(true, 280u);
+	bus_refuses = -1;
+	CHECK(enters == 2 && leaves == 1 && !sct_dmr_playing());
+
+	// Unbooted non-ring playback clears playing state and unblocks rec and pcm
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	sct_dmr_restarted(false, 300u);
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_stop();
+
+	// Ring playback: unbooted restart clears playing state; booted restart with failed raw_rx_begin also clears it
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	sct_dmr_restarted(false, 400u);
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
+
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	bus_down = true;
+	sct_dmr_restarted(true, 500u);
+	bus_down = false;
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
+
+	// Failed raw_rx_begin on the second packet (after raw_rx_send succeeded and set play_ring) also clears play state
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	CHECK(m->play_begin());
+	nsent = 0;
+	bus_refuses = 1;
+	sct_dmr_restarted(true, 600u);
+	bus_refuses = -1;
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
+
+	sct_dmr_init(&port);
+}
+
 // A reader stall while the vocoder plays is no fault (its loop-back mode holds the fill pointers); one after is
 static void test_link_play_stall(void)
 {
@@ -8160,6 +8601,9 @@ int main(void)
 	test_pcm_spk();
 	test_pcm_tx();
 	test_pcm_task();
+	test_pcm_spk_handshake();
+	test_restart_guards();
+	test_play_restart();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif

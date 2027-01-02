@@ -257,6 +257,7 @@ key "Copy to VFO", on a press or a hold.
 | Mode, bandwidth, power | Power stays "default" if the channel's is |
 | Tones (FM) | CTCSS or DCS, RX and TX |
 | Color code, timeslot, talk target (DMR) | The talk target is the contact's ID, as a group or private call. A channel with no contact gives what it would send now |
+| NAC, talk group (P25); RAN, rate, group (NXDN); DG-IDs, DN or VW (YSF) | They become the VFO's settings for that mode until the radio restarts. The VFO keeps its own ID |
 
 - The VFO gets what is in effect now, so a temporary change you made on the channel (a bandwidth, a power level, a
   talk target) is copied too.
@@ -264,7 +265,8 @@ key "Copy to VFO", on a press or a hold.
 - Not copied: the RX group list, the privacy key, roaming, the data and emergency settings, and the squelch level.
   The VFO uses the radio's own values for these.
 - A channel the VFO can't hold is refused with a short message and nothing changes: a DMR channel on a radio build
-  whose VFO is FM only (or the other way round), or a frequency outside the radio's bands.
+  whose VFO is FM only (or the other way round), a frequency outside the radio's bands, a trunked or AES channel, or
+  an NXDN channel that scrambles or encrypts ("VFO: can't copy this channel").
 - In the VFO the same key says "Already in VFO".
 
 ### Typing a frequency

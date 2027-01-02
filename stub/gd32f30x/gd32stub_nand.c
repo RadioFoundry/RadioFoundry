@@ -17,6 +17,9 @@ typedef struct {
 	uint32_t mask;
 } pin_t;
 
+// At GD32STUB_BAD_PAGES by the linker script: the host reads it with PEEK
+__attribute__((section(".stub_bad_pages"), used)) volatile uint32_t stubnand_bad_pages = 0;
+
 static pin_t pins[4];		// CS, CLK, IO0, IO1 (the record's order)
 
 static void mode(const pin_t *p, uint32_t m)

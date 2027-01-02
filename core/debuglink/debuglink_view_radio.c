@@ -601,6 +601,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			return DL_ST_OK;
 		case VFO_COPY_NO_MODE:
 		case VFO_COPY_OUT_OF_BAND:
+		case VFO_COPY_KIND:
 			return DL_ST_REFUSED;
 		default:
 			return DL_ST_UNAVAILABLE;	// no VFO in this build, or already in it

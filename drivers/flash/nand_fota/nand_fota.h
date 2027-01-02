@@ -17,7 +17,7 @@
 typedef struct {
 	nand_blocks_t *nb;	// the layer over the FOTA range: its device, logical blocks, map and flags (the board's)
 	uint16_t first;		// the range's first physical block
-	bool (*ready)(void);	// the chip answered at start
+	bool (*ready)(void);	// the range may be used: the chip answered and its bad-block table reads
 	void (*lock)(void);	// the NAND's mutex, taken around each call
 	void (*unlock)(void);
 } nand_fota_t;

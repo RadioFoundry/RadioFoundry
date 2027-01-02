@@ -95,6 +95,12 @@ at every stop (`hear_all_latch` in the view), so a call to any talkgroup is play
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
 the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
 
+The screen follows the stops: while a zone or VFO scan runs and the light is on, the UI task looks for a new one every
+20 ms (`gfx_idle_ms`), not every 100 ms. That wait and the redraw have to fit in a dwell, or the screen skips stops.
+While the scan moves, only a new stop (another channel or frequency) redraws. Other changes, such as the meters, go out
+with the next stop, or after 500 ms when the stops are slower (`gfx_redraw_now`). A scan that holds a signal or pauses
+redraws as usual.
+
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN, YSF) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
 reach the channel that plays it. So before an FM stop holds, the scan checks the zone's digital channels on that
@@ -162,7 +168,10 @@ The UI refuses a trunked channel (P25 or Tier III) and one outside the bands (6.
 watch key or tile doesn't use one it remembers or finds itself: when the last B (or the last A, taken when the radio is
 on the last B) is trunked, outside the bands or can't be read, B is the next channel that can be watched. A mode the
 board can't receive is refused by the radio core, and the watch doesn't start. The panes name the mode and show no tone
-or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call.
+or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call. A Tier III system that starts while
+the watch runs (the debug link's system) ends the watch on the selected channel, as a stop the UI follows: a look at
+the other channel would tune the radio off the system and stop it, and the radio comes back to the selected channel
+when the system stops.
 
 ### 2.2 A second receiver
 
