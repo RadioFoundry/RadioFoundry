@@ -361,6 +361,9 @@ from a file made for a bigger radio. **Write to Radio** then offers **Cut to Fit
 left out, and the editor says how many. **Remove ID Database** clears the database, also one the read skipped or one
 the editor can't read. **Write to Radio** then erases it on the radio, and a new one can be written.
 
+Stopping before the database write begins keeps the radio's existing database. If you stop after it starts replacing
+that database, use **Write to Radio** again to restore the names.
+
 Keep contacts for what you call: your talkgroups and the few people you make private calls to. The codeplug holds at
 most 1024 contacts, and every one is a row in Contacts and the talk target picker. Let the ID database name everyone
 else: a caller who isn't a contact is shown by the database's name for their ID.
