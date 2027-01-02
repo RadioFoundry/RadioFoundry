@@ -36,7 +36,8 @@
 //
 // Build switches, for a target short of room: STUBENG_NO_NOR leaves out XERASE, XPROGRAM, SREAD and SWRITE (a target
 // with an SPI NAND and no SPI NOR flash; it answers them as a target with no SPI flash), STUBENG_LZ4 adds READ's LZ4
-// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine)
+// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine), STUBENG_XPEEK adds
+// PEEK of the external memory, for a host that loses the end of a long reply (docs/spec/stub-gd32f30x.md 5)
 #ifndef STUBENG_H
 #define STUBENG_H
 
@@ -61,7 +62,8 @@ enum { STUB_MEM_INTERNAL = 0, STUB_MEM_SPI = 1 };
 enum {
 	STUB_OP_HELLO		= 0x01,	// -> name[6], ver u8, max payload u16, flash KB u16, security u8, flags u8, app base u32,
 					//    SPI flash size u32, JEDEC ID[3], board id u8, record length u8, record (the echo)
-	STUB_OP_PEEK		= 0x02,	// addr u32, n u16 -> n bytes (internal flash and the target's ranges)
+	STUB_OP_PEEK		= 0x02,	// addr u32, n u16 -> n bytes (internal flash and the target's ranges); with
+					//    STUBENG_XPEEK, a last byte 1 (STUB_MEM_SPI) reads the external memory
 	STUB_OP_SUMS		= 0x07,	// addr u32, count u16 [, mem u8] -> count x (crc32 u32, blank u8) per 4 KB block
 	STUB_OP_READ		= 0x09,	// addr u32, count u8, compress u8 [, mem u8] -> count frames: crc32, method, len u16, data
 	STUB_OP_RESET		= 0x0D,	// magic u32 -> ok, then the target's reset

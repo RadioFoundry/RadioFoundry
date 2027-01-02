@@ -292,6 +292,9 @@ static void test_engine(void)
 	CHECK(program_word(APP, 0x20018000u) == STUB_ST_OK, "the commit word last");
 	// The NAND stubs leave the NOR commands out (STUBENG_NO_NOR) and answer as a stub with no SPI flash
 	uint8_t x[5] = { 1 };
+	// PEEK takes no memory byte here (STUBENG_XPEEK is the GD32F30x stub's)
+	uint8_t xp[7] = { 0, 0, 0, 0, 0, 16, STUB_MEM_SPI };
+	CHECK(request(STUB_OP_PEEK, xp, 7) == STUB_ST_BADARG, "PEEK of the NAND is refused");
 	CHECK(request(STUB_OP_SREAD, x, 1) == STUB_ST_BADARG && request(STUB_OP_XERASE, x, 5) == STUB_ST_BADOP &&
 	      request(STUB_OP_XPROGRAM, x, 5) == STUB_ST_BADOP, "SREAD BADARG, XERASE and XPROGRAM BADOP");
 	CHECK(program_word(0x080FF004u, 0) == STUB_ST_REFUSED, "and no program outside the commit sector after it");

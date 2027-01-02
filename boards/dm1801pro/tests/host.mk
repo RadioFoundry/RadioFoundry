@@ -20,7 +20,15 @@ TESTS   += dm1801proRxExtTest
 dm1801proRxExtTest: $(HERE)dm1801proRxExtTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
 
-run-boards:: dm1801proPinsTest dm1801proPowerTest dm1801proRxExtTest
+# The DM-1801 Pro's BK4829 setup (DMR words, no air overrides)
+TESTS   += dm1801proRfchipTest
+DM1801PRO_RF := $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4829/bk4829_setup.c \
+	$(ROOT)/drivers/rf/rfbus/rfbus.c $(ROOT)/drivers/rf/subaudio/subaudio.c
+dm1801proRfchipTest: $(HERE)dm1801proRfchipTest.c $(HERE)../rfchip_dm1801pro.c $(DM1801PRO_RF) rfbus_fake.c rfbus_fake.h
+	$(CC) $(CFLAGS) -I. -DCONFIG_AIR=1 -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: dm1801proPinsTest dm1801proPowerTest dm1801proRxExtTest dm1801proRfchipTest
 	./dm1801proPinsTest
 	./dm1801proPowerTest
 	./dm1801proRxExtTest
+	./dm1801proRfchipTest

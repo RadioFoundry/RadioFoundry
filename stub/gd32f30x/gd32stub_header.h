@@ -15,9 +15,13 @@
 #define GD32STUB_HDR_LAYOUT	1u
 #define GD32STUB_HDR_SIZE	16u
 
-// The stub's version, in the header and in HELLO. 1: the first, with the shared engine's CONFIG and the FWDGT feed
-#define GD32STUB_VERSION		1u
+// The stub's version, in the header and in HELLO. 1: the first, with the shared engine's CONFIG and the FWDGT feed.
+// 2: PEEK of the NAND (STUBENG_XPEEK) and the count at GD32STUB_BAD_PAGES
+#define GD32STUB_VERSION		2u
 #define GD32STUB_FLAG_FEEDS_FWDGT	0x00000001u	// feeds the free watchdog in every loop that can take time
+
+// u32, little endian: NAND page reads with more bit errors than the chip's ECC corrects, since the stub started
+#define GD32STUB_BAD_PAGES	0x20000020u
 
 #define GD32STUB_RUN_ADDR	0x20000000u	// the link address: RadioFoundry copies the image here before the jump
 #define GD32STUB_IMAGE_MAX	(8u * 1024u)	// gd32stub.ld refuses a bigger image
