@@ -1875,6 +1875,23 @@ static void test_hib_wake_fails(void)
 	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && ms.wake != 0 && ms.st.foreign > 0, "still on it for the wake (wake %u)",
 	      ms.wake);
 	t3_ms_cancel(&ms, T);
+	// PTT just as a pass tunes back to it: the wake waits out the settle there, as for any retune
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + T3_HIB_PARK_MS + 300);
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == RX(OTHER_LCN), "on the pass");
+	for (int i = 0; i < 2000 && tuned.chan.rx_hz != RX(TSCC_LCN); i++) {
+		T += 5;
+		poll_all(&ms);
+	}
+	uint32_t back = T;
+	nwake = 0;
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && t3_ms_request(&ms, T, TG_A, true, false), "back on it: request");
+	for (int i = 0; i < 400 && nwake == 0; i++) {
+		T += 5;
+		poll_all(&ms);
+	}
+	CHECK(nwake == 1 && T - back >= T3_SETTLE_MS, "woken after the settle (%u ms)", (unsigned)(T - back));
+	t3_ms_cancel(&ms, T);
 	// ... nor does it with the last PDU damaged (unverified: the wake answers none)
 	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
 	quiet(&ms, T3_NOSIG_MS + 300);
@@ -2160,18 +2177,23 @@ static void test_may_deregister(void)
 	quiet(&ms, T3_NOSIG_MS + 300);
 	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && tuned.chan.rx_hz == RX(TSCC_LCN), "walking, the first");
 	nwake = 0;
-	for (int i = 0; i < 3000 && tuned.chan.rx_hz != RX(OTHER_LCN); i++) {
-		quiet(&ms, 10);
+	// (5 ms steps: the settle on the second is checked to the poll)
+	for (int i = 0; i < 6000 && tuned.chan.rx_hz != RX(OTHER_LCN); i++) {
+		T += 5;
+		poll_all(&ms);
 		if (ms.wake == 2) {	// sent: the channel busy
 			t3_ms_woke(&ms, T, T3_WAKE_BUSY);
 		}
 	}
 	CHECK(tuned.chan.rx_hz == RX(OTHER_LCN) && ms.cold == 2, "busy throughout: the second (cold %u)", ms.cold);
+	uint32_t at_b = T;
 	int wakes = nwake;
-	for (int i = 0; i < 300 && nwake == wakes; i++) {
-		quiet(&ms, 10);
+	for (int i = 0; i < 2000 && nwake == wakes; i++) {
+		T += 5;
+		poll_all(&ms);
 	}
 	CHECK(nwake > wakes && tuned.chan.rx_hz == RX(OTHER_LCN), "woken there");
+	CHECK(T - at_b >= T3_SETTLE_MS, "after the settle there (%u ms)", (unsigned)(T - at_b));
 	uint8_t left = ms.cold_left;
 	ms.hib_known = false;
 	t3_ms_wake_site(&ms, T);

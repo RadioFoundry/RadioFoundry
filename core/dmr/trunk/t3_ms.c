@@ -3279,7 +3279,9 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 		if (ms->tuned.rx_hz != ms->tscc.rx_hz) {
 			tune(ms, now, &ms->tscc, 0, false);	// on another candidate's pass: back to it
 			ms->hib_away = true;
-			ms->wake_ms = now + T3_SETTLE_MS;
+		}
+		if (before(now, ms->tuned_ms + T3_SETTLE_MS)) {
+			ms->wake_ms = ms->tuned_ms + T3_SETTLE_MS;	// listen before talk on it, not the last channel (a walk's too)
 		}
 	}
 	if (!before(now, ms->ax.tc_deadline)) {
