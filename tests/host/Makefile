@@ -862,14 +862,15 @@ at1846sTest: at1846sTest.c $(ROOT)/drivers/rf/at1846s/at1846s.c $(ROOT)/drivers/
 subaudioTest: subaudioTest.c $(SUBAUDIO) $(ROOT)/drivers/rf/subaudio/subaudio.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ subaudioTest.c $(SUBAUDIO)
 
-# The QA4818-class transceiver: pure helpers and register sequences on a fake bus
-TESTS   += qa4818Test
+# The FD6818 family's transceiver and LO jobs: pure helpers and register sequences on a fake bus
+TESTS   += fd6818JobTest
+FD6818_IO := $(ROOT)/drivers/rf/fd6818/fd6818_io.c
 
-qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/qa4818/qa4818.h \
-            $(ROOT)/drivers/rf/superhet/superhet.h $(RFBUS) $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(RFBUS) $(SUBAUDIO)
+fd6818JobTest: fd6818JobTest.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(ROOT)/drivers/rf/fd6818/fd6818_job.h \
+            $(ROOT)/drivers/rf/fd6818/fd6818_io.h $(FD6818_IO) $(ROOT)/drivers/rf/superhet/superhet.h $(RFBUS) $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818JobTest.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
-# The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
+# The WX4818N-class transceiver: the bus's two address formats, the probe beside the 0x7813 part's, pure helpers and
 # register sequences on a fake bus
 TESTS   += wx4818nTest rssiCalTest
 rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
@@ -877,15 +878,15 @@ rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/driver
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
-             $(ROOT)/drivers/rf/qa4818/qa4818.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/qa4818/qa4818.c \
-		$(RFBUS) $(SUBAUDIO)
+             $(ROOT)/drivers/rf/fd6818/fd6818_job.c $(FD6818_IO) $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/fd6818/fd6818_job.c \
+		$(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
+run-rf: at1846sTest subaudioTest fd6818JobTest wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
-	./qa4818Test
+	./fd6818JobTest
 	./wx4818nTest
 	./rssiCalTest
 .PHONY: run-rf
@@ -1603,7 +1604,7 @@ run-f4stub: f4stubTest f4stubSim
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 # The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
-GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4 -DSTUBENG_XPEEK -DSTUBNAND_COUNT_BAD
 GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/gd32f30x/gd32stub_board.c \
 	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
 GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h \
@@ -1622,7 +1623,7 @@ run: run-gd32stub
 # cache read, the ID
 TESTS   += stubnandTest
 stubnandTest: stubnandTest.c stubnand_sim.c stubnand_sim.h $(ROOT)/stub/common/stubnand.c $(ROOT)/stub/common/stubnand.h
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
+	$(CC) $(CFLAGS) -DSTUBNAND_COUNT_BAD -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
 
 run: run-stubnand
 run-stubnand: stubnandTest
@@ -1726,10 +1727,10 @@ run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxLargeTest bootGfxNoBatt
 # column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder
 # (modem-hrc7000.md)
 HRC7    := $(ROOT)/drivers/modem/hrc7000
-TESTS   += fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
+TESTS   += bk48xxTest st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
 
-fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(SUBAUDIO)
+bk48xxTest: bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk48xx/bk48xx.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(ROOT)/drivers/rf/bk4819/bk4819_setup.h $(ROOT)/drivers/rf/bk4829/bk4829_setup.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(SUBAUDIO)
 
 st7567Test: st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c $(ROOT)/drivers/display/st7567/st7567.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c
@@ -1810,7 +1811,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c
 
 run: run-drivers
-run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
+run-drivers: bk48xxTest st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
              lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test hrc7000AirPcmTest
 	./ili9341Test
 	./hrc7000BsTest
@@ -1818,7 +1819,7 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./hrc7000DmrTestSplit
 	./lis3dhTest
 	./rda5807mTest
-	./fd6818Test
+	./bk48xxTest
 	./st7567Test
 	./st7735Test
 	./st7789Test
@@ -1840,7 +1841,7 @@ TESTS   += bk4819Test
 TESTS   += at1141Test
 
 # The FD6818 in a superhet (main transceiver and LO, also the 0x7813 LO): words and write orders
-TESTS   += fd6818shTest
+TESTS   += fd6818Test
 
 # The superhet chip ops each of those drivers provides: filled in, and the same writes as the driver's own calls
 TESTS   += superhetTest
@@ -1854,24 +1855,24 @@ TESTS   += rfbusI2cTest
 rfbusI2cTest: rfbusI2cTest.c $(ROOT)/drivers/rf/rfbus/rfbus_i2c.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus_i2c.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ rfbusI2cTest.c $(ROOT)/drivers/rf/rfbus/rfbus_i2c.c $(RFBUS)
 
-fd6818shTest: fd6818shTest.c $(ROOT)/drivers/rf/fd6818/fd6818sh.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818sh.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818shTest.c $(ROOT)/drivers/rf/fd6818/fd6818sh.c $(RFBUS) $(SUBAUDIO)
+fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(FD6818_IO) $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(FD6818_IO) $(RFBUS) $(SUBAUDIO)
 
 at1141Test: at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) $(ROOT)/drivers/rf/at1141/at1141.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) -lm
 
-SUPERHET_SRC := $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
-	$(ROOT)/drivers/rf/fd6818/fd6818sh.c $(ROOT)/drivers/rf/fd6818/fd6818sh_superhet.c \
+SUPERHET_SRC := $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
+	$(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/fd6818/fd6818_superhet.c $(FD6818_IO) \
 	$(ROOT)/drivers/rf/at1141/at1141.c $(ROOT)/drivers/rf/at1141/at1141_superhet.c $(RFBUS) $(SUBAUDIO)
 superhetTest: superhetTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superhet/superhet.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ superhetTest.c $(SUPERHET_SRC) -lm
 
 superhetChipsTest: superhetChipsTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superhet/superhet_chips.c \
-		$(ROOT)/drivers/rf/superhet/superhet_chips.h $(ROOT)/drivers/rf/superhet/superhet.h
+		$(ROOT)/drivers/rf/superhet/superhet_chips.h $(ROOT)/drivers/rf/superhet/superhet.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ superhetChipsTest.c $(ROOT)/drivers/rf/superhet/superhet_chips.c $(SUPERHET_SRC) -lm
 
-bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(RFBUS) $(SUBAUDIO)
+bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(SUBAUDIO)
 
 # The HR_C7000 clock arithmetic (platform/hrc7000/clock_math.h): the PLL words, UART divisor, bit-bang phase length
 TESTS   += hrc7000ClockTest
@@ -1941,12 +1942,12 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000CodecSlotTest.c
 
 run: run-platform
-run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
+run-platform: bk4819Test at1141Test fd6818Test superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
 		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest timeFoldTest \
 		div64Test rfbus3wTest
 	./bk4819Test
 	./at1141Test
-	./fd6818shTest
+	./fd6818Test
 	./superhetTest
 	./superhetChipsTest
 	./rfbusI2cTest
