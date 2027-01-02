@@ -238,6 +238,18 @@ Received audio follows the volume knob. `tools/usrp_client.py` is a small test p
 
 Which radios can transmit FM this way is in the [Radio reference](23-radios.md); on the others USRP carries DMR only.
 
+## Transmitting from a browser microphone
+
+Install [RigBridge](../../tools/rigbridge/README.md) on the computer connected to the radio by USB.
+Close the direct radio page and open the RigBridge address in your browser. The first connected tab controls
+the radio. Other tabs can listen.
+
+Select **Listen** for receive audio. The **Listen level** meter shows the incoming radio audio before the browser playback
+volume is applied. To send your voice, hold **Browser mic PTT** or Space and allow microphone
+access. The PTT button shows the elapsed transmit time as `mm:ss`. The PTT key in the radio drawing does not send
+browser audio. Check the microphone meter and the radio's **TRANSMITTING** indicator. Release to stop. After a
+connection loss, press again to transmit.
+
 ## Programming over the network
 
 The radio runs a TFTP server at its address. Any TFTP client works:

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Python build and cache output
+*.egg-info/
+__pycache__/
+*.py[cod]
