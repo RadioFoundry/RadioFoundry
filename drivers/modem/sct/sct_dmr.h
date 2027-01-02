@@ -204,7 +204,7 @@ typedef struct {
 				// (a few at an over's end are normal: the callback is held through the tail)
 	uint32_t pcm_stalls;	// the stream set up or primed again: nothing from it for PCM_STALL_MS
 	uint32_t spk_stalls;	// the board's speaker feed (spk_pull) switched on again: no block taken for SCT_DMR_SPK_STALL_MS
-	uint32_t spk_held;	// ... speaker requests that took none: the chip still held one, or named the other half
+	uint32_t spk_held;	// ... speaker requests that took none: wrong half or chip held one (spk_pull), or within PCM_SPK_MIN_MS
 	uint32_t spk_setups;	// ... a stall that outlasted SCT_DMR_SPK_SWITCHES switches: the stream set up again
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
@@ -333,10 +333,12 @@ bool sct_dmr_call_option(uint8_t byte, uint8_t *value, bool write);
 void sct_dmr_get_stats(sct_dmr_stats_t *out);
 // The chip's health (sct_health.h): the engine counts its answers and the requests it left unanswered (WORK_MODE, a
 // board's field, a transmission without a packet back) and finds a fault there or in a start the chip didn't take.
-// The board's modem task asks sct_dmr_restart_due on each pass (true: a fault, its back-off over, no transmission
-// under way), then resets and boots the chip without the engine's lock held and calls sct_dmr_restarted with the
-// boot's result. The engine then starts again as it was (its configuration and slot lock), if it was started; the
-// stack's filters are kept in the engine and need nothing. hal_dmr_modem_t.health says fault and recovers to the core
+// The board's modem task asks sct_dmr_restart_due on each pass (true: a fault, its back-off over, no DMR, PCM, or
+// encoder-loopback transmission under way, and no unlocked PCM callback in flight), then resets and boots the chip
+// without the engine's lock held and calls sct_dmr_restarted with the boot's result. While a restart is due for an
+// open PCM stream (outside pcm_tx), PCM reports stop waking the vocoder task. The engine then starts again as it was
+// (its configuration and slot lock), if it was started; the stack's filters are kept in the engine and need nothing.
+// hal_dmr_modem_t.health says fault and recovers to the core
 bool sct_dmr_restart_due(uint32_t now_ms);
 void sct_dmr_restarted(bool booted, uint32_t now_ms);
 void sct_dmr_get_health(sct_health_t *out);

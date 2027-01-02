@@ -24,9 +24,10 @@ BUILD ?= $(ROOT)/build/stub-gd32f30x
 # Link-time optimization across the engine's ops and the port's callbacks, as the STM32F4 stub
 # GCC 15's CRC tables cost flash, as in the firmware (../../Makefile NO_CRC_OPT); older GCC rejects the option
 NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
-# SPI NAND only, no SPI NOR flash: the engine without its NOR commands, which makes room for LZ4 on READ (stubeng.h).
+# SPI NAND only, no SPI NOR flash: the engine without its NOR commands, which makes room for LZ4 on READ,
+# PEEK of the NAND (stubeng.h) and the count of pages whose ECC failed (stubnand.h).
 # tests/host/Makefile builds the engine with the same switches
-ENGINE_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+ENGINE_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4 -DSTUBENG_XPEEK -DSTUBNAND_COUNT_BAD
 CFLAGS := $(ENGINE_OPTS) -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
 	-fdata-sections -fno-common -DFMC_MS=stub_ms -DFMC_POLL=usb_poll -Wall -Wextra -Wshadow -Wstrict-prototypes \
 	-I. -I../common -I$(ROOT)/core -I$(ROOT)/platform/gd32f30x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
