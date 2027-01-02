@@ -55,7 +55,8 @@ Power levels use the radio's factory calibration. Use the lowest power that reac
 
 ## Backlight
 
-**Settings > Display > Brightness** sets the backlight level. Quick settings has it too (**\***, **9**).
+**Settings > Display > Brightness** sets the backlight level. Quick settings has it too (**\***, **9**). The boot
+screen comes on at 50 % and changes to the set level once the radio has read its settings.
 On some radios a dimmed screen goes to full brightness while transmitting or receiving a signal, to keep the
 backlight out of the audio, and returns to its set level when idle. Key beeps leave the brightness as set.
 
