@@ -68,14 +68,19 @@
 // Timers and limits (TS 102 361-4 Annex A ranges in the comments). Fixed, but for the few t3_cfg_t overrides
 // (T_Awake, T_ALS, T_ALS_E, the Vote Now sample)
 #define T3_AWAKE_MS		2000	// T_Awake, 0.1-60 s: power save, awake this long after traffic for the radio
-#define T3_NOSIG_MS		5000	// T_Nosig, 1-15 s: no valid TSCC PDU this long, hunt again
+#define T3_NOSIG_MS		10000	// T_Nosig, 1-15 s: rides out a site stopping its carrier for a CW ID
 #define T3_DWELL_MS		700	// hunting: time on a candidate (12 TSCC slots and two short LCs)
 #define T3_OTHER_MS		10000	// hunting: another system heard this recently is shown (t3_ms_other)
 #define T3_OTHER_FID_N		2	// hunting: CSBKs with a good CRC and the same nonzero FID that name a non-ETSI system
 #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
 #define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
-#define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest
+// The overall payload call timers' own values, for a field CallTimer_Parms gives as 0 or a site that sends none
+// (6.6.2.3.2.9 c, 7.2.19.2): T_MS-MS_TIMER, T_MS-LINE_TIMER (a gateway's call), T_EMERG_TIMER, T_PACKET_TIMER
+#define T3_CALL_MAX_MS		300000
+#define T3_LINE_MAX_MS		600000
+#define T3_EMERG_MAX_MS		300000
+#define T3_PACKET_MAX_MS	300000
 #define T3_REGRANT_MS		2000	// a call just left isn't followed again this soon
 #define T3_DATA_LINGER_MS	3000	// the radio's data item went through: a reply may come this long before it leaves
 #define T3_PROTECT_ONE_MS	1000	// EN_PTT_ONE_MS for another radio holds PTT off this long after the last one
@@ -91,6 +96,7 @@
 #define T3_NRAND_NR		6	// random access tries, a request
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
+#define T3_DISCON_WAIT_MS	10000	// the longest P_MAINT waits for another party's over to end: then back quietly
 #define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
@@ -241,22 +247,38 @@ typedef enum {
 } t3_res_t;
 
 typedef enum { T3_AX_IDLE, T3_AX_WAIT_SLOT, T3_AX_WAIT_RESP, T3_AX_ACKED } t3_ax_state_t;
+// The telephone call (t3_ms_t.tel). Its phase: none (a call followed, or none: the number is the last call's); the
+// radio's request through the gateway out (the digits staged with it go when the gateway asks); the line paging the
+// radio (the caller's number, if it came, with it); the request ended unanswered (the gateway's late ask for its
+// digits, T3_REPEAT_MS on, isn't a call from the line)
+typedef enum { T3_TEL_NONE, T3_TEL_DIALING, T3_TEL_RINGING, T3_TEL_ENDED } t3_tel_phase_t;
+typedef struct {
+	uint8_t phase;		// t3_tel_phase_t
+	uint8_t kind;		// the Service_Kind its ask for the digits names (DIALING, ENDED)
+	uint8_t n;		// the number's digits: those dialed, or the caller's (CLI); 0 none known
+	uint8_t bcd[T3_DIAL_MAX / 2];
+	uint32_t gw;		// the gateway, aligned (t3_ms_gw_aligned)
+	uint32_t until;		// ENDED: when its late asks stop being its own
+} t3_tel_t;
 
 // The call being followed (or last followed), for the UI and the debug view
+// Words, then the channel, then bytes: no padding between them (two copies in t3_ms_t)
 typedef struct {
-	uint8_t op;		// the grant's opcode
 	uint32_t dst;
 	uint32_t src;
+	uint32_t start_ms;
+	uint32_t limit_ms;	// its call timer (t3_ms_call_limit) at the grant; 0: infinity
+	uint32_t als_end;
+	t3_chan_t chan;
+	uint8_t op;		// the grant's opcode
+	uint8_t slot;
 	bool group;
 	bool emergency;
-	t3_chan_t chan;
-	uint8_t slot;
-	uint32_t start_ms;
 	bool ours;		// the radio asked for it (it may talk at once, and ends it with P_MAINT)
+	bool phone;		// a telephone call: individual voice with a telephone gateway at either end (t3_is_phone_gw)
 	bool data;		// a packet data call (PD_GRANT, TD_GRANT): the data service has the slot, PTT doesn't
 	bool als;		// an Ambient Listening call to the radio: it transmits until als_end (6.6.2.6.3)
 	bool als_ours;		// an Ambient Listening call the radio asked for: it listens
-	uint32_t als_end;
 	bool cli;		// a gateway's call whose caller's number (t3_ms_t.cli) came just before it (figure 6.45)
 } t3_call_t;
 
@@ -339,6 +361,9 @@ typedef struct {
 	uint32_t last_valid_ms;	// last PDU from our system on the TSCC
 	uint32_t lent_ms;	// last P_SYS_Parms "composite" while camped (0: none since the TSCC was heard)
 	uint32_t last_act_ms;	// last activity on the followed slot
+	// The site's call timers (CallTimer_Parms, 7.2.19.2) as their annex A tokens; 0: the radio's own (T3_*_MAX_MS)
+	uint16_t tok_emerg, tok_msms, tok_line;
+	uint8_t tok_packet;
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
@@ -401,6 +426,11 @@ typedef struct {
 	// Access (CONFIG_DMR_TRUNK_TX)
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
+#if CONFIG_DMR_TRUNK_GW
+	// The telephone call: the one call through a dialing gateway (PSTN, PABX, line, dispatcher; t3_dial_gw) the radio
+	// asks for, rings with or follows, and its number. One record, one deadline (docs/spec/dmr-trunking.md 7.6)
+	t3_tel_t tel;
+#endif
 	struct {
 		t3_ax_state_t state;
 		t3_svc_t svc;
@@ -429,9 +459,11 @@ typedef struct {
 		bool rejecting;		// C_RAND Answer Call with ACCEPT = 1
 		bool answering;		// FOACSU answer awaiting the caller's private voice grant
 		bool alerting;		// the called user is ringing during individual voice setup
+		bool rang;		// it rang during this request: kept after it ends, so a timeout reads "not answered"
 		bool als;		// T3_SVC_IND_VOICE: Ambient Listening asked for
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)
+		bool hang_up;		// with resume: the call ended meanwhile (t3_ms_end_call), so ended once back
 	} ax;
 	// The last status heard for the radio, from a C_AHOY to it or to a talkgroup it listens to (6.6.6)
 	struct {
@@ -504,6 +536,7 @@ typedef struct {
 		bool udt;		// burst is a UDT header with up[] as its nblocks blocks (the short data upload)
 		uint8_t nblocks;
 		uint8_t burst[T3_CSBK_BYTES];
+		uint16_t held;		// (now >> 6) | 1 since P_MAINT waits for another party's over, else 0
 	} tx;
 	uint32_t talk_id;		// set by t3_ms_request: the last target, for a user's PTT in the hang time
 	uint16_t reg_area;		// the registration record: MODEL, NET and the SYS_AREA bits of SITE (reg T3_REG_OK)
@@ -512,6 +545,7 @@ typedef struct {
 	uint8_t reg_tgs;
 	bool reg_single;	// the registration carried one talkgroup (6.4.4.1.13.1): its answer says whether it was taken
 	uint8_t reg_tg_ok;
+	bool reg_held;		// the TSCC holds a record of the radio (Reg_Accepted, not since dropped): one to de-register
 	t3_adj_t adj[T3_ADJ_MAX];
 	uint8_t nadj;
 	uint8_t adj_next;		// the entry a new site replaces when full
@@ -551,6 +585,10 @@ void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);
+// The overall payload call timer for the call in ms->call, in ms (0: infinity): the site's or the radio's own
+uint32_t t3_ms_call_limit(const t3_ms_t *ms);
+// The call followed is past its call timer: the radio's own over in it ends (6.6.2.3.2.9 c)
+bool t3_ms_call_over(const t3_ms_t *ms, uint32_t now);
 void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over
@@ -577,6 +615,8 @@ bool t3_ms_may_request(const t3_ms_t *ms);
 bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group);
 // A gateway's ID in its granted form (PSTNDI+n as PSTNI+n, DISPATDI, IPDI): a grant to either answers a call to it
 uint32_t t3_ms_gw_aligned(uint32_t id);
+// One party: a gateway's aligned and offset timing IDs are the same gateway (6.6.1.6.1); any other ID only itself
+bool t3_ms_same_party(uint32_t a, uint32_t b);
 // Stunned (6.4.9) or not: the radio core keeps it across a restart of the engine and gives it back after t3_ms_start
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned);
 void t3_ms_set_killed(t3_ms_t *ms, bool killed);
@@ -634,8 +674,14 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now);
 // Register now, whatever the wait after a failed attempt (PTT while registration is needed: the radio can't call until
 // registered, 6.4.3). True when a registration started
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now);
-// De-register when registered (the debug link's DEREG). True when a de-registration started
+// A de-registration may go out (6.4.6): a registration this engine sent was accepted and holds, the system isn't
+// listen only, and the radio is on the TSCC or on a call it can leave for it. A stunned radio still may (6.4.9.0)
+bool t3_ms_may_deregister(const t3_ms_t *ms);
+// De-register (power off, leaving the system, the debug link's DEREG) when t3_ms_may_deregister. From a call, its
+// disconnect goes first when one is owed. True when a de-registration started; t3_ms_deregistering until the answer
+// (no registration until t3_ms_start) or T_Dereg (the radio registers again if it stays: the caller stops the engine)
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
+bool t3_ms_deregistering(const t3_ms_t *ms);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once
 // they have stayed T3_REG_TG_DELAY_MS. Otherwise nothing: the new ones are followed and talked to at once
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now);

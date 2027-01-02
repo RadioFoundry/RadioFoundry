@@ -215,6 +215,7 @@ bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 	{ (void)c; (void)key; (void)buf; (void)max; return -1; }
 uint8_t codeplug_kv_serial(void) { return 0; }
+uint8_t codeplug_kv_area_serial(void) { return 0; }
 bool codeplug_contact(uint16_t index, contact_t *out) { (void)index; (void)out; return false; }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out) { (void)id; (void)group; (void)out; return false; }

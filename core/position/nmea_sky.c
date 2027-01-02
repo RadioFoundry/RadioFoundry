@@ -57,6 +57,13 @@ static uint32_t num_or(const char *s, uint8_t n, uint32_t none)
 	return nmea_number(s, n, 0, &v) ? v : none;
 }
 
+// The talker's rounds list this satellite: its own system's, a GN talker's any, and those of a receiver that puts another
+// system's satellites in them (GLONASS 65-96 in GPGSV)
+static bool in_round(const nmea_sky_t *k, uint8_t talker, const sky_sat_t *s)
+{
+	return talker == SYS_ALL || s->sys == talker || k->by[s->sys] == talker;
+}
+
 static void gsv(nmea_sky_t *k, uint8_t talker, const char **f, const uint8_t *fl, uint8_t nf)
 {
 	uint32_t total = num_or(f[1], fl[1], 0), msg = num_or(f[2], fl[2], 0);
@@ -72,8 +79,11 @@ static void gsv(nmea_sky_t *k, uint8_t talker, const char **f, const uint8_t *fl
 		}
 	}
 	if (msg == 1) {
+		for (uint8_t y = 0; y < SKY_SYS_COUNT; y++) {
+			k->missed[y]++;		// 0 again below for the systems this round lists
+		}
 		for (uint8_t i = 0; i < k->n; i++) {
-			if (talker == SYS_ALL || k->sat[i].sys == talker) {
+			if (in_round(k, talker, &k->sat[i])) {
 				k->sat[i].seen = 0;
 			}
 		}
@@ -83,6 +93,8 @@ static void gsv(nmea_sky_t *k, uint8_t talker, const char **f, const uint8_t *fl
 		if (!sat_id(talker, num_or(f[g], fl[g], 0), &sys, &num)) {
 			continue;
 		}
+		k->by[sys] = talker;
+		k->missed[sys] = 0;
 		uint8_t i = 0;
 		while (i < k->n && !(k->sat[i].sys == sys && k->sat[i].num == num)) {
 			i++;
@@ -104,10 +116,14 @@ static void gsv(nmea_sky_t *k, uint8_t talker, const char **f, const uint8_t *fl
 		s->az2 = az > 359u ? SKY_AZ_NONE : az / 2u;
 		s->snr = snr > 63u ? 63u : snr;
 	}
-	if (msg == total) {	// the round is over: drop what it didn't mention
+	if (msg == total) {
+		// The round is over: drop what it didn't mention, and the satellites of a system long without a round. A
+		// receiver set to fewer systems just stops sending the others' rounds, so nothing else would drop those (16 s
+		// with one system left, less with more)
 		uint8_t j = 0;
 		for (uint8_t i = 0; i < k->n; i++) {
-			if (k->sat[i].seen || (talker != SYS_ALL && k->sat[i].sys != talker)) {
+			if (k->missed[k->sat[i].sys] < SKY_ROUNDS_GONE &&
+			    (k->sat[i].seen || !in_round(k, talker, &k->sat[i]))) {
 				k->sat[j++] = k->sat[i];
 			}
 		}

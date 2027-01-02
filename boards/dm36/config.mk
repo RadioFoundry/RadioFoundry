@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 include boards/dm32/config.mk
-# No GPS leaves room for French, which the shared settings leave out
-MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP))
+# No GPS leaves room for French, which the shared settings leave out; beside it trunked telephone calls don't fit, so
+# the maximal build turns those off (the default has them)
+MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP)) DMR_TRUNK_GW
+MAXIMAL_VARS += CONFIG_DMR_TRUNK_GW=n
+# The TFTP server (codeplug and ID database files over PPP) is off, and stays out of the maximal build: the app region
+# had no room left beside the rest. The codeplug and the ID database still go in over the serial host link
+CONFIG_TFTP ?= n
+MAXIMAL_SKIP += TFTP TFTP_IDDB
 MAXIMAL_SKIP += BT # only the module probe is implemented
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot

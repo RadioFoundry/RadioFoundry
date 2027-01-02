@@ -4688,13 +4688,13 @@
      "mem": "nand",
      "start": 0,
      "end": 131072,
-     "what": "the stock firmware's bad-block table in physical block 0 (hardware-db25d.md 6.5; its place inferred from the shared stock NAND driver)"
+     "what": "the factory block map in physical block 0, where present (hardware-db25d.md 6.5)"
     },
     {
      "mem": "nand",
      "start": 2621440,
      "end": 3014656,
-     "what": "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, block 21 with no bad block below it, one up for each (hardware-db25d.md 6, 6.5; remapped by the stock bad-block table, inferred from the shared driver)"
+     "what": "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, block 20 without the factory block map, block 21 with it and no bad block below, one up for each (hardware-db25d.md 6, 6.5)"
     },
     {
      "mem": "nand",

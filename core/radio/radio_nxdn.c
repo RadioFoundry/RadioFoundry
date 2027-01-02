@@ -314,6 +314,25 @@ bool radio_nxdn_in_force(radio_nxdn_settings_t *out)
 	return true;
 }
 
+bool radio_nxdn_vfo_can(const channel_t *ch, uint16_t number)
+{
+	nxdn_conv_cfg_t cc;
+
+	return number == 0 || !nxdn_conv_load(number, ch, &cc) || cc.tx_cipher == NXDN_CIPHER_NONE;
+}
+
+void radio_nxdn_vfo_copy(const channel_t *ch, uint16_t number)
+{
+	nxdn_engine_cfg_t c;
+	uint16_t unit_id = set.unit_id;
+	bool emergency = set.emergency;
+
+	params(ch, number, &c);
+	cfg_settings(&c, &set);
+	set.unit_id = unit_id;	// the VFO keeps its own ID and emergency bit
+	set.emergency = emergency;
+}
+
 // What the screen shows of the parameters: the RANs, the rate and what PTT calls. Those in force while the engine runs
 // (a stored channel's own), else the settings
 static void settings_view(radio_nxdn_view_t *n)
@@ -376,10 +395,16 @@ static bool nxdn_no_tx(void)
 
 static bool nxdn_tx_prepare(void)
 {
-	if (eng == NULL || !nxdn_engine_tx_prepare(eng))
+	if (eng == NULL)
 		return false;
-	if (!voice_tx(true))
+	if (!voice_tx(true)) {
 		stats.modem_refused++;
+		return false;
+	}
+	if (!nxdn_engine_tx_prepare(eng)) {
+		voice_tx(false);
+		return false;
+	}
 	return true;
 }
 

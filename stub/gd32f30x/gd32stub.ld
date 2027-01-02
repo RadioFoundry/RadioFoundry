@@ -25,6 +25,9 @@ SECTIONS
 		. = 0x10;
 		_stub_header = .;
 		KEEP(*(.stub_header))
+		/* The count of NAND pages whose ECC failed, read by the host with PEEK (GD32STUB_BAD_PAGES) */
+		_stub_bad_pages = .;
+		KEEP(*(.stub_bad_pages))
 		*(.text) *(.text*)
 		*(.rodata) *(.rodata*)
 		*(.data) *(.data*)
@@ -44,6 +47,7 @@ SECTIONS
 	/DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) }
 
 	ASSERT(_stub_header == ORIGIN(RAM) + 0x10, "the image header is not at offset 0x10")
+	ASSERT(_stub_bad_pages == ORIGIN(RAM) + 0x20, "the bad page count is not at offset 0x20 (GD32STUB_BAD_PAGES)")
 	ASSERT(_image_end - ORIGIN(RAM) <= _image_max, "the stub image is over 8 KB (GD32STUB_IMAGE_MAX)")
 	ASSERT(_ebss + 4K <= _estack, "no room left for the stack")
 }

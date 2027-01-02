@@ -31,8 +31,87 @@ static void put(gps_rx_t *g, const char *s)
 
 static const char gga[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
 
+static void put_line(gps_rx_t *g, const char *body)
+{
+	char line[NMEA_LINE_LEN + 4];
+	uint8_t x = 0;
+	for (const char *c = body; *c; c++) {
+		x ^= (uint8_t)*c;
+	}
+	snprintf(line, sizeof line, "$%s*%02X\r\n", body, x);
+	put(g, line);
+}
+
+// A module's start, by the lengths a radio's counts gave: a greeting of 503 bytes in one run (its text is made up), two
+// more lines, then each second the ten sentences of a GPS and BeiDou module without a fix, 268 bytes
+static void module_start(gps_rx_t *g, bool starved, uint32_t *now)
+{
+	static const char *const pair[] = { "GNRMC,,V,,,,,,,,,,N", "GPTXT,01,01,01,ANTENNA OPEN" };
+	static const char *const second[] = {
+		"GNGGA,,,,,,0,00,25.5,,,,,,", "GNGLL,,,,,,V,N", "GPGSA,A,1,,,,,,,,,,,,,25.5,25.5,25.5",
+		"BDGSA,A,1,,,,,,,,,,,,,25.5,25.5,25.5", "GPGSV,1,1,00", "BDGSV,1,1,00", "GNRMC,,V,,,,,,,,,,N",
+		"GNVTG,,,,,,,,,N", "GNZDA,,,,,,", "GPTXT,01,01,01,ANTENNA OPEN",
+	};
+	for (int i = 0; i < 10; i++) {
+		char body[64];
+		snprintf(body, sizeof body, "GPTXT,01,01,02,%.*s", i == 0 ? 32 : 29, "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJ");
+		put_line(g, body);
+		if (!starved) {
+			(void)gps_rx_poll(g, *now += 50, NULL);
+		}
+	}
+	CHECK(g->bytes == 503);
+	(void)gps_rx_poll(g, *now += 50, NULL);
+	for (int i = 0; i < 2; i++) {
+		put_line(g, pair[i]);
+		(void)gps_rx_poll(g, *now += 50, NULL);
+	}
+	for (int s = 0; s < 100; s++) {
+		uint32_t b0 = g->bytes;
+		for (unsigned i = 0; i < sizeof second / sizeof second[0]; i++) {
+			put_line(g, second[i]);
+			(void)gps_rx_poll(g, *now += 100, NULL);
+		}
+		CHECK(g->bytes - b0 == 268);
+	}
+}
+
+// Kept off the CPU for the whole greeting, the task finds its first 255 bytes: the other 248 count as bad, and so does
+// the line the full ring cut. 1007 good, 249 bad and 27361 bytes is what a radio showed after 100 s. Polled in time,
+// the same bytes give no bad ones
+static void test_greeting(void)
+{
+	static gps_rx_t g;
+	uint32_t good, bad, n, now = 0;
+	gps_rx_init(&g, now, 8000);
+	module_start(&g, true, &now);
+	gps_rx_counts(&g, &good, &bad, &n);
+	CHECK(good == 1007 && bad == 249 && n == 27361);
+
+	now = 0;
+	gps_rx_init(&g, now, 8000);
+	module_start(&g, false, &now);
+	gps_rx_counts(&g, &good, &bad, &n);
+	CHECK(good == 1012 && bad == 0 && n == 27361);
+}
+
+// The start-up lasts the listen time, a module heard or not, and the millisecond counter may wrap in it
+static void test_starting(void)
+{
+	static gps_rx_t g;
+	gps_rx_init(&g, 0xFFFFF000u, 8000);
+	CHECK(gps_rx_starting(&g, 0xFFFFF000u));
+	put(&g, gga);
+	put(&g, "\r\n");
+	CHECK(gps_rx_poll(&g, 0xFFFFF014u, NULL) == GPS_RX_FOUND);
+	CHECK(gps_rx_starting(&g, 0xFFFFF000u + 7999u));
+	CHECK(!gps_rx_starting(&g, 0xFFFFF000u + 8000u));
+}
+
 int main(void)
 {
+	test_greeting();
+	test_starting();
 	static gps_rx_t g;
 	uint32_t good, bad, n;
 

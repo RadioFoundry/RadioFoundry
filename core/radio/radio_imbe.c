@@ -64,7 +64,7 @@ void radio_imbe_pcm_tx(bool on)
 	(void)on;
 #endif
 }
-void radio_imbe_tx(bool on, uint16_t reserve_ms)
+bool radio_imbe_tx(bool on, uint16_t reserve_ms)
 {
 	if (on && board.air != NULL && board.air->tx_settle_ms != NULL) {
 		uint16_t settle = board.air->tx_settle_ms();
@@ -72,5 +72,10 @@ void radio_imbe_tx(bool on, uint16_t reserve_ms)
 		imbeVoiceTxSkip(settle > reserve_ms ? (uint16_t)(settle - reserve_ms) : 0);
 	}
 	imbeVoiceTx(on);
+	if (on && radio_imbe_pcm_modem() && !imbeVoiceStreaming()) {
+		imbeVoiceTx(false);
+		return false;
+	}
+	return true;
 }
 #endif	// CONFIG_IMBE
