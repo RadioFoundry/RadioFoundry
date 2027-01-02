@@ -1,0 +1,192 @@
+{
+  "pr": 2129,
+  "base_sha": "ea6c7112174399cc704f27de94552b34e67424c9",
+  "head_sha": "b617e101ab083b0c7dd03e861a8c3b69fead37cc",
+  "generated": "2027-01-02T04:41:42Z",
+  "counts": {
+    "changed": 16,
+    "added": 0,
+    "removed": 0,
+    "unchanged": 1505
+  },
+  "images": [
+    {
+      "geometry": "128x64",
+      "color": "mono",
+      "image": "compare/128x64-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "128x160",
+      "color": "color",
+      "image": "compare/128x160-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "160x128",
+      "color": "color",
+      "image": "compare/160x128-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "160x120i5",
+      "color": "color",
+      "image": "compare/160x120i5-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "220x176",
+      "color": "color",
+      "image": "compare/220x176-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "240x320",
+      "color": "color",
+      "image": "compare/240x320-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "240x320i10x5",
+      "color": "color",
+      "image": "compare/240x320i10x5-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    },
+    {
+      "geometry": "320x240",
+      "color": "color",
+      "image": "compare/320x240-1.png",
+      "rows": 2,
+      "screens": [
+        "messages",
+        "messages_empty"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "geometry": "128x64",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x160",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/128x160-1.png"
+    },
+    {
+      "geometry": "128x160",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/128x160-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "messages",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "messages_empty",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    }
+  ]
+}
