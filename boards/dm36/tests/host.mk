@@ -8,7 +8,8 @@ run-boards:: txBandsTest
 	./txBandsTest
 
 TESTS += preflashTest
-preflashTest: $(HERE)preflashTest.c $(HERE)../io_init.h $(HERE)../volume.h $(HERE)../pins.h $(ROOT)/drivers/input/quadrature/quadrature.c fuzz.h
+preflashTest: $(HERE)preflashTest.c $(HERE)../io_init.h $(HERE)../volume.h $(HERE)../pins.h \
+		$(HERE)../../dm32/board_keys.h $(ROOT)/drivers/input/keymatrix/keymatrix.h $(ROOT)/drivers/input/quadrature/quadrature.c fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I. -I$(ROOT)/hal -o $@ $< $(ROOT)/drivers/input/quadrature/quadrature.c
 run-boards:: preflashTest
 	./preflashTest

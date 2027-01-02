@@ -33,7 +33,7 @@ The top channel encoder uses PTB7 and PTB6, with two transitions per detent. The
 
 ### 5.2 Keys
 
-The keypad shares pins with the display. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
+The keypad shares pins with the display. It has Up and Down. The scan mask leaves bits 14 and 15 unused so Green through PTT keep their original bit numbers. The board has no programmable Home arrows. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
 
 ## 6. Module power
 
