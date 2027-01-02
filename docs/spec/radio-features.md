@@ -181,6 +181,9 @@ the other. Nothing alternates, and the scan's hold and resume timing aren't used
 channel not selected is P25, NXDN or YSF, the main receiver alternates as in 2.1. The view's `rx2` is 1 while this is
 so (the debug link's `dual.both`).
 
+A single frequency repeater's role takes the second receiver on a radio whose modem hears through its own transmissions
+([sfr.md](sfr.md) 3 item 8). The role waits while dual watch runs, so the two never share it.
+
 | Event | What happens |
 |---|---|
 | Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and squelch level (the channel's own, else the radio's default; not a change for now); DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |

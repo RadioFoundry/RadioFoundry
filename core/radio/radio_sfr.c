@@ -75,6 +75,19 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	__atomic_store_n(&evq_head, (uint8_t)(head + 1), __ATOMIC_RELEASE);
 }
 
+// A modem with its own vocoder: the calls' voice frames come through here, both ways at once
+static void voice_route(const hal_dmr_modem_t *modem, uint8_t mode)
+{
+#if RFOUNDRY_PACKET_MODEM
+	if (modem->voice_frames != NULL) {
+		modem->voice_frames(mode);
+	}
+#else
+	(void)modem;
+	(void)mode;
+#endif
+}
+
 bool radio_sfr_start(const hal_dmr_modem_t *modem, const sfrConfig_t *cfg, uint16_t beacon_s, uint8_t beacon_len_s,
 		     bool keep_stats, uint32_t now_ms)
 {
@@ -90,13 +103,21 @@ bool radio_sfr_start(const hal_dmr_modem_t *modem, const sfrConfig_t *cfg, uint1
 		.access = DMR_ACCESS_IMPOLITE,	// the runner keys over its own hang and RF priority rules
 		.repeater = false,		// DMO framing: SFR channels never switch to RMO on BS sync (sfr.md 3 item 6)
 	};
+	sfrConfig_t rc = *cfg;
+#if RFOUNDRY_PACKET_MODEM
+	if (modem->ms_sync_only) {
+		rc.framing = SFR_FRAMING_MS;	// what goes out, whatever the channel asks for
+	}
+#endif
 	evq_head = evq_tail = 0;
+	voice_route(modem, HAL_VF_REPEAT);	// before the start, which sets the modem up for it
 	if (!modem->start(&mc, on_event, NULL)) {
+		voice_route(modem, HAL_VF_OFF);
 		return false;
 	}
 	modem->rx_lock_slot(0);			// both slots: the inbound one, and ours to recognize our echo
 	modem->set_cc_filter(mc.cc);
-	sfrRunnerStart(&run, modem, cfg, NULL);
+	sfrRunnerStart(&run, modem, &rc, NULL);
 	if (keep_stats) {
 		// The counters carry on, the second transmitter's flag is this start's: the stopped runner's is off, and
 		// with it the next stop would leave the split on, every later DMR transmission going to that transmitter
@@ -118,6 +139,7 @@ void radio_sfr_stop(void)
 
 	sfrRunnerStop(&run);
 	modem->stop();
+	voice_route(modem, HAL_VF_OFF);
 	running = false;
 }
 

@@ -98,6 +98,8 @@ static inline void mcu_exti_disable(uint32_t lines) { EXINT_INTEN &= ~lines; }
 #define MCU_TIM_EGR_UG		(1u << 0)
 #define MCU_TIM2_IRQn		TMR2_GLOBAL_IRQn
 #define MCU_TIM2_HANDLER	TMR2_GLOBAL_IRQHandler
+#define MCU_TIM3_IRQn		TMR3_GLOBAL_IRQn
+#define MCU_TIM3_HANDLER	TMR3_GLOBAL_IRQHandler
 #define MCU_TIM5_IRQn		TMR5_GLOBAL_IRQn
 #define MCU_TIM5_HANDLER	TMR5_GLOBAL_IRQHandler
 #define MCU_TIM6_IRQn		TMR6_DAC_GLOBAL_IRQn

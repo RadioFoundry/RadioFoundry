@@ -110,6 +110,8 @@ static inline void mcu_exti_disable(uint32_t lines) { EXTI_INTEN &= ~lines; }
 #define MCU_TIM_EGR_UG		TIMER_SWEVG_UPG
 #define MCU_TIM2_IRQn		TIMER1_IRQn
 #define MCU_TIM2_HANDLER	TIMER1_IRQHandler
+#define MCU_TIM3_IRQn		TIMER2_IRQn
+#define MCU_TIM3_HANDLER	TIMER2_IRQHandler
 #define MCU_TIM5_IRQn		TIMER4_IRQn
 #define MCU_TIM5_HANDLER	TIMER4_IRQHandler
 #define MCU_TIM6_IRQn		TIMER5_IRQn

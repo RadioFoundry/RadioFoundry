@@ -8993,6 +8993,137 @@ static void test_modem_voice(void)
 	CHECK(strstr(vcap, (CONFIG_VOICE_CAPTURE && RFOUNDRY_MCU_VOICE) ? "built=1\n" : "built=0\n") != NULL);
 }
 
+#if CONFIG_SFR && CONFIG_DUAL_WATCH
+// A repeater role on a modem that receives through its own transmissions (HAL_VF_REPEAT, docs/spec/sfr.md 3 item 8): the
+// second receiver hears the inbound slot and stays on (hal_rx2_t.duplex) for as long as the role runs, and is let go of
+// for its CW ID. Without one, or when one of the two can't, the channel is an ordinary one
+static struct {
+	bool on, duplex, refuse;
+	rx2_tune_t t;
+	int stops;
+} d2;
+static int d2_vf = -1;
+
+static bool d2_tune(const rx2_tune_t *t) { d2.on = true; d2.t = *t; return true; }
+static void d2_stop(void) { CHECK(!d2.duplex); d2.on = false; d2.stops++; }
+static void d2_status(rx2_status_t *st) { memset(st, 0, sizeof(*st)); st->up = true; st->tuned = d2.on; }
+static void d2_audio(bool on) { (void)on; }
+static void d2_voice_frames(uint8_t mode) { d2_vf = mode; }
+
+static bool d2_duplex(bool on)
+{
+	if (on) {	// both receivers on the channel, nothing keyed yet
+		CHECK(d2.on && hw.rx_hz == d2.t.rx_hz && !sm.dmr_keyed);
+	}
+	d2.duplex = on && !d2.refuse;
+	return !on || d2.duplex;
+}
+
+static const hal_rx2_t d2_rx2 = { .tune = d2_tune, .stop = d2_stop, .status = d2_status, .audio = d2_audio, .duplex = d2_duplex };
+
+static void test_modem_voice_sfr(void)
+{
+	static hal_dmr_modem_t modem;
+
+	modem = sim_modem;
+	modem.voice_frames = d2_voice_frames;
+	modem.voice_ahead = 3;
+	modem.ms_sync_only = true;
+	board.dmr = &modem;
+	board.rx2 = &d2_rx2;
+	dmr_start(false);
+	CHECK(sm.view.dmr.active && !d2.on);
+	chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+	chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
+	reload_channel();
+	CHECK(sm.sfr_rpt && sm.dmr_keyed && sm.sfr_rx2 && d2.on && d2.duplex && d2_vf == HAL_VF_REPEAT);
+	CHECK(d2.t.rx_hz == 438500000 && d2.t.mode == RADIO_MODE_DMR && d2.t.color_code == 2 && hw.tx_hz == 438500000);
+
+	// A call waits until the modem can have the voice it takes ahead, then goes out whole. The modem sends the MS sync
+	// alone, so that is the role's framing whatever the channel asks for (here Auto, the outbound slot's)
+	uint8_t lc[9];
+	unsigned air0 = sim.air_count, begins = sim.tx_begins;
+	mk_lc(lc, true, 201, 9991999);
+	for (int h = 0; h < 3; h++) {
+		burst_lc(lc, 2, false);
+		run(60);
+	}
+	for (int i = 0; i < 2; i++) {
+		burst_voice((uint8_t)i, 2, NULL);
+		run(60);
+	}
+	CHECK(sim.tx_begins == begins && sm.view.dmr.sfr_busy);
+	for (int i = 2; i < 12; i++) {
+		burst_voice((uint8_t)(i % 6), 2, i % 6 == 5 ? lc : NULL);
+		run(60);
+		CHECK(sim.tx_begins == begins + 1);
+	}
+	burst_lc(lc, 2, true);
+	run(800);
+	unsigned voice = 0, headers = 0, idle = 0;
+	for (unsigned i = air0; i < sim.air_count; i++) {
+		CHECK(sim.air[i].sync == DMR_SYNC_MS);
+		voice += sim.air[i].kind == DMR_BURST_VOICE;
+		headers += sim.air[i].kind == DMR_BURST_VOICE_LC_HEADER;
+		idle += sim.air[i].kind == DMR_BURST_IDLE || sim.air[i].kind == DMR_BURST_EMPTY;
+	}
+	CHECK(voice == 12 && headers == 1 && idle == 0);
+	radio_sfr_view_t v;
+	radio_sfr_get_view(&v);
+	CHECK(v.on && v.framing == SFR_FRAMING_MS && v.stats.rx_echo == 0 && !v.stats.tx_split);
+
+	// Its CW ID goes out in FM: the second receiver let go of, and taken again with the role
+	char name0[sizeof(sm.radio_name)];
+	memcpy(name0, sm.radio_name, sizeof(name0));
+	strcpy(sm.radio_name, "q0bis");
+	radio_settings_t set = sm.set;
+	set.sfr_cwid = 1;
+	radio_sm_set_settings(&sm, &set, now);
+	for (int i = 0; i < 2000 && sm.cw_phase == 0; i++) {
+		run(5);
+	}
+	CHECK(sm.cw_phase != 0 && sm.sfr_rpt && !sm.sfr_rx2 && !d2.on && !d2.duplex);
+	for (int i = 0; i < 4000 && sm.cw_phase != 0; i++) {
+		run(5);
+	}
+	CHECK(sm.cw_phase == 0 && sm.sfr_rpt && sm.dmr_keyed && sm.sfr_rx2 && d2.on && d2.duplex && d2_vf == HAL_VF_REPEAT);
+	set.sfr_cwid = 0;
+	radio_sm_set_settings(&sm, &set, now);
+	memcpy(sm.radio_name, name0, sizeof(name0));
+
+	// Another channel: everything given back
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(!sm.sfr_rpt && !sm.sfr_rx2 && !sm.dmr_keyed && !d2.on && !d2.duplex && d2_vf == HAL_VF_OFF);
+
+	// The board won't key, or its second receiver can't stay on; no such receiver; a modem that can't
+	tx_fail = true;
+	reload_channel();
+	CHECK(!sm.sfr_rpt && sm.view.dmr.active && !d2.on && !d2.duplex);
+	tx_fail = false;
+	d2.refuse = true;
+	reload_channel();
+	CHECK(!sm.sfr_rpt && !sm.dmr_keyed && sm.view.dmr.active && !d2.on);
+	d2.refuse = false;
+	modem.voice_ahead = 0;
+	reload_channel();
+	CHECK(!sm.sfr_rpt && sm.view.dmr.active && !d2.on);
+	modem.voice_ahead = 3;
+	board.rx2 = NULL;
+	reload_channel();
+	CHECK(!sm.sfr_rpt && sm.view.dmr.active);
+	board.rx2 = &d2_rx2;
+	reload_channel();
+	CHECK(sm.sfr_rpt && d2.on && d2.duplex);
+	chans[4].sfr_flag1 = 0;
+	chans[4].sfr_a = 0;
+	reload_channel();
+	CHECK(!sm.sfr_rpt && !d2.on && sm.view.dmr.active);
+	board.rx2 = NULL;
+	board.dmr = &sim_modem;
+}
+#endif
+
 #if CONFIG_DMR_PRIVACY
 // Privacy on a modem that plays the voice itself: the frames through the MCU (HAL_VF_CODEC) while a key is on, so
 // the stack can scramble them. A clear call's frames go to the decoder as heard; an over's come from the encoder
@@ -20653,6 +20784,9 @@ int main(void)
 #endif
 #if CONFIG_DMR_PRIVACY
 	test_modem_voice_codec();
+#endif
+#if CONFIG_SFR && CONFIG_DUAL_WATCH
+	test_modem_voice_sfr();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

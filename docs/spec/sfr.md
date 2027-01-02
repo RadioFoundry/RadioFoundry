@@ -108,6 +108,28 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
    (NULL, or false: the other SoC is down) the runner keys this modem as above. The receiver then never turns around
    for our bursts: a turnaround on the same chip costs inbound bursts (gotchas 14.13). The link and the other SoC's
    part: [rx2-link.md](rx2-link.md) 2.4.
+8. Instead of items 1 to 4, for a modem with its own vocoder that runs both ways at once (`voice_ahead` not 0): the role
+   sets `HAL_VF_REPEAT` before the start, and the modem receives through its own transmissions from then on. The board
+   keeps a receiver on for it: its second one, which the role tunes to the channel and holds with
+   `hal_rx2_t.duplex(true)` before the key-up. On the repeater's one frequency the board also keeps our bursts out of
+   that receiver, and everything of ours off the air between them, the exciter included: its leak alone covered the
+   first 2 ms of the talker's bursts. Without a second receiver that can do this the channel is an ordinary one. Such a
+   modem
+   - takes the voice in blocks ahead of its bursts: the runner starts a call once `voice_ahead` of its voice bursts are
+     in, so the repeat has no gap, but comes later than 90 ms;
+   - may lose the call right after its header and have it again with the next superframe: the runner waits 800 ms for a
+     first voice burst (`SFR_VOICE_WAIT_MS`), and of a call that has none sends nothing, its header included;
+   - hears a data call as well while it sends, so the runner starts one once as many of its bursts are in. Held until it
+     is over, as for the other modems, one longer than the queue (16 bursts) would lose its end: a text message has 16
+     CSBKs ahead of its header and blocks;
+   - needs no empty slot in a gap: its voice runs on by itself;
+   - sends no idle burst but a beacon's: the hang time after a data call passes without a burst, as the modem can't look
+     for the next call while it has something to send. A beacon stops for a talker;
+   - sends the voice at another place in the superframe than it came, as its blocks don't line up with the bursts. A
+     call encrypted frame by frame (one with a PI header: AES, ARC4) would come out unreadable, so it isn't repeated,
+     nor is one heard late whose LC has the privacy bit. Basic privacy, one key for every frame, is repeated;
+   - checks what it hears itself, as well while it sends: no echo check, no hold for the PI header, no rebuilt headers;
+   - may send the MS sync alone (`ms_sync_only`): the role's framing is then MS, whatever the channel says.
 
 Status per modem driver:
 
@@ -115,6 +137,7 @@ Status per modem driver:
 |---|---|---|
 | HR_C6000 (`drivers/modem/hrc6000/hrc6000_dmr.c`, owned by the DMR modem work) | STM32 boards with an HR_C6000 (an HR_C5000 board builds without SFR) | all: `sync_override`, idle bursts, `host_crc`, `DMR_TIMING_ALIGNED` (to the slot numbering it learned from the bursts heard), `tx_listen`, `DMR_BURST_EMPTY`, the TX slot events; reports keep coming while it transmits |
 | HR_C7000 (`drivers/modem/hrc7000/hrc7000_dmr.c`) | HR_C7000 boards | all: `sync_override`, `DMR_TIMING_ALIGNED` (the TX slot built from the receive slot, ours picked by slot number), `tx_listen` (with the voice-access flag during a call), `DMR_BURST_EMPTY`, `tx_fill`, the TX slot events; headers and terminators heard while sending are passed on with the chip's CRC verdict. On air (gotchas 14.11) |
+| SCT3258 (`drivers/modem/sct/sct_dmr.c`) | boards with that baseband and a second receiver | item 8 ([modem-sct.md](modem-sct.md) 7.6) |
 
 The board switches the RF per burst: the RF TX interrupt keys the PA, the timeslot interrupt that starts the next slot
 drops it (the AT1846S goes back to RX about 1.3 ms into the slot, gotchas 3.4). A board with one synthesizer for
@@ -229,7 +252,11 @@ is active the SFR stays off, and without a role the SFR works exactly as describ
   ERDM color code), `tests/host/radioCoreTest.c` test_sfr_roles (the repeater role from the codeplug bytes repeats a
   call on TS2, PTT refused, hotspot mode and a scan take over and give it back, the keying refused, TX inhibit,
   two-frequency channel refused; the user role's TX slot and sync), test_sfr_cwid (the ID schedule and callsign, an ID
-  after a call in FM on the channel's frequency, the role back after it, a retune cutting it, no callsign);
+  after a call in FM on the channel's frequency, the role back after it, a retune cutting it, no callsign) and, in the
+  build with a modem that carries its own voice, test_modem_voice_sfr (the second receiver taken, held, let go of for
+  the ID and given back; refused, an ordinary channel); `tests/host/sctRepeatTest.c` (that role's driver and runner on
+  a simulated SCT baseband: every voice frame of a call on the air in order, replies, late entry, a text message and
+  the answer to it, a beacon, a host's stream);
   `tests/host/roamTest.c` (the `sfr_cwid` bits stored and clamped).
 - HIL: `tests/hil/test_hotspot_sfr.py` (MMDVM SFR on and off through MMDVM on the radio's channel, no traffic sent;
   marked `radio_tx` because a call heard would be repeated). On-air repeat tests need the driver work of section 3
@@ -256,4 +283,5 @@ receiving radio's Golay decoders corrected (`sfr.rx_fec`, by frame place `sfr.rx
 | DM-32UV | Repeater | Repeat quality falls with a weak, fading inbound path | One site: 39 of 72 frames repeated | `hardware-dm32.md` 8.9 | Put the repeater where it hears the users well |
 | DB25-D PRO | Repeater | Inbound bit errors sit in the first and third frame of each burst: the receive chain settling after the per-burst retune of its superhet. The repeat carries them on | Every call: 170-194 bits per 72 frames (98-120 / 22-30 / 48-54 by frame place), no frame lost (8 calls, 2026-10-25, another test frequency); the same call received without transmitting: 29-37 bits | With the stock burst timing 10-13 frames were lost per call; the shorter RF TX lead and the TX off at the last symbol fixed that. Moving the switch points further and keeping the LO running changed nothing; the modem's phase averaging off made it worse (51 of 72 frames) (`hardware-db25d.md` 4.5) | None needed to play: the errors are corrected |
 | DB25-D PRO | MMDVM SFR | The hotspot's SFR mode repeats the bench call on air only some of the time: two runs failed the SDR's check for the repeat's LC on the other slot, one sent only 7 of 18 voice frames up to the host | `test_sfr_repeats_bench_call` passed 1 of 4 runs (2026-10-25); `test_hotspot_sfr_mode` passes | Not chased yet | Use the standalone repeater role |
+| AT-D578UV (AT32) | Repeater | Checked by hand only, at 1 W with one strong talker, on two bands: no voice frame lost in six calls of speech, text messages of up to 30 bursts whole but for the first one or two of their preamble CSBKs. A reply within half a second loses its start. AES and ARC4 calls aren't repeated. Not checked: more power, weak talkers, confirmed data, a chain of radios. Refused on a radio with QA4818N chips | - | `hardware-anytone.md`, "Single frequency repeater"; [modem-sct.md](modem-sct.md) 7.6 | Wait a second before answering |
 | MD-380 | Any | Not available: the HR_C5000 lacks what the SFR uses (section 3) | - | Gotchas 14.6 | None |
