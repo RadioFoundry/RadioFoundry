@@ -1603,7 +1603,7 @@ run-f4stub: f4stubTest f4stubSim
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 # The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
-GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4 -DSTUBENG_XPEEK -DSTUBNAND_COUNT_BAD
 GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/gd32f30x/gd32stub_board.c \
 	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
 GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h \
@@ -1622,7 +1622,7 @@ run: run-gd32stub
 # cache read, the ID
 TESTS   += stubnandTest
 stubnandTest: stubnandTest.c stubnand_sim.c stubnand_sim.h $(ROOT)/stub/common/stubnand.c $(ROOT)/stub/common/stubnand.h
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
+	$(CC) $(CFLAGS) -DSTUBNAND_COUNT_BAD -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
 
 run: run-stubnand
 run-stubnand: stubnandTest

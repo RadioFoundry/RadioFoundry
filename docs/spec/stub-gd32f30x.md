@@ -144,14 +144,22 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 With layout 2 the stub bit-bangs the NAND (the shared reader `stub/common/stubnand.c` on the pins of `gd32stub_nand.c`;
 host test `tests/host/stubnandTest.c` against a simulated chip) and serves its main areas as the external memory (the
 memory byte 1 of SUMS and READ): page reads to the chip's cache, then the cache read, in dual SPI with IO0 turned input
-when the flag says so. A page whose ECC fails is passed on as read. The external memory is read only here: XERASE and
+when the flag says so. A page whose ECC fails is passed on as read, and counted (below). The external memory is read only here: XERASE and
 XPROGRAM answer BADOP. HELLO reports its size and, as its ID, the maker and the first device ID byte, which the host
 sizes the chip by. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record
 applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h` (`PIN_NAND_CS`,
 `PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`), the page size from its `spi_nand_t`; `stubtool.py --nand FILE`
 reads it.
 
-PEEK reads the chip's device information (flash size, UID), the option bytes and SRAM.
+PEEK reads the chip's device information (flash size, UID), the option bytes and SRAM. Version 2 adds two things for a
+host that copies the NAND:
+
+| What | How |
+|---|---|
+| Short reads of the NAND (`STUBENG_XPEEK`) | PEEK with the memory byte 1 after the length (7 bytes): 1 to 4104 bytes of main area from any address. BADARG past the end or without a NAND, FLASHERR when the chip stays busy. A reply of at most 480 bytes fits the input queue of a macOS serial port whatever it holds ([stub-stm32f4.md](stub-stm32f4.md) 7, Short replies) |
+| Pages whose ECC failed (`STUBNAND_COUNT_BAD`) | a u32, little endian, at 0x20000020 (`GD32STUB_BAD_PAGES`), read with PEEK: page reads since the stub started with more bit errors than the chip's ECC corrects. READ, SUMS and PEEK each count their own page reads, so a host compares the count before and after a read |
+
+Every reply of version 1 stays as it was.
 
 ## 6. Safety rules
 
@@ -167,7 +175,7 @@ PEEK reads the chip's device information (flash size, UID), the option bytes and
 
 | | Bytes |
 |---|---|
-| Image (at most 8,192) | about 7,200 |
+| Image (at most 8,192) | about 8,100 |
 | RAM at run time (image, `.bss`, 4 KB stack) | about 22 KB of the 32 KB it may use |
 | RadioFoundry side (`CONFIG_STUB_ENTRY`) | about 1.5 KB of flash and 64 bytes of RAM (the loader's state; the frame buffer is borrowed) |
 

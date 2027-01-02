@@ -389,7 +389,7 @@ compressed. On the radio's own USB port the web flasher therefore asks for at mo
 check with PEEKs of 480 bytes, one at a time, and checks each block against SUMS. The link check asks once for each, so
 a second lost reply stops the install there too. A read of the internal flash starts with READ, and changes to such
 PEEKs for the rest of the session after the first reply cut short. PEEK doesn't reach the SPI flash, so READ goes on
-there. Reads from RadioFoundry itself follow the same rule (`link.js` `cpsRead`, `readMem`). A codeplug reply names no
+there; the GD32F30x stub's PEEK does reach its SPI NAND ([stub-gd32f30x.md](stub-gd32f30x.md) 5). Reads from RadioFoundry itself follow the same rule (`link.js` `cpsRead`, `readMem`). A codeplug reply names no
 address, so after a reply cut short or a retry the page waits until the line is quiet before the next request.
 
 **Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset the stub, so a link
