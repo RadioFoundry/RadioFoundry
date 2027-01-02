@@ -53,6 +53,9 @@ typedef enum
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
 #define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
+#define SFR_VOICE_HOLD_MS			SFR_RF_LOSS_MS	// ... or this long after its last burst when it waits for its voice (holdBursts)
+#define SFR_VOICE_WAIT_MS			800U		// ... while none of its voice is in: a modem that missed the first superframe's start
+											// takes the next one's, 0.36 s later. After that there is nothing to send
 
 // Channel codeplug encoding (the CPS doesn't know these; set on the radio, Channel details):
 //   flag 1 (offset 0x26) bit 0x02: SFR set for this channel (the other two bytes are only read with it)
@@ -79,6 +82,7 @@ typedef struct
 	uint8_t  inboundSlot;		// 0: TS1, 1: TS2; the outbound slot is the other one
 	uint8_t  inboundCC;			// what the radios send with (the channel's color code)
 	uint8_t  outboundCC;		// what the repeat goes out with
+	bool     otherFreq;			// the outbound goes out on another frequency (crossband repeat): on its own slot clock
 	uint16_t hangMs;			// idle bursts after the last traffic, so the radios stay aligned to the slots
 	uint32_t totMs;				// longest inbound call repeated
 } sfrConfig_t;
@@ -201,18 +205,25 @@ typedef struct
 
 	// The inbound (RF) call
 	bool        rfCall;			// heard and not over yet
-	bool        rfTot;			// over the TOT: not repeated any more
+	bool        rfTot;			// over the TOT, or a call the modem can't repeat (voiceMoves): not repeated any more
 	bool        rfBusy;			// MMDVM inbound busy: until the call's terminator (or its last burst) has been repeated
 	bool        rfTermQueued;	// the call's terminator is queued: network bursts can queue behind it
+	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	uint32_t    rfStartMs;
 	uint32_t    rfLastMs;
 	uint8_t     rfLc[SFR_LC_LENGTH];// the call's LC: from its header or embedded LC, all 0 until known (cleared per call)
 	sfrDedup_t  rfDedup;
-	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
 	bool        rfHeld;			// the call was held so
+	uint8_t     holdBursts;		// set by the glue, for a modem that takes the voice in blocks and hears as well while it sends:
+								// a call waits until this many of its bursts are in (a voice call's voice bursts), so it goes
+								// out without a gap. 0: a voice call waits for none, a data call until it's over (rfHold)
+	int8_t      rfHeldVoice;	// and its voice bursts in so far, two less for a call heard without its header: no header goes
+								// out ahead of its voice, whose slot is another 60 ms for the next bursts to come in
+	bool        voiceMoves;		// set by the glue, for a modem whose voice goes out at another place in the superframe than it
+								// came: a call encrypted frame by frame (one with a PI header) isn't repeated, nobody could read it
 	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
 	bool        rfHdrWaits;		// set by the glue: a copy of the burst taken before isn't on air yet
 	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
@@ -245,6 +256,7 @@ void          sfrEngineFlush(sfrEngine_t *e);// drop everything queued, the call
 // Keyed only for the hang time (nothing queued, no call, no network stream): unkeyed now, true if it was. A data call
 // starting on the inbound slot is heard better with the repeater not sending
 bool          sfrEngineEndHang(sfrEngine_t *e);
+uint32_t sfrEngineRfLossMs(const sfrEngine_t *e);	// how long without a burst the inbound call goes on
 sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *out);
 uint8_t       sfrEngineSpace(const sfrEngine_t *e);
 

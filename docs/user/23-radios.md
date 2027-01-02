@@ -990,6 +990,11 @@ room for what the GD32F303 image leaves out:
   programming, SNMP and the control station mode. The TCP services (the status page, rig control, KISS over TCP and
   APRS-IS) don't fit beside them and are left out, and network audio (AllStarLink, DVSwitch) isn't written: the
   voice stays in the DMR chip.
+- The single frequency repeater ([Standalone SFR](14-hotspot.md#standalone-sfr)), on radios with WX4818N RF chips
+  (below). The radio hears with its second receiver and repeats between the talker's bursts, about half a second
+  later. Wait about a second before you answer: a quicker reply loses its start. Calls encrypted with AES or ARC4
+  aren't repeated. Dual watch and the repeater don't run together. Checked at 1 W on 2 m and 70 cm with one talker
+  nearby, voice and text messages; more power and weak signals are untested.
 
 **The AT32 image is a test build.** No AT32 radio has run RadioFoundry yet. The image is the GD32 build's code set up
 for the AT32F435, and the list above is what the build includes. The web installer and `rfoundry` both show this

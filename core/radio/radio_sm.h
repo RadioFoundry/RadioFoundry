@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "radio/xband.h"
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
 #include "radio/scan.h"
@@ -218,6 +219,7 @@ typedef enum {
 	RREQ_AIR_BENCH,		// the air interface bench (CONFIG_AIR_RAW): arg 1 take the modem, 0 give it back
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
+	RREQ_XBAND,		// crossband repeat (CONFIG_CROSSBAND): arg = radio_xband_mode_t
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
 	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
@@ -462,6 +464,26 @@ typedef struct {
 	uint16_t scan_fm_heard;
 	bool scan_twin_digital;
 #if CONFIG_DUAL_WATCH
+#if CONFIG_CROSSBAND
+	xband_t xb;			// crossband repeat's decisions
+	uint8_t xb_on;			// asked for, radio_xband_mode_t
+	radio_cwid_t xb_cwid[2];	// its callsign ID on each channel (radio_cwid.h), one schedule each
+	uint8_t xb_id;			// keying it: XB_ID_* in radio_sm.c, 0 no
+	bool xb_id_key;			// ... the tone keyed now
+	uint32_t xb_id_ms;		// ... since, in its last phase
+	uint16_t xb_id_hz;
+	morse_t xb_morse;
+	bool xb_keyed;			// it holds PTT, or (xb_dmr) the modem
+	bool xb_dmr;			// a DMR relay: the repeater's runner has the modem (sfr_rpt)
+	bool xb_call;			// ... and has heard a call
+	uint8_t xb_seen;		// DMR, listening: bit i, channel i had a carrier at xb_seen_ms[i]
+	uint32_t xb_seen_ms[2];
+	bool rx2_simplex;		// the second receiver's channel sends on the frequency it hears
+	bool rx2_dmr;			// ... it is DMR, with this color code
+	uint8_t rx2_cc;
+	uint32_t rx2_hz;		// the second receiver's frequency
+	bool rx2_toned;			// ... and whether its squelch needs a tone
+#endif
 	bool rx2_on;			// the second receiver (board.rx2) holds the other channel; the main one stays on dual_sel
 	// Each channel's changes for now (P7), kept while the receiver is on the other one: a hop reloads the channel
 	// from the codeplug, which would drop them. Valid until the user stops the watch or the channel changes
@@ -563,6 +585,7 @@ typedef struct {
 	bool dmr_killed;		// settings t3_kill: no DMR at all (dmr-trunking.md 7.9)
 	bool dmr_keyed;			// board.radio->tx() armed the per-burst keying (until tx_off)
 	bool sfr_rpt;			// the channel's SFR repeater role has the modem (radio_sfr.c), not the call stack
+	bool sfr_rx2;			// ... and hears its inbound slot on the second receiver
 	bool sfr_denied;		// a repeater channel kept ordinary because the radio may not transmit or a scan
 					// runs: the role starts once it may (TX inhibit cleared, the scan stopped)
 	uint32_t dmr_rx_hz;		// the frequency the call stack's receiver searched for slot timing on
