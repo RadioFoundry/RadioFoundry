@@ -9,7 +9,10 @@
 //   spi-flash.bin            the external SPI flash: codeplug, calibration, the stock firmware's resources. As big as
 //                            the radio's chip, which can be smaller than the board's usual one (radios.json backup.spi_size)
 //   nand.bin                 a radio whose data memory is an SPI NAND: the whole chip as the loader reads it, every
-//                            block's main area in order, bad blocks included, no spare bytes (as the cable radios' nand.bin)
+//                            block's main area in order, bad blocks included, no spare bytes (as the cable radios' nand.bin).
+//                            backup.json lists what may differ from the radio's: unread (4 KB blocks) and bit_errors
+//                            ([start, end) of reads with more bit errors than the chip corrects), and bad_blocks, the
+//                            128 KB blocks the chip's own table lists as bad (spi-nand-bbt.md), whose data is elsewhere
 //   security-registers.bin   the SPI flash's security registers (the factory calibration on the DM-1701); not in a
 //                            backup taken over another open firmware's CPS (openfw.js), which never asks area 10
 //   radio-info.bin           the CPS radio info block (open-firmware-cps.md 4)
@@ -112,7 +115,7 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 		}
 		if (want.nand) {
 			const r = await reader.read("spi", 0, reader.spiSize, { progress: step("nand"), signal });
-			parts.push({ file: "nand.bin", what: "nand", addr: 0, data: r.data, complete: r.complete });
+			parts.push({ file: "nand.bin", what: "nand", addr: 0, data: r.data, complete: r.complete, unread: r.unread, ecc: r.ecc, doubtful: r.doubtful, bad: r.bad });
 		}
 	} catch (e) {
 		await reader.abort();
@@ -135,7 +138,8 @@ export async function makeBundle(meta, parts, site = {}) {
 	const files = [];
 	const listed = [];
 	for (const p of parts) {
-		listed.push({ file: p.file, what: p.what, addr: hex(p.addr), size: p.data.length, sha256: await sha256(p.data), complete: p.complete });
+		listed.push({ file: p.file, what: p.what, addr: hex(p.addr), size: p.data.length, sha256: await sha256(p.data), complete: p.complete,
+			...(p.unread?.length ? { unread: p.unread.map((a) => hex(a)) } : {}), ...(p.ecc?.length ? { bit_errors: p.ecc.map((r) => r.map((a) => hex(a))) } : {}), ...(p.bad?.length ? { bad_blocks: p.bad } : {}) });
 		files.push({ name: p.file, data: p.data });
 	}
 	const doc = { format: FORMAT, created: new Date().toISOString(), tool: { site: site.git || "", url: site.url || "" }, ...meta, parts: listed };

@@ -45,6 +45,34 @@ export function svg(tag, attrs = {}, ...children) {
 	return el;
 }
 
+// The computer kept awake while run() lasts, and a question before the page is closed. The browser drops the hold when the
+// page is hidden, so it is taken again when the page comes back
+export async function stayAwake(run) {
+	const doc = globalThis.document, win = globalThis.window;
+	let wake = null, on = true;
+	const hold = async () => {
+		if (!on || doc?.visibilityState === "hidden") return;
+		try {
+			const w = await globalThis.navigator?.wakeLock?.request("screen");
+			const old = on ? wake : w;	// one hold at a time, and none given after the end
+			if (on) wake = w;
+			await old?.release();
+		} catch (e) { /* not offered */ }
+	};
+	const leaving = (e) => { e.preventDefault(); e.returnValue = ""; };
+	doc?.addEventListener?.("visibilitychange", hold);
+	win?.addEventListener?.("beforeunload", leaving);
+	hold();
+	try {
+		return await run();
+	} finally {
+		on = false;
+		doc?.removeEventListener?.("visibilitychange", hold);
+		win?.removeEventListener?.("beforeunload", leaving);
+		wake?.release?.().catch(() => {});
+	}
+}
+
 export function download(name, bytes, type = "application/octet-stream") {
 	const url = URL.createObjectURL(new Blob([bytes], { type }));
 	const a = h("a", { href: url, download: name });
