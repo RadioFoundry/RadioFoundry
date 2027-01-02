@@ -24,17 +24,18 @@ The file is one YAML 1.2 document. qdmr uses a small part of YAML, and `yaml.js`
 | Document markers | `---` first, `...` last | Optional. A second document is refused |
 | Block map | `settings:` and indented keys | Two-space indent |
 | Block list | `  - dmr:` | qdmr indents a list two spaces under its key |
-| Flow map | `{id: cont1, name: TG 9, number: 9}` | Contacts, radio IDs and group lists are written this way |
+| Flow map | `{id: cont1, name: TG 9, number: 9}` | Contacts, radio IDs and group lists are written this way. A bare `[` or `{` inside plain text is refused here, but in a block value it is a character |
 | Flow list | `A: [ch1, ch2]`, `B: []` | References and paths |
 | Plain scalar | `name: Repeater TS1`, `name: 201` | A plain `201` reads as a number; names are converted back to text |
-| Quoted scalar | `password: ""`, `'It''s'`, `"a\tb"` | Double quotes take the usual escapes |
+| Quoted scalar | `password: ""`, `'It''s'`, `"a\tb"` | Double quotes take the usual escapes. A quote opens a quoted scalar only at the start of a value or a key. Inside plain text it is a character. A quoted scalar that starts on its key's line may continue on lines indented deeper than the key |
 | Null | `rxTone: ~` | |
 | Tag | `power: !default ""` | `!default`: use the radio's global value |
 | Comment | `# ...` | After whitespace, outside quotes |
 | Block scalar | `|`, `>` with `-` or `+` | Read for completeness; qdmr doesn't write them |
 
-Anchors, aliases, complex keys and tabs in indentation are refused with an error. The writer quotes a string when the
-plain form would read back as something else (a number, `true`, empty, leading space, `: ` or `#`).
+Anchors, aliases, complex keys and tabs in indentation are refused with an error, and so is a quote, list or map left
+open. The writer quotes a string when the plain form would read back as something else (a number, `true`, empty, leading
+space, `: ` or `#`).
 
 ## 2. Structure
 
@@ -345,7 +346,7 @@ boot settings as the editor, with these differences (qdmr 0.15.1):
 `site/tests/qdmr.test.mjs` covers the YAML subset, the value formats, an import of a file written in qdmr's form, the
 round trips YAML to model to YAML and cpsSim's codeplug to YAML to model, the `radioFoundry` block for every kind
 (round trip through YAML and the image, keys never written, unknown names, a file without the block), and the Tools
-page converters. When
-`dmrconf` is installed, a test exports a codeplug, runs `dmrconf encode -R openuv380` on it and compares the decoded
+page converters. `site/tests/yaml-quotes.test.mjs` covers quotes, brackets and `#` inside text, values over several
+lines and values left open. When `dmrconf` is installed, a test exports a codeplug, runs `dmrconf encode -R openuv380` on it and compares the decoded
 binary with the editor's encoding, field by field, apart from the differences in section 5. Without `dmrconf` that
 test is skipped.

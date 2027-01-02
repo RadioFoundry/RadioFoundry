@@ -67,6 +67,7 @@ void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo)
 	dev->tone_hz = 0;
 	dev->tone_gain = 0;
 	dev->digital = false;
+	dev->rx_hpf_off = false;
 	dev->rx_inverted = false;
 	dev->tx_dcs = false;
 	dev->tail_on = false;
@@ -151,8 +152,21 @@ void bk4819_analog_mode(bk4819_t *dev)
 	bk4819_write(dev, BK48XX_REG_AFC, (uint16_t)(rd(dev, BK48XX_REG_AFC) & ~BK48XX_AFC_OFF));
 	bk4819_write(dev, BK48XX_REG_AF, BK4819_AF_MUTE);
 	bk4819_write(dev, BK48XX_REG_DC_FILTER, 0x302E);
-	bk4819_write(dev, BK4819_REG_AF_FILTER, 0xC000);
+	bk4819_write(dev, BK4819_REG_AF_FILTER,
+		     (uint16_t)(BK4819_AF_FILTER_FM | (dev->rx_hpf_off ? BK4819_AF_RX_HPF_OFF : 0u)));
 	bk4819_write(dev, BK48XX_REG_TX_AUDIO, BK4819_TX_AUDIO_LIVE);
+}
+
+void bk4819_rx_hpf_off(bk4819_t *dev, bool off)
+{
+	if (off == dev->rx_hpf_off) {
+		return;
+	}
+	dev->rx_hpf_off = off;
+	if (!dev->digital) {	// the digital set has every filter off; its end writes the analog value
+		bk4819_write(dev, BK4819_REG_AF_FILTER,
+			     (uint16_t)(BK4819_AF_FILTER_FM | (off ? BK4819_AF_RX_HPF_OFF : 0u)));
+	}
 }
 
 void bk4819_set_af(bk4819_t *dev, uint16_t af)

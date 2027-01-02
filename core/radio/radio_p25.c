@@ -845,7 +845,9 @@ static void trunk_service(p25_mem_t *m)
 			p25_engine_retuned(&m->eng);
 	}
 #endif
-	if (t->done != t->want) {
+	// Defer retuning while the engine is transmitting so a burst or voice call finishes before rx() switches frequency.
+	bool tx_active = !P2_ON && p25_engine_tx_state(&m->eng) != AIR_TX_IDLE;
+	if (!tx_active && t->done != t->want) {
 		uint8_t want = t->want;
 
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);

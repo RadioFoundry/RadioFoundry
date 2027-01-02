@@ -11,15 +11,21 @@ radio flashes over USB, the others over their programming cable (below). A radio
 
 ## Install
 
-- **Executable:** download `rfoundry-<version>-<os>-<arch>` from the release page. One file, nothing else to install
-  (libusb is inside). macOS: `xattr -d com.apple.quarantine rfoundry-*` once, then `chmod +x`. Windows: see "USB
-  access" below.
+No release has been published yet ([docs/dev/release.md](../../docs/dev/release.md)), so there is no executable to
+download and `--release` has nothing to fetch. Until the first one, install with pipx or run it from a checkout, and
+flash a local build, or use the [web flasher](https://radiofoundry.org/flash/).
+
+- **Executable** (once releases are published): download `rfoundry-<version>-<os>-<arch>` from the release page. One
+  file, nothing else to install (libusb is inside). macOS: `xattr -d com.apple.quarantine rfoundry-*` once, then
+  `chmod +x`. Windows: see "USB access" below.
 - **pipx:** `pipx install "git+https://github.com/radiofoundry/radiofoundry#subdirectory=tools/rfoundry"`, or
   `pipx install ./tools/rfoundry` from a checkout.
 - **From a checkout without installing:** `cd tools/rfoundry && python3 -m rfoundry ...` (needs `pip install pyusb
   libusb-package pyserial certifi`).
 
 ## Use
+
+The `--release` lines need a published release; without one, rfoundry says so and names the web flasher.
 
 ```
 rfoundry flash --release latest                         newest release, downloaded and checked
