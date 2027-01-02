@@ -64,6 +64,52 @@
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
 
+// A radio whose supply can go and come back on its own (hal_power_t.remember_off) keeps "switched off" in the settings
+static void off_remember(bool off)
+{
+#if CONFIG_CRASH_LOG
+	if (!board.power->remember_off) {
+		return;
+	}
+	settings_t *st = settings_begin();
+	st->cp_flags = off ? (uint8_t)(st->cp_flags | SETTINGS_CP_OFF) : (uint8_t)(st->cp_flags & ~SETTINGS_CP_OFF);
+	settings_end(hal_millis());
+#endif
+}
+
+// A start software didn't ask for, on a radio that remembers a switch-off, may be going straight back to standby: the
+// screen stays dark until the settings say (off_check)
+static bool start_dark(void)
+{
+#if CONFIG_CRASH_LOG
+	return board.power->remember_off && crash_reset()->cause != CRASH_RESET_SOFTWARE;
+#else
+	return false;
+#endif
+}
+
+// Switched off when the supply last went: stay off. The standby's wake is a restart software asks for, a returning
+// supply is not (crash_reset). Without the crash log nothing tells the two apart, so nothing is remembered
+static void off_check(void)
+{
+#if CONFIG_CRASH_LOG
+	if (!board.power->remember_off) {
+		return;
+	}
+	const settings_t *st = settings_begin();
+	const bool off = (st->cp_flags & SETTINGS_CP_OFF) != 0;
+	settings_end(hal_millis());	// nothing changed: nothing to save
+	if (!off) {
+		return;
+	}
+	if (crash_reset()->cause != CRASH_RESET_SOFTWARE) {
+		power_latch_off(false);		// the screen was never lit (start_dark)
+	}
+	off_remember(false);
+	settings_flush();		// now: the supply may go again before the periodic save
+#endif
+}
+
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.
 // switched: the knob itself, by the debounced rule (a sagging pack can read as off on a radio that senses the knob
@@ -77,6 +123,7 @@ static void power_off(bool knob, bool switched)
 	for (unsigned t = 0; t < RADIO_POWER_OFF_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);
 	}
+	off_remember(true);
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
 	board.display->set_backlight(0);
 	if (knob) {
@@ -85,6 +132,7 @@ static void power_off(bool knob, bool switched)
 	power_latch_drop();
 	hal_delay_ms(POWER_OFF_STAY_MS);
 	board.power->latch(true);	// still here: the knob is on
+	off_remember(false);		// saved by the periodic save
 	vTaskPrioritySet(NULL, HOUSE_TASK_PRIORITY);
 	radio_req_power_off_cancel();
 	input_inject_wake();		// the backlight comes back for the UI's banner
@@ -127,7 +175,8 @@ static void startup_task(void *arg)
 		power_latch_off(false);
 	}
 	board.display->init();
-	board.display->set_backlight(100);
+	const bool dark = start_dark();
+	board.display->set_backlight(dark ? 0 : 100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
 	power_start_check();		// before the mount, seconds on some radios
@@ -150,6 +199,10 @@ static void startup_task(void *arg)
 	codeplug_accept((cp->cp_flags & SETTINGS_CP_ACCEPTED) != 0);
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
+	off_check();			// a radio that was switched off goes back to standby here
+	if (dark) {
+		board.display->set_backlight(100);
+	}
 	codeplug_init();
 	ui_boot_text();			// the name and callsign now, not after the radio's set-up (seconds on some radios)
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a

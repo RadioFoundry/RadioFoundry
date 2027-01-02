@@ -48,6 +48,10 @@ typedef struct {
 	// keeps the radio running after a switch-off, and the second-stage bootloader shows the charging screen
 	// (docs/spec/radio-features.md 5.5). Board trait CHARGE
 	bool switch_at_start;
+	// latch(false) is a standby on a supply that can go and come back without the user: the core keeps "switched off"
+	// in the settings, and stays off at the next start unless software asked for that start, as the standby's wake does
+	// (docs/spec/radio-features.md 5.5). Needs CONFIG_CRASH_LOG, which knows why a start happened
+	bool remember_off;
 } hal_power_t;
 
 #endif

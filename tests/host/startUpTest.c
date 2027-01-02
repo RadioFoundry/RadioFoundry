@@ -27,6 +27,7 @@ static step_t off_in;		// the knob is turned off during this step
 static bool knob_off, latched, dirty, locked, deregistered;
 static bool on_again;		// the knob is turned on again once the latch has dropped
 static bool flat;		// the battery is critical once the radio runs
+static bool auto_off;		// the UI's auto power off is due, once
 static uint32_t now;
 
 enum { RAN = 0, DIED, STAYED, RESTARTED };	// how a run ended
@@ -45,7 +46,8 @@ static void display_init(void) { step(DISPLAY); }
 static void input_init(void) { step(INPUT); }
 static bool flash_init(void) { step(MOUNT); return true; }
 static void radio_init(void) { step(RADIO); }
-static void set_backlight(uint8_t pct) { (void)pct; }
+static unsigned lit_at;		// the steps run when the backlight first came on, 0 while it stays dark
+static void set_backlight(uint8_t pct) { if (pct != 0 && lit_at == 0) lit_at = done; }
 static bool switch_off(void) { return knob_off; }
 static void latch(bool on)
 {
@@ -59,7 +61,7 @@ static const hal_display_t display = { .init = display_init, .set_backlight = se
 static const hal_input_t input = { .init = input_init };
 static const hal_flash_t flash = { .init = flash_init, .late_init = true };
 static const hal_radio_t radio = { .init = radio_init };
-static const hal_power_t power = { .latch = latch, .switch_off = switch_off };
+static hal_power_t power = { .latch = latch, .switch_off = switch_off };
 const board_t board = {
 	.caps = CAP_NO_BATTERY, .display = &display, .input = &input, .flash = &flash, .radio = &radio, .power = &power,
 };
@@ -87,10 +89,13 @@ void input_start(void) { step(INPUT_TASK); }
 void ui_start(void) { step(UI); }
 
 static settings_t set;
+static uint8_t stored;		// the cp_flags in flash
+static crash_reset_t start;	// why this start happened
+const crash_reset_t *crash_reset(void) { return &start; }
 settings_t *settings_begin(void) { return &set; }
 void settings_end(uint32_t now_ms) { (void)now_ms; }
-bool settings_flush(void) { dirty = false; return true; }
-void settings_poll(uint32_t now_ms) { (void)now_ms; dirty = false; }
+bool settings_flush(void) { dirty = false; stored = set.cp_flags; return true; }
+void settings_poll(uint32_t now_ms) { (void)now_ms; dirty = false; stored = set.cp_flags; }
 uint8_t settings_power_levels_loaded(void) { return 0; }
 void settings_power_levels_keep_loaded(void) { }
 void storage_lock(void) { locked = true; }
@@ -109,7 +114,7 @@ void ui_boot_splash(void) { }
 static int boot_texts;
 void ui_boot_text(void) { boot_texts++; CHECK(done == UP_TO(CODEPLUG)); }
 bool ui_notify(const ui_event_t *ev) { (void)ev; return true; }
-bool ui_app_power_off_due(void) { return false; }
+bool ui_app_power_off_due(void) { const bool due = auto_off; auto_off = false; return due; }
 void input_inject_wake(void) { }
 void crash_init(void) { }
 bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
@@ -131,7 +136,9 @@ static int run_to_end(step_t off)
 		done = 0;
 		now = 0;
 		knob_off = dirty = locked = deregistered = false;
+		lit_at = 0;
 		latched = true;
+		set.cp_flags = stored;
 		(void)power_switched_off();	// a poll at on: no count left from the run before
 		off_in = off;
 		startup_task(NULL);
@@ -166,6 +173,39 @@ int main(void)
 	// The splash: a second from its last draw, over the millisecond counter's wrap too
 	CHECK(ui_splash_holds(1599, 600) && !ui_splash_holds(1600, 600) && !ui_splash_holds(5600, 600));
 	CHECK(ui_splash_holds(100, 0xFFFFFF00u) && !ui_splash_holds(1000, 0xFFFFFF00u));
+
+	// A radio that remembers a switch-off (a mobile on a supply that comes and goes)
+	power.remember_off = true;
+	stored = SETTINGS_CP_ACCEPTED;
+	start.cause = CRASH_RESET_POWER;
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);	// never switched off: it starts
+	CHECK(lit_at == UP_TO(SETTINGS));			// lit once the settings say it wasn't switched off
+	CHECK(run(UI) && stored == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_OFF));
+	// The supply comes back, or any start software didn't ask for: off again, and the radio is never set up
+	static const uint8_t unasked[] = { CRASH_RESET_POWER, CRASH_RESET_BROWNOUT, CRASH_RESET_PIN, CRASH_RESET_WARM,
+					   CRASH_RESET_WATCHDOG, CRASH_RESET_UNKNOWN };
+	for (unsigned i = 0; i < sizeof(unasked); i++) {
+		start.cause = unasked[i];
+		CHECK(run_to_end(STEPS) == STAYED && !latched && done == UP_TO(SETTINGS));
+		CHECK(lit_at == 0);				// nothing shows on a radio that stays off
+		CHECK(stored == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_OFF));
+	}
+	// The power button's wake is a software restart: it starts, and forgets at once
+	start.cause = CRASH_RESET_SOFTWARE;
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && stored == SETTINGS_CP_ACCEPTED);
+	CHECK(lit_at == UP_TO(DISPLAY));			// the power key: lit at once
+	start.cause = CRASH_RESET_POWER;
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);
+	// An auto power off the radio couldn't carry out leaves nothing behind
+	auto_off = true;
+	CHECK(run_to_end(STEPS) == STAYED && latched && stored == SETTINGS_CP_ACCEPTED);
+	// A radio that doesn't remember starts whatever the record says
+	power.remember_off = false;
+	stored = SETTINGS_CP_OFF;
+	start.cause = CRASH_RESET_POWER;
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && lit_at == UP_TO(DISPLAY));
+	stored = 0;
+	CHECK(run(UI) && stored == 0);
 	printf("startUpTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

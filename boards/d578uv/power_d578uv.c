@@ -167,6 +167,7 @@ const hal_power_t d578uv_power = {
 	.switch_off = switch_off,
 	.led = led,
 	.supply_mv = supply_mv,
+	.remember_off = true,	// a fixed supply that comes and goes: a car's ignition, a bench supply's switch
 #if CONFIG_VOX
 	.mic_level = d578uv_mic_level,
 #endif

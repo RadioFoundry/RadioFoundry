@@ -919,6 +919,12 @@ has (board trait `BOARD_POWER_BUTTON`) and its level now, unfiltered (`hal_power
 | A switch on the volume knob (handhelds) | It has read off at three polls in a row, 100 ms apart | Its position counts from the first poll, so a knob turned off during the start-up is never missed |
 | A power button (mobiles) | It has been held for 20 polls in a row (2 s). A shorter press doesn't count toward the next | The press that switched the radio on is usually still held, so it counts only once it has been seen released |
 
+On some radios, mobiles on a fixed supply, the latch can't cut the supply: "off" is a standby, and the supply can go and
+come back without the user. Such a board says so (`hal_power_t.remember_off`). The core then saves "switched off" with
+the settings at switch-off, and a start that finds it goes back to standby unless software asked for that start, as the
+standby's wake by the power button does (crash-log.md 1.3). The settings are read once the storage is mounted, so on
+any other start the screen stays dark until then. A build without the crash log remembers nothing: it couldn't tell the two apart.
+
 Neither cuts the supply: the MCU holds its own with the power latch. Where the knob's switch only breaks the battery
 sense line, the unfiltered battery reading drops to about 0 V the moment the knob turns off, and the board's
 `switch_off()` is a reading below 5.5 V. That sits well under a flat 2S pack (critical 6.0 V), so a weak battery never

@@ -104,3 +104,6 @@ clicks. Where the radio sees the switch, it finishes what it is doing (an ARS de
 de-registration, at most 5 s), saves its settings and switches off. A handheld turned off while it is still starting
 switches off too, once the start-up step under way ends. The [Radio reference](23-radios.md) describes the power switch
 of each radio.
+
+A mobile that can't cut its own supply goes to standby instead. Where the [Radio reference](23-radios.md) says so, it
+remembers that it was switched off.

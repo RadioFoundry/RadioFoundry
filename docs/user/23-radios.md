@@ -934,6 +934,11 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 **Mic gain** (Settings > Talk & listen) sets the microphone level for FM, DMR, P25, NXDN and YSF. The digital modes move
 2 dB a step. FM follows the radio's own steps: about 6 dB lower at 0 and 10 dB higher at 10.
 
+The power key switches the radio on, and held for 2 s it switches it off. The radio can't cut its own supply, so it
+goes to standby and remembers that it was switched off: when the supply goes and comes back, for example with a car's
+ignition, it stays off until the power key is held, and the screen stays dark. A radio that was on starts by itself
+when the supply returns, with its screen lighting a few seconds later.
+
 ### What the AT-D578UV lacks today
 
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
