@@ -102,6 +102,12 @@ typedef struct {
 	const sct_field_t *rec_fields;
 	const sct_field_t *rec_end_fields;
 	uint8_t rec_field_count;
+	// Optional: codec writes for HAL_VF_REPEAT, sent at its start, and their undo at the stop, codec_repeat_count of
+	// each. In full duplex the chip's left output plays the received voice and the right one carries the modulation
+	// (the datasheet, 5.1): an output of the left that reaches the RF chip's modulation is muted
+	const sct_codec_write_t *codec_repeat;
+	const sct_codec_write_t *codec_repeat_end;
+	uint8_t codec_repeat_count;
 	// Optional: codec writes sent at each start, after the start packet: a codec setting the chip's own set-up
 	// doesn't make, such as a filter with less delay (modem-sct.md 5)
 	const sct_codec_write_t *codec_start;
@@ -314,6 +320,10 @@ void sct_dmr_field_cancel(void);
 // receive with the chip's squelch off, no reports and CARRIER_READY at ready (1, or 2 with the phase reversed); off
 // returns the chip to WORK_MODE 0. False: the engine runs, or the bus refused a packet
 bool sct_dmr_raw_rx(bool on, uint8_t ready);
+// Codec writes that move the chip's audio to other pins of the codec than the voice set-up's, for as long as the board
+// wants it (crossband repeat between FM and DMR, modem-sct.md 7.7): sent now, and again after each start. Their
+// undo is a call with it; w NULL: from now on nothing is sent again. w stays the caller's, and unchanged meanwhile
+void sct_dmr_codec_route(const sct_codec_write_t *w, uint8_t n);
 // The vocoder plays the MCU's frames (hal_dmr_modem play_begin): its loop-back takes the chip's receiver, so the
 // symbol ring gets nothing meanwhile
 bool sct_dmr_playing(void);

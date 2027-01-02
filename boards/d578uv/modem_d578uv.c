@@ -308,6 +308,12 @@ static const sct_codec_write_t codec_start[] = { { 0, 0x3C, 17 } };
 // microphone's gain
 static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_GAIN } };
 
+#if CONFIG_SFR
+// Full duplex (HAL_VF_REPEAT): the left channel plays the voice heard, the right one carries the modulation. LOL, the
+// left's line output, reaches chip 0's 4FSK entry as LOR does: muted, or the voice would go out on top
+static const sct_codec_write_t repeat_mute[] = { { 1, 0x12, 0x40 } };
+#endif
+
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
@@ -445,6 +451,11 @@ static const sct_dmr_port_t port = {
 	.codec_rec_count = CODEC_REC,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
+#if CONFIG_SFR
+	.codec_repeat = repeat_mute,
+	.codec_repeat_end = &codec_writes[1],	// LOL back at its calibrated level
+	.codec_repeat_count = sizeof(repeat_mute) / sizeof(repeat_mute[0]),
+#endif
 	.tx_fields = port_tx_fields,
 	.tx_aux = sct3258_tx_aux,
 	.tx_aux_ok = sct3258_tx_aux_ok,
@@ -537,6 +548,60 @@ void d578uv_modem_carrier(bool carrier)
 {
 	sct_board_carrier(carrier);
 }
+
+#if CONFIG_CROSSBAND
+// Crossband repeat between FM and DMR (docs/spec/hardware-anytone.md, "Crossband repeat between FM and DMR"). The codec's left input is the microphone (IN1L);
+// the receiver's demodulated signal, the 4FSK in DMR, is on the right one (IN2R). To encode what a receiver hears, the left
+// amplifier takes IN2L against IN2R: page 1 registers 52 and 54, 40 kohm each. To send decoded voice, the right DAC takes the
+// left channel's data (page 0 register 63), and the line output LOR, which feeds chip 0's 4FSK entry, sets the deviation
+static const sct_codec_write_t route_rx[] = { { 1, 0x34, 0x20 }, { 1, 0x36, 0x20 } };
+static const sct_codec_write_t route_rx_end[] = { { 1, 0x34, 0x80 }, { 1, 0x36, 0x80 } };
+
+// The voice on its way out is shaped in the right DAC's processing block: PRB_P18 (register 60) is PRB_P17 (codec_start) with
+// a compressor. Its first-order filter is the FM pre-emphasis, 750 us: N0 0.54, N1 -0.54 exp(-1 / (8 kHz 750 us)). The
+// digital volume (66) lifts a quiet talker by 18 dB, and the compressor (68-70) takes it back above -24 dBFS, so a loud one
+// goes up by 2 dB only. The DACs are off while the coefficients are written: the codec takes them only then
+#define ROUTE_LOR_WIDE		29u	// dB: speech peaks near 5 kHz
+#define ROUTE_LOR_NARROW	23u	// for a 12.5 kHz channel
+#define ROUTE_DAC_OFF		0x16u
+#define ROUTE_TX(lor) { \
+	{ 0, 0x3F, ROUTE_DAC_OFF }, { 0, 0x3C, 18 }, \
+	{ 46, 40, 0x45 }, { 46, 41, 0x1E }, { 46, 42, 0xB8 }, { 46, 44, 0xC5 }, { 46, 45, 0x7D }, { 46, 46, 0xBE }, \
+	{ 0, 0x44, 0x3F }, { 0, 0x45, 0x00 }, { 0, 0x46, 0xA4 }, { 0, 0x42, 36 }, { 1, 0x13, (lor) }, { 0, 0x3F, 0xDA } }
+static const sct_codec_write_t route_tx[] = ROUTE_TX(ROUTE_LOR_WIDE), route_tx_narrow[] = ROUTE_TX(ROUTE_LOR_NARROW);
+#define ROUTE_TX_LOR_AT		10	// in route_tx_end: LOR at its calibrated level
+static sct_codec_write_t route_tx_end[] = {
+	{ 0, 0x3F, ROUTE_DAC_OFF }, { 0, 0x3C, 17 },
+	{ 46, 40, 0x7F }, { 46, 41, 0xFF }, { 46, 42, 0xFF }, { 46, 44, 0 }, { 46, 45, 0 }, { 46, 46, 0 },
+	{ 0, 0x44, 0 }, { 0, 0x42, 0 }, { 1, 0x13, 0 }, { 0, 0x3F, 0xD6 },
+};
+#define ROUTE_N(w)		((uint8_t)(sizeof(w) / sizeof((w)[0])))
+
+void d578uv_modem_route(uint8_t route)
+{
+	static uint8_t now;		// the radio task's
+
+	if (route == now) {
+		return;
+	}
+	if (now == D578UV_ROUTE_RX) {
+		sct_dmr_codec_route(route_rx_end, ROUTE_N(route_rx_end));
+	} else if (now != D578UV_ROUTE_MIC) {
+		route_tx_end[ROUTE_TX_LOR_AT].value = codec_writes[2].value;
+		sct_dmr_codec_route(route_tx_end, ROUTE_N(route_tx_end));
+	}
+	now = route;
+	if (route == D578UV_ROUTE_RX) {
+		sct_dmr_codec_route(route_rx, ROUTE_N(route_rx));
+	} else if (route == D578UV_ROUTE_TX) {
+		sct_dmr_codec_route(route_tx, ROUTE_N(route_tx));
+	} else if (route == D578UV_ROUTE_TX_NARROW) {
+		sct_dmr_codec_route(route_tx_narrow, ROUTE_N(route_tx_narrow));
+	} else {
+		sct_dmr_codec_route(NULL, 0);
+	}
+}
+#endif
 
 bool d578uv_modem_synced(void)
 {

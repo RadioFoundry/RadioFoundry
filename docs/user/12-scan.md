@@ -173,6 +173,8 @@ Press **#** on Home. The actions are:
 | 3 | Change B | Opens the picker for B |
 | 4 | Caller | The actions for the last caller (dim until a call was heard) |
 | 5 | Stop, stay on A (or B) | Ends dual watch on the selected channel |
+| 6 | Crossband | Off, On or Tones only: [Crossband repeat](#crossband-repeat). Only on a radio and in a build that has it |
+| 7 | Callsign ID | Off, or every 5, 10, 15 or 30 minutes, for crossband repeat |
 
 <img src="../ux/screens/160x120i5/dual_actions.png" width="200" alt="Dual watch actions">
 
@@ -227,3 +229,62 @@ marked with an arrow.
 [Design and layouts for every display](../ux/dual-watch.md)
 
 The radio core can also scan a VFO range set by two frequencies. There is no menu item for that yet.
+## Crossband repeat
+
+The radio sends what it hears on one dual watch channel out on the other, so a handheld on one band can talk through it
+to stations on the other. It needs a radio with two receivers, and a build with crossband repeat
+([custom builds](../build-config.md)); the [feature matrix](../feature-matrix.md) shows which radios can.
+
+> **It transmits by itself while it is on.** You are responsible for what it sends: use it only where your license allows
+> it, identify as your rules ask, and stay able to switch it off.
+
+1. Set up dual watch with an FM channel on each band, such as one on 2 m and one on 70 cm. On a radio that can, both may be
+   DMR channels instead, on one band or two ([below](#crossband-repeat-between-two-dmr-channels)), or one FM and the other DMR
+   ([below](#crossband-repeat-between-fm-and-dmr)). If a channel is on a repeater, the radio
+   transmits on that repeater's input.
+2. Press **#**, then **6** (Crossband). Each press changes it: Off, On, Tones only.
+3. The top line of Home says **XBAND** while it is on.
+
+| Setting | Relays |
+|---|---|
+| On | Every signal that opens the squelch, on either channel |
+| Tones only | Only a channel with an RX tone set, when that tone is received. Use it so noise or strangers can't key your radio |
+
+- It relays one direction at a time. Wait about two seconds after a call before you answer on the other channel.
+- Key up, wait a moment, then talk: the first part of a second goes unsent, and a weak signal takes a second to be let through.
+- A call may last as long as the channel's TX time-out, three minutes at most.
+- **PTT** on the radio ends a relay and sends your voice.
+- It switches off when dual watch stops and when you turn the radio off.
+
+**Callsign ID** (**#**, **7**) sends your callsign in Morse on each channel the radio relayed on: two seconds after the
+first talk ends, then every 5, 10, 15 or 30 minutes while there is traffic. The callsign is the radio name's, so set that
+first. No ID is sent when you switch crossband off.
+
+Keep the two handhelds apart, or use an earphone: next to each other, one's microphone hears the other's speaker, and the
+sound builds up.
+
+### Crossband repeat between two DMR channels
+
+The same menu, with two DMR channels. They may be on two bands or on the same one. The call goes out with the talker's own ID and talkgroup.
+
+- Both channels must have no offset (receive = transmit) and the same **color code**. The radio says so if they don't.
+- There is no Tones only: only calls with the color code are relayed.
+- The far side hears you about half a second later. Key up and wait a second before you talk: the first moment of a call
+  is lost while the radio switches over.
+- Leave a pause of two seconds between calls. One that starts while the last is still being relayed loses its first
+  seconds.
+- Calls with AES or ARC4 encryption are not relayed. Basic privacy is.
+- It doesn't work through a DMR repeater, only between radios in direct mode.
+
+### Crossband repeat between FM and DMR
+
+The same menu, with an FM channel on one band and a DMR channel on the other: FM radios and DMR radios hear each other.
+
+- The DMR channel must have no offset (receive = transmit), and the FM channel no **TX tone**. The radio says so if not.
+- **Select the FM channel.** It works with the DMR one selected too, but then more of the start of a DMR call is lost.
+- FM users go out on the DMR channel's talkgroup with **your radio's ID**: FM has no caller ID to pass on.
+- DMR calls go out in FM if your radio would play them: the right talkgroup, color code and slot.
+- **Private calls and encrypted calls are never sent in FM.**
+- **Tones only** holds for the FM channel: only FM signals with its RX tone are relayed. DMR calls always are.
+- Text messages are not relayed.
+

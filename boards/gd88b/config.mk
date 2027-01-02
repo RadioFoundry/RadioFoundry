@@ -72,6 +72,7 @@ BOARD_UNSUPPORTED += APRS	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS_RX	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS_IGATE	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += GPS_SKY	# the GPS receiver and APRS are SoC A's
+BOARD_UNSUPPORTED += CROSSBAND	# B has no display or keys: dual watch runs on SoC A
 BOARD_NOT_WRITTEN += P25	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_NOT_WRITTEN += P25_TRUNK	# with P25 on B
 BOARD_NOT_WRITTEN += P25_PHASE2	# with P25 on B

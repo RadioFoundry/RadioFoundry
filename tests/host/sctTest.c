@@ -4108,6 +4108,9 @@ static void test_dmr_carrier(void)
 	sct_dmr_poll(1070);
 	sct_dmr_carrier(2);
 	sct_dmr_carrier(0);
+	// ... counted from the board's reading, not from what the chip reports: that is a repeater role's (HAL_VF_REPEAT)
+	const uint8_t csbk[] = { SCT_F_DMR_CC, 1, SCT_F_DATA_FRAME, DMR_BURST_CSBK, 10, 0xBD, 0, 0x80, 1, 0, 0, 91, 0x2F, 0x52, 0x77 };
+	chip_packet(csbk, sizeof(csbk), 0x30, 1200);
 	sct_dmr_poll(1070 + SCT_DMR_CR_HOLD_MS - 10);
 	CHECK(nsent == 5);
 	sct_dmr_poll(1070 + SCT_DMR_CR_HOLD_MS);
@@ -5945,6 +5948,30 @@ static void test_dmr_codec_start(void)
 	nsent = 0;
 	CHECK(m->start(&cfg, on_event, NULL));
 	CHECK(codec_count(&t_cstart[0]) == 0);
+	m->stop();
+}
+
+// sct_dmr_codec_route: sent at once, again after each start (a chip that was reset has lost it), and undone once
+static void test_dmr_codec_route(void)
+{
+	static const sct_codec_write_t on[] = { { 1, 0x34, 0x20 }, { 1, 0x36, 0x20 } }, off[] = { { 1, 0x34, 0x80 }, { 1, 0x36, 0x80 } };
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+
+	sct_dmr_init(&port_cstart);
+	CHECK(m->start(&cfg, on_event, NULL));
+	nsent = 0;
+	sct_dmr_codec_route(on, 2);
+	CHECK(nsent == 2 && is_codec(0, &on[0]) && is_codec(1, &on[1]));
+	nsent = 0;
+	sct_dmr_restarted(true, 3000);
+	CHECK(codec_count(&on[0]) == 1 && codec_count(&on[1]) == 1 && is_codec(nsent - 1, &on[1]));	// after codec_start's
+	nsent = 0;
+	sct_dmr_codec_route(off, 2);
+	sct_dmr_codec_route(NULL, 0);
+	CHECK(nsent == 2 && is_codec(0, &off[0]) && is_codec(1, &off[1]));
+	nsent = 0;
+	sct_dmr_restarted(true, 6000);
+	CHECK(codec_count(&on[0]) == 0 && codec_count(&off[0]) == 0 && codec_count(&t_cstart[0]) == 1);
 	m->stop();
 }
 
@@ -8444,6 +8471,7 @@ int main(void)
 	test_dmr_tx_aux();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();
+	test_dmr_codec_route();
 	test_chip_answers();
 	test_field_access();
 	test_field_raw();

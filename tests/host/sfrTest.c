@@ -856,6 +856,89 @@ static void privacyCase(const char *what, bool privacy, bool hang, const char *t
 	CHECK(strcmp(got, want) == 0, "%s: sent %s, not %s", what, got, want);
 }
 
+// A modem that takes the voice in blocks ahead of its bursts and sends it at another place in the superframe (holdBursts,
+// voiceMoves): a call waits for three of its voice bursts, five without its header, and one encrypted frame by frame (a
+// PI header, or heard late with the privacy bit) isn't repeated. A data call starts once three of its bursts are in, or it
+// is over: heard as well while the repeater sends, one longer than the queue comes whole. t and want as in privacyCase; a
+// call that starts with voice has its LC with the first burst
+static void blockModemCase(const char *what, bool privacy, const char *t, const char *want)
+{
+	static const char VOICE[] = "abcdef";
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	uint8_t lc[9];
+	char got[64] = "";
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t now = 90000;
+
+	memcpy(lc, LC1, 9);
+	lc[2] = privacy ? 0x40 : 0;
+	sfrEngineInit(&e, &cfg);
+	e.holdBursts = 3;
+	e.voiceMoves = true;
+	e.rfClean = true;
+	for (size_t n = 0; n < strlen(want); n++, now += 60)
+	{
+		char c = (n < strlen(t)) ? t[n] : '.';
+		const char *v = strchr(VOICE, c);
+
+		if (c != '.')
+		{
+			b = (v != NULL) ? voice((uint8_t)(v - VOICE), (uint8_t)n) :
+				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : (c == 'C') ? DMR_TYPE_CSBK :
+				     DMR_TYPE_TERMINATOR_LC, (c == 'P' || c == 'C') ? NULL : lc);
+			sfrRxResult_t res = sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+
+			CHECK(res != SFR_RX_FULL, "%s: burst %u", what, (unsigned)n);
+			if ((v != NULL) && !sfrLcKnown(e.rfLc))
+			{
+				sfrEngineRfLc(&e, lc);
+			}
+		}
+		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
+		{
+			case SFR_TX_BURST:
+				got[n] = (out.kind == SFR_BURST_VOICE) ? VOICE[out.type] : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : (out.type == DMR_TYPE_CSBK) ? 'C' : 'T';
+				break;
+			case SFR_TX_NONE:
+				got[n] = '.';
+				break;
+			case SFR_TX_END:
+				got[n] = 'E';
+				break;
+			default:
+				got[n] = '-';
+				break;
+		}
+	}
+	CHECK(strcmp(got, want) == 0, "%s: sent %s, not %s", what, got, want);
+}
+
+static void testBlockModem(void)
+{
+	blockModemCase("blocks: a clear call", false, "HHHabcdefabcT", ".....HabcdefabcT");
+	blockModemCase("blocks: basic privacy", true, "HHHabcdefabcT", ".....HabcdefabcT");
+	blockModemCase("blocks: shorter than the wait", false, "HHabT", "....HabT");
+	blockModemCase("blocks: heard late", false, "abcdefabcdefT", "....abcdefabcdefT");
+	blockModemCase("blocks: a PI header", true, "HHHPabcdefabcdefT", "......................");
+	blockModemCase("blocks: heard from the PI header on", true, "PabcdefabcdefT", "......................");
+	blockModemCase("blocks: heard late, encrypted", true, "abcdefabcdefT", "......................");
+	blockModemCase("blocks: the next call", true, "HHHPabcdefT.......HHHabcdefT", ".......................HabcdefT");
+	// The modem may take the next superframe only, 0.36 s after the last header it read. A header alone never goes out
+	blockModemCase("blocks: the first superframe lost", false, "HHH......abcdefabcT", "...........HabcdefabcT");
+	blockModemCase("blocks: one header, the first superframe lost", false, "H........abcdefabcT", "...........HabcdefabcT");
+	blockModemCase("blocks: a header, then nothing", false, "H", "........................");
+	blockModemCase("blocks: ... then the next call", false, "H.................HHHabcdefT", ".......................HabcdefT");
+	blockModemCase("blocks: ... behind a call's tail", false, "HHHabcdefabcTH", ".....HabcdefabcTE...........");
+	blockModemCase("blocks: a long data call", false, "CCCCCCCCCCCCCCCCCCCCCCCC", "..CCCCCCCCCCCCCCCCCCCCCCCC");
+	blockModemCase("blocks: a short one", false, "CC", "...CC");
+	blockModemCase("blocks: two of them", false, "CCCC.......CCCC", "..CCCC-----E.CCCC");
+	blockModemCase("blocks: CSBKs, then voice", false, "CCCCHHHabcdefT", "..CCCCE..HabcdefT");
+	blockModemCase("blocks: a CSBK, then voice", false, "CHHHabcdefT", "......CHabcdefT");
+	blockModemCase("blocks: CSBKs, then encrypted voice", true, "CCCCHHHPabcdefT", "..CCCC");
+}
+
 static void testPrivacyHold(void)
 {
 	privacyCase("clear call", false, false, "HHHabcdefabcT", "HHHabcdefabcT");
@@ -1005,6 +1088,7 @@ int main(void)
 	testDataThenVoice();
 	testDataHold();
 	testPrivacyHold();
+	testBlockModem();
 	testTailLc();
 	testHeldEndThenNet();
 	testLcGuess();
