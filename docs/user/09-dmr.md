@@ -582,7 +582,9 @@ wakes the site, or when you pick the system again (another channel and back, or 
 fallback channel is a call on that channel; it doesn't wake the site.
 
 In the system's **Hibernation** section, **Wake on PTT only** keeps the radio from waking the site by itself. It
-shows **Site asleep** until you press **PTT**, and doesn't go to the fallback channel meanwhile.
+shows **Site asleep** until you press **PTT**, and doesn't go to the fallback channel meanwhile. Text messages,
+statuses and position reports aren't sent while the site sleeps: press **PTT** first to wake it. An emergency alarm
+always wakes it.
 
 The radio can't tell a sleeping site from one out of range. If you carry it out of range while the site sleeps, it
 keeps searching and doesn't go to the fallback channel until you press **PTT**: the wake fails, and the fallback

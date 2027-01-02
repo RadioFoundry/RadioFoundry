@@ -932,7 +932,8 @@ to tell a sleeping TSCC from one out of range, so the engine:
   leave it for a stronger one (the weak threshold, 6.3.3.1 a) while it sleeps.
 - **Wakes it for an access.** A call, data, a status (an emergency's cancel too) or a registration due, asked while the
   TSCC is quiet (hunting from it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms, and none of that in the
-  `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep), first wakes it. No
+  `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep or a retune back to
+  it from a call), first wakes it. No
   random access goes meanwhile. The radio sends BS_Dwn_Act on the TSCC's slot after listen before talk (busy: again
   in 120 ms), back on that TSCC first when on a pass. It sends it with the outbound keyed too: a site may keep the
   TSCC's carrier on for its other channels while the TSCC sleeps.
@@ -942,11 +943,12 @@ to tell a sleeping TSCC from one out of range, so the engine:
   released) ends the wake; another TSCC (C_MOVE, a vote, P_CLEAR) drops the flag. A failure that passes (the stack
   busy, no slot timing yet, the modem restarting) sends the wake again; any other failure of the stack counts as no
   outbound. A retune asked while the wake's bursts are with the stack waits for them, wake-up tries included, so
-  none goes out on another channel.
+  none goes out on another channel. TRand_TC running out before the wake went (the channel busy throughout) ends
+  the access with the TSCC still taken as asleep: nothing said it was lost.
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
-- **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only): no BS_Dwn_Act; the
-  request is refused and the radio keeps listening on the TSCC.
+- **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only, killed): no
+  BS_Dwn_Act; the request is refused and the radio keeps listening on the TSCC.
 - **Leaving.** The de-registration (7.2) never wakes it: with the TSCC asleep the radio leaves without it.
 - **Limitation: out of range while it sleeps.** Nothing tells the radio it left the site's range while the TSCC
   sleeps, so it stays on that TSCC, without the fallback channel (12.5), until a pass finds another TSCC or a wake
@@ -975,9 +977,10 @@ channels (`t3.cold`):
   hunting (below). On the fallback channel PTT is a call there (12.5) and its probes only listen (`t3_ms_look`), so
   only another radio's wake, or selecting the system again, brings the radio back.
 - **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due or
-  MassReg's, camped on a sleeping TSCC before T_Nosig too). The radio parks on the first marked control channel as on
-  a sleeping TSCC, without the fallback channel, until PTT. A radio that may not transmit (listen only) parks the same
-  way. A wake the radio refuses for now (TX inhibit, a critical battery) parks it on that control channel too: the
+  MassReg's, camped on a sleeping TSCC before T_Nosig too), nor for data, a status or ARS (an emergency alarm always
+  wakes it): refused, as on a TSCC the radio may not transmit to. The radio parks on the first marked control channel as
+  on a sleeping TSCC, without the fallback channel, until PTT. A radio that may not transmit (listen only) parks the
+  same way. A wake the radio refuses for now (TX inhibit, a critical battery) parks it on that control channel too: the
   registration's retry, every 30 s (`T3_REG_RETRY_MS`), wakes it once it may, or, with Wake on PTT only, PTT does.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above. A
   registered radio's request carries the first wake, so the call goes once it answers; the others, and the first when

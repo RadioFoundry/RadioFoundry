@@ -984,8 +984,9 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	// Walking the marked control channels, one woken that didn't answer (any access): the next (hunt_next)
-	if (unanswered && (svc == T3_SVC_REGISTER || ms->cold == T3_COLD_WAKE)) {
+	// Walking the marked control channels, one woken that didn't answer (any access): the next (hunt_next). Not while
+	// the TSCC still sleeps (TRand_TC before its wake could go): wake_failed drops it when a wake goes unanswered
+	if (unanswered && (svc == T3_SVC_REGISTER || ms->cold == T3_COLD_WAKE) && !hib_asleep(ms, now)) {
 		enter_hunt(ms, now, false);
 	}
 }
@@ -3150,7 +3151,8 @@ static bool hib_hunt(const t3_ms_t *ms)
 static bool hib_asleep(const t3_ms_t *ms, uint32_t now)
 {
 	return hib_hunt(ms) || (hib_on(ms) && ms->state == T3_CAMPED && since(now, ms->last_valid_ms, T3_HIB_QUIET_MS) &&
-				since(now, ms->woke_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS));
+				since(now, ms->woke_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS) &&
+				since(now, ms->tuned_ms, T3_HIB_RESYNC_MS + T3_HIB_QUIET_MS));	// (back from a call)
 }
 
 bool t3_ms_on_site(const t3_ms_t *ms)
@@ -3172,7 +3174,8 @@ static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
 		ms->cold = T3_COLD_NONE;	// none marked: nothing to wake
 		return;
 	}
-	ms->cold = !may_wake(ms) || ms->deregistered || (!ask && (ms->cfg->opts & T3_OPT_HIB_PTT)) ? T3_COLD_PARKED :
+	ms->cold = !may_wake(ms) || ms->killed || ms->deregistered || (!ask && (ms->cfg->opts & T3_OPT_HIB_PTT)) ?
+		   T3_COLD_PARKED :
 		   ms->reg == T3_REG_DENIED ? T3_COLD_FAILED : T3_COLD_WAKE;
 	ms->cold_left = ms->cfg->nctrl_all != 0 ? ms->cfg->nctrl_all : ms->cfg->nctrl;
 	ms->hib_known = false;
@@ -3228,10 +3231,11 @@ static void wake_failed(t3_ms_t *ms, uint32_t now)
 	ms->hib = false;
 	ms->hib_known = false;	// (until a TSCC on it is confirmed again)
 	ms->st.wake_fails++;
-	finish(ms, now, T3_RES_NO_ANSWER);	// (walking the marked ones: it went on to the next)
+	uint32_t hunts = ms->st.hunts;
+	finish(ms, now, T3_RES_NO_ANSWER);	// (walking the marked ones, or a registration's: the hunt went on)
 	if (ms->state == T3_CAMPED) {
 		enter_hunt(ms, now, true);
-	} else if (ms->state == T3_HUNT) {
+	} else if (ms->state == T3_HUNT && ms->st.hunts == hunts) {
 		ms->hunt_deadline = now;
 	}
 }
@@ -3253,7 +3257,13 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 	}
 	if (ms->wake == T3_HIB_NONE) {
 		if (ms->ax.state != T3_AX_WAIT_SLOT || ms->ax.tries != 0 || !hib_asleep(ms, now) ||
-		    ms->ax.svc == T3_SVC_DEREGISTER) {
+		    ms->ax.svc == T3_SVC_DEREGISTER || ms->killed) {
+			return false;
+		}
+		bool alarm = ms->ax.emergency || (ms->ax.svc == T3_SVC_STATUS && (ms->ax.status == T3_STATUS_EMERGENCY ||
+										  ms->ax.status == T3_STATUS_EMERGENCY_CANCEL));
+		if ((ms->cfg->opts & T3_OPT_HIB_PTT) && ms->cold != T3_COLD_WAKE && !is_voice(ms->ax.svc) && !alarm) {
+			finish(ms, now, T3_RES_NOT_ALLOWED);	// Wake on PTT only: data, a status or ARS wakes nothing
 			return false;
 		}
 		ms->wake = T3_HIB_DUE;

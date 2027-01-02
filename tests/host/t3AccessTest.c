@@ -1798,6 +1798,90 @@ static void test_hib_wake_fails(void)
 	quiet(&ms, 3000);
 	CHECK(nwake == 1 && tuned.chan.rx_hz == RX(TSCC_LCN), "no wake again, still listening on it");
 
+	// A registration's wake with no Aloha: the hunt begins with a full dwell on its first candidate
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	for (int i = 0; i < 100 && nwake == 0; i++) {
+		quiet(&ms, 10);
+	}
+	CHECK(nwake == 1, "the registration's wake");
+	t3_ms_woke(&ms, T, T3_WAKE_UP);
+	quiet(&ms, T3_HIB_ALOHA_MS - 20);
+	tunes = ntune;
+	quiet(&ms, 40);
+	CHECK(ms.state == T3_HUNT && !ms.hib, "no Aloha: hunting");
+	quiet(&ms, T3_DWELL_MS - 100);
+	CHECK(ntune - tunes == 1, "one tune, a full dwell on it (%d tunes)", ntune - tunes);
+
+	// TRand_TC with the wake never sent (another's bursts on the channel throughout): the site still sleeps
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	for (int i = 0; i < 2000 && ms.ax.result != T3_RES_TIMEOUT; i++) {
+		quiet(&ms, 10);
+		if (ms.wake == 2) {	// sent: the channel busy
+			t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+		}
+	}
+	CHECK(ms.ax.result == T3_RES_TIMEOUT && ms.hib && ms.st.wake_fails == 0 && ms.state == T3_HUNT,
+	      "timed out: still asleep, not lost");
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN), "listening on it");
+
+	// Wake on PTT only: data (a status, a text, ARS) wakes nothing; without it, it does
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | (k == 0 ? T3_OPT_HIB_PTT : 0));
+		quiet(&ms, T3_NOSIG_MS + 300);
+		nwake = 0;
+		CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "status %d", k);
+		quiet(&ms, 100);
+		CHECK(nwake == (k == 0 ? 0u : 1u) && (k != 0 || ms.ax.result == T3_RES_NOT_ALLOWED),
+		      "PTT only %d: wakes %u", k == 0, nwake);
+	}
+	// ... but an emergency alarm, or its cancel, always does
+	for (int k = 0; k < 2; k++) {
+		hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
+		quiet(&ms, T3_NOSIG_MS + 300);
+		nwake = 0;
+		CHECK(t3_ms_status(&ms, T, TG_A, true, k == 0 ? T3_STATUS_EMERGENCY : T3_STATUS_EMERGENCY_CANCEL), "alarm");
+		quiet(&ms, 100);
+		CHECK(nwake == 1, "alarm %d: woken (%u)", k, nwake);
+	}
+
+	// Killed: nothing wakes it
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, 600);
+	ms.killed = true;
+	ms.reg = T3_REG_NEEDED;
+	ms.ax.retry_ms = 0;
+	nwake = 0;
+	quiet(&ms, 3000);
+	CHECK(nwake == 0, "killed: no wake");
+	ms.killed = false;
+
+	// Back on it from a call, nothing heard yet: not taken as asleep, a request goes by random access
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 1, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "following");
+	frames(&ms, 2);
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.group = true;
+	c.u.clear.dst = TG_A;
+	rx(&ms, 1, &c);
+	CHECK(ms.state == T3_CAMPED && ms.hib, "back on it");
+	quiet(&ms, T3_HIB_QUIET_MS + 40);
+	nwake = 0;
+	nsent = 0;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	for (int i = 0; i < 10 && nsent == 0 && nwake == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nwake == 0 && nsent == 1, "no wake: random access (%d wakes)", nwake);
+
 	// The de-registration is never worth a wake (T_Dereg leaves no time for it): asleep, the radio leaves without it.
 	// Awake (its Aloha heard), it goes as usual
 	hib_asleep(&ms, T3_OPT_PRIVATE);

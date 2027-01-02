@@ -17974,6 +17974,19 @@ static void test_t3_hibernate_cold(void)
 	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback != 0);
 	t3_cp_done();
 
+	// Killed (6.4.10.0): nothing woken, the transmitter never keyed
+	t3_cold_enter(1, 0xFF, 0, 30);
+	sm.dmr_killed = true;	// (after the zone's set-up, which starts the radio from the settings)
+	unsigned killed_acts = t3_bs_act();
+	run(20000);
+	req(RREQ_PTT, 1);
+	run(3000);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(t3_bs_act() == killed_acts && radio_t3v.cold != 2);
+	sm.dmr_killed = false;
+	t3_cp_done();
+
 	// Marked, and awake when entered: found on the first pass, nothing woken
 	t3_cold_enter(1, 0xFF, 0, 30);
 	sim.repeater = true;
