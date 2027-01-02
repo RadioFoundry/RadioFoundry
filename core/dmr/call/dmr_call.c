@@ -2207,6 +2207,8 @@ static bool access_repeater_up(uint32_t now)
 {
 	if (repeater_up(now))
 		return true;
+	if (s.modem->slot_verified != NULL && s.modem->slot_verified())
+		return false;	// slots were verified, yet the hold expired: the repeater dropped
 	if (!RFOUNDRY_PACKET_MODEM || wake_listen_fn == NULL)
 		return false;
 	// A carrier the modem has not decoded yet (rx_acquiring) may be the outbound back after a rekey: listened for
@@ -2216,6 +2218,30 @@ static bool access_repeater_up(uint32_t now)
 		return s.wake_listening && (!rx_settled_at_key() || acquiring) &&
 		       !elapsed(now, s.slot_wait_ms, true, DMR_CALL_WAKEUP_LISTEN_MS);
 	return acquiring || (!s.drop_wait && !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS));
+}
+
+static bool rpt_heard_since(uint32_t since, bool valid)
+{
+	return valid && s.rpt_seen && (int32_t)(s.rpt_last_ms - since) >= 0;
+}
+
+// The repeater counts as up through DMR_CALL_REPEATER_HOLD_MS of silence, so that a fade doesn't end it. Keyed in that
+// silence, the over is lost whole if the repeater has dropped: it takes nothing but a wake-up, and most radios hear
+// nothing of it until the over ends. True: keep receiving. The next burst lets the key-up go on, or the hold runs out and
+// the repeater is woken. Skipped right after a transmission of ours until the outbound is heard again: the receiver
+// takes up to DMR_CALL_WAKEUP_LISTEN_MS to hear it, and the repeater is in its hang time then
+static bool outbound_quiet(uint32_t now)
+{
+	if (!s.cfg.rmo || s.cfg.trunked || !repeater_up(now) ||
+	    !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_FRESH_MS) ||
+	    (!rpt_heard_since(s.air_end_ms, s.air_end_seen) &&
+	     !elapsed(now, s.air_end_ms, s.air_end_seen, DMR_CALL_WAKEUP_LISTEN_MS)) ||
+	    (!rpt_heard_since(s.tx_end_ms, s.tx_end_seen) &&
+	     !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_WAKEUP_LISTEN_MS)))
+		return false;
+	if (RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL)
+		wake_listen(true);	// a board keyed deaf hears nothing otherwise
+	return true;
 }
 
 static void permit_begin(uint32_t now)
@@ -2236,8 +2262,21 @@ static void tx_access(uint32_t now)
 		if (s.cfg.rmo && !access_repeater_up(now)) {
 			s.slot_waiting = false;
 			tx_wakeup(now);	// the repeater dropped while the list waited for the slot: wake it, as voice does
-		} else if (!slot_unverified(now)) {
+		} else if (!slot_unverified(now) && !outbound_quiet(now)) {
 			tx_start_data(now);
+		}
+		return;
+	}
+	if (!s.ptt) {	// let go in the listen (outbound_quiet): a short press, as in TX_WAKE_LISTEN
+		if (outbound_quiet(now))
+			return;
+		if (repeater_up(now)) {
+			s.tx = TX_NONE;
+			s.view.wake_admits++;
+			s.wake_listening = false;
+			s.dirty = true;
+		} else {
+			tx_wakeup(now);
 		}
 		return;
 	}
@@ -2249,8 +2288,8 @@ static void tx_access(uint32_t now)
 	if (s.cfg.rmo && !access_repeater_up(now)) {
 		s.slot_waiting = false;
 		tx_wakeup(now);
-	} else if (slot_unverified(now)) {
-		return;		// no permit until admitted: the verify can still end in a deny or a wake-up
+	} else if (slot_unverified(now) || outbound_quiet(now)) {
+		return;		// no permit until admitted: either wait can still end in a wake-up, the verify in a deny too
 	} else if (s.cfg.permit_hold_ms != 0 && !s.permit_done) {
 		s.tx = TX_PERMIT;	// admitted: the talk permit sounds now, while we still receive
 		permit_begin(now);
@@ -2385,6 +2424,8 @@ static void tx_ptt_released(void)
 	case TX_ACCESS:
 		if (s.data_active)
 			break;	// a burst list waiting for its slot, not PTT's: it goes on
+		if (!s.slot_waiting && outbound_quiet(s.now))
+			break;		// a short press as the repeater dropped: it goes on listening, and wakes it (tx_access)
 		/* fall through */
 	case TX_PERMIT:
 	case TX_DENIED:
@@ -2450,10 +2491,9 @@ static void tx_poll(uint32_t now)
 				s.wake_listening = false;	// the transmitter comes off with the phase (radio_sm), not keyed again
 				break;
 			}
-			// Here, while the receiver is still on: the transmit set-up that wake_listen(false) restores can be deaf
+			// Check slot_unverified while still receiving; tx_start_voice/tx_start_data/tx_wakeup restore TX via wake_listen(false)
 			if (slot_unverified(now))
 				break;
-			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
 		} else if (!before(now, s.deadline))
@@ -2470,8 +2510,9 @@ static void tx_poll(uint32_t now)
 			s.permit_done = false;
 			s.dirty = true;
 			tx_access(now);
-		} else if (held >= DMR_CALL_PERMIT_MAX_MS ||
-		    (held >= s.cfg.permit_hold_ms && !(s.cfg.permit_busy != NULL && s.cfg.permit_busy())))
+		} else if ((held >= DMR_CALL_PERMIT_MAX_MS ||
+			    (held >= s.cfg.permit_hold_ms && !(s.cfg.permit_busy != NULL && s.cfg.permit_busy()))) &&
+			   !outbound_quiet(now))
 			tx_start_voice(now);
 		break;
 	}
