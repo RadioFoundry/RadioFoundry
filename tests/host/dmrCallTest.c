@@ -4588,13 +4588,28 @@ static void test_monitor_both_slots(void)
 	run_ms(30);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 1 && sink_log.ends == 0);
 	CHECK(sim.locked_ts == 0 && sim.cc_filter == -1);
-	// ... and monitor off after it keeps its reply window
+	// Monitor off after the call clears the temporary reply target.
 	rx_header(tg, 1, 1, DMR_SYNC_BS, true);
 	run_ms(30);
 	CHECK(V()->reply_active && V()->tx_target.id == 4444);
 	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = false;
 	dmr_call_configure(&c);
-	CHECK(V()->reply_active && V()->tx_target.id == 4444 && sim.locked_ts == 1);
+	run_ms(30);
+	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK && sim.locked_ts == 1);
+
+	// Turning monitor off mid-call mutes an excluded group on the configured slot and color code.
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
+	setup(&c);
+	rx_header(tg, 1, 1, DMR_SYNC_BS, false);
+	run_ms(30);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE);
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = false;
+	dmr_call_configure(&c);
+	run_ms(30);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.ends == 1);
+	rx_header(tg, 1, 1, DMR_SYNC_BS, true);
+	run_ms(30);
+	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
 
 	// Late entry with both slots busy: a burst held with its LC on one slot never pairs with the other slot's next
 	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;

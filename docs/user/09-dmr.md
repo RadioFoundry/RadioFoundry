@@ -314,6 +314,10 @@ is on, the reply window lets you answer any call you heard with **PTT**. **PTT**
 timeslot and color code, so a call heard on another one doesn't hear the reply. While digital monitor plays a call on
 the other timeslot, the channel counts as busy.
 
+When you turn Digital Monitor off on a conventional DMR channel, a call that still matches the channel's receive
+filters keeps playing. Other calls are muted. The monitored reply target is cleared, so **PTT** uses the selected
+talk target again.
+
 A repeater heard on another color code does not count as the channel's repeater. The radio still wakes the channel's
 repeater for voice or data if it has not heard it.
 
