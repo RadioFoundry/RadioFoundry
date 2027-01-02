@@ -918,12 +918,13 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 
 An asynchronous site stops transmitting its TSCC when nothing is going on. It may say so just before, with the
 Hibernating_Flag of one or more Gen_Site_Params (6.1.1.2: "may", and only then; 0 means "not about to hibernate", not
-"never"). The engine keeps the flag until a Gen_Site_Params says otherwise or another TSCC is confirmed, and takes it
-only from one that passed its CRC: a damaged flag would keep a lost TSCC from the fallback channel. A control
-channel the codeplug marks as hibernating ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) is hunted from the
-same way only while the entry's wakes (below) wake it or park on it (`t3.hib` is either); a camped radio that loses a
-marked one without the flag heard takes it as lost, the fallback channel included. The standard gives a radio no way
-to tell a sleeping TSCC from one out of range, so the engine:
+"never"). The engine keeps the flag until a Gen_Site_Params says otherwise or a TSCC is confirmed from the hunt or a
+wake (awake: a site says so again before its next sleep), and takes it only from one that passed its CRC: a damaged flag
+would keep a lost TSCC from the fallback channel. A control channel the codeplug marks as hibernating
+([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) is hunted from the same way only while the entry's wakes
+(below) wake it or park on it (`t3.hib` is either); a camped radio that loses a marked one without the flag heard takes
+it as lost, the fallback channel included. The standard gives a radio no way to tell a sleeping TSCC from one out of
+range, so the engine:
 
 - **Hunts as for any TSCC lost.** T_Nosig without a PDU starts the hunt (6.3.3.1 c), and nothing is sent while hunting
   (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
@@ -932,21 +933,20 @@ to tell a sleeping TSCC from one out of range, so the engine:
   leave it for a stronger one (the weak threshold, 6.3.3.1 a) while it sleeps.
 - **Wakes it for an access.** A call, data, a status (an emergency's cancel too) or a registration due, asked while the
   TSCC is quiet (hunting from it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms, and none of that in the
-  `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep or a retune back to
-  it from a call), first wakes it. No
-  random access goes meanwhile. The radio sends BS_Dwn_Act on the TSCC's slot after listen before talk (busy: again
-  in 120 ms), back on that TSCC first when on a pass. It sends it with the outbound keyed too: a site may keep the
-  TSCC's carrier on for its other channels while the TSCC sleeps.
-  With the outbound quiet, the stack first wakes it as it wakes a conventional repeater (`dmr_call`'s wake-up,
-  `DMR_CALL_WAKEUP_ATTEMPTS` tries with a 360 ms listen each). Then the radio waits up to `T3_HIB_ALOHA_MS` (1 s) for
-  its Aloha (camped: any PDU from it), and the access goes as usual (6.2.1.3). An access that ends meanwhile (PTT
-  released) ends the wake; another TSCC (C_MOVE, a vote, P_CLEAR) drops the flag. A failure that passes (the stack
-  busy, no slot timing yet, the modem restarting) sends the wake again; any other failure of the stack counts as no
-  outbound. A retune asked while the wake's bursts are with the stack waits for them, wake-up tries included, so
-  none goes out on another channel. TRand_TC running out before the wake went (the channel busy throughout) ends
-  the access with the TSCC still taken as asleep: nothing said it was lost. Walking the marked control channels
-  (below), it counts as that one failed, and the walk goes on. Running out after the wake went, unanswered: the wake
-  failed (below).
+  `T3_HIB_RESYNC_MS`, 400 ms, the receiver takes to hear the outbound after a power save sleep or a retune back to it
+  from a call), first wakes it. No random access goes meanwhile. The radio sends BS_Dwn_Act on the TSCC's slot after
+  listen before talk (busy: again in 120 ms), back on that TSCC first when on a pass. It sends it with the outbound
+  keyed too: a site may keep the TSCC's carrier on for its other channels while the TSCC sleeps. With the outbound
+  quiet, the stack first wakes it as it wakes a conventional repeater (`dmr_call`'s wake-up, `DMR_CALL_WAKEUP_ATTEMPTS`
+  tries with a 360 ms listen each). Then the radio waits up to `T3_HIB_ALOHA_MS` (1 s) for its Aloha (camped: any PDU
+  from it), and the access goes as usual (6.2.1.3). An access that ends meanwhile (PTT released) ends the wake; another
+  TSCC (C_MOVE, a vote, P_CLEAR) drops the flag. Another system heard on that channel meanwhile doesn't move the hunt
+  on: the radio stays for the wake. A failure that passes (the stack busy, no slot timing yet, the modem restarting:
+  nothing keyed meanwhile) sends the wake again; any other failure of the stack counts as no outbound. A retune asked
+  while the wake's bursts are with the stack waits for them, wake-up tries included, so none goes out on another
+  channel. TRand_TC running out before the wake went (the channel busy throughout) ends the access with the TSCC still
+  taken as asleep: nothing said it was lost. Walking the marked control channels (below), it counts as that one failed,
+  and the walk goes on. Running out after the wake went, unanswered: the wake failed (below).
 - **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
   5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
 - **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only, killed): no

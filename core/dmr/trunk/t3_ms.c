@@ -2123,6 +2123,7 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		ms->weak_failed = false;
 		ms->state = T3_CAMPED;
 		ms->cold = T3_COLD_NONE;	// found: the walk over the marked ones (or a park) is over
+		ms->hib = false;	// awake: the flag told of the sleep just before it (6.1.1.2), sent again before the next
 		set_tscc(ms, &ms->tuned);
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
@@ -2388,7 +2389,7 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		if (!authorized(ms, p->u.aloha.syscode)) {
 			ms->st.foreign++;
 			heard_other(ms, now, p->u.aloha.syscode);
-			if (ms->state == T3_HUNT) {
+			if (ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {	// (waking ours: it stays for the wake)
 				hunt_next(ms, now);
 			}
 			return;
@@ -2974,7 +2975,7 @@ void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc)
 		ms->st.foreign_slc++;
 		bool again = ms->slc_foreign == (uint32_t)code + 1u;
 		ms->slc_foreign = (uint32_t)code + 1u;
-		if (again && ms->state == T3_HUNT) {
+		if (again && ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {
 			ms->slc_foreign = 0;
 			heard_other(ms, now, (uint16_t)(code & ~3u));	// PAR 0: the short LC doesn't carry it
 			hunt_next(ms, now);
@@ -3248,6 +3249,7 @@ static bool hib_wake(t3_ms_t *ms, uint32_t now)
 {
 	if (ms->wake == T3_HIB_UP && ms->state == T3_CAMPED && !since(now, ms->last_valid_ms, T3_HIB_QUIET_MS)) {
 		ms->wake = T3_HIB_NONE;	// a PDU from it since (C_BCAST, a grant): awake, the access goes without its Aloha
+		ms->hib = false;
 		return false;
 	}
 	// (not unasked where the system allows only the user's requests to wake it, but on through a walk PTT began)

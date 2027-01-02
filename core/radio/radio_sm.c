@@ -4303,8 +4303,10 @@ static void t3_wake(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 {
 	t3_wake_t r = T3_WAKE_REFUSED;	// PTT talking, or the radio may not transmit (as PTT)
 	if (!t3_ptt_talking(sm) && tx_check(sm) == TXDENY_NONE) {
-		if (sm->t3_tune_held || sm->t3_sending || dmr_call_data_busy() || !dmr_call_channel_clear(now_ms)) {
-			r = T3_WAKE_BUSY;	// a list in flight keeps the shared bursts; the engine asks again shortly
+		if (sm->t3_tune_held || sm->t3_sending || dmr_call_data_busy() || dmr_call_modem_fault() ||
+		    !dmr_call_channel_clear(now_ms)) {
+			// A list in flight keeps the shared bursts, a modem restarting keys nothing: the engine asks again shortly
+			r = T3_WAKE_BUSY;
 		} else if (dmr_key(sm)) {
 			dmr_data_source_t src = { .next = t3_send_next, .done = t3_wake_done, .ctx = sm, .count = 1,
 						  .tag = "t3wake" };

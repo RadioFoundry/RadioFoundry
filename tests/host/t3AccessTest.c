@@ -1555,9 +1555,10 @@ static void test_hib_hunt(void)
 	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN), "back on it");
 	CHECK(nwake == 0 && nsent == 0, "nothing sent while idle");
 
-	// It wakes itself (a call to the radio): its Aloha confirms it, the page is heard
+	// It wakes itself (a call to the radio): its Aloha confirms it, the page is heard. Awake, the flag is done with:
+	// a later loss is a loss, unless it says so again before its next sleep
 	frames(&ms, 2);
-	CHECK(ms.state == T3_CAMPED && ms.hib && nwake == 0, "camped again, state %s", t3_state_name(ms.state));
+	CHECK(ms.state == T3_CAMPED && !ms.hib && nwake == 0, "camped again, state %s", t3_state_name(ms.state));
 	t3_csbk_t g = grant(T3_OP_TV_GRANT, 159, 2, TG_A, CALLER);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW, "follows the call");
@@ -1855,6 +1856,25 @@ static void test_hib_wake_fails(void)
 	ms.ax.tc_deadline = T + 20;
 	quiet(&ms, 60);
 	CHECK(ms.st.wake_fails == 1 && !ms.hib, "failed (%u)", ms.st.wake_fails);
+	// Another system's Aloha on the channel while the wake waits on it (busy): it stays for the wake
+	hib_asleep(&ms, T3_OPT_PRIVATE);
+	quiet(&ms, T3_NOSIG_MS + 300);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request");
+	for (int i = 0; i < 100 && ms.wake != 2; i++) {
+		quiet(&ms, 10);
+	}
+	t3_ms_woke(&ms, T, T3_WAKE_BUSY);
+	t3_csbk_t fa = { .lb = true, .op = T3_OP_C_ALOHA };
+	fa.u.aloha = al;
+	t3_syscode_t fs;
+	t3_syscode_split(al.syscode, &fs);
+	fs.net ^= 1u;	// another network
+	fa.u.aloha.syscode = t3_syscode_join(&fs);
+	rx(&ms, 1, &fa);
+	rx(&ms, 1, &fa);
+	CHECK(tuned.chan.rx_hz == RX(TSCC_LCN) && ms.wake != 0 && ms.st.foreign > 0, "still on it for the wake (wake %u)",
+	      ms.wake);
+	t3_ms_cancel(&ms, T);
 	// ... nor does it with the last PDU damaged (unverified: the wake answers none)
 	hib_asleep(&ms, T3_OPT_PRIVATE | T3_OPT_HIB_PTT);
 	quiet(&ms, T3_NOSIG_MS + 300);

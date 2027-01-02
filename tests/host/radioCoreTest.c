@@ -17974,6 +17974,17 @@ static void test_t3_hibernate_cold(void)
 	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback != 0);
 	t3_cp_done();
 
+	// The modem restarting throughout the walk: no wake keys the transmitter, and the walk still ends
+	t3_cold_enter(1, 0xFF, 0, 30);
+	sim.fault = true;
+	int keyed0 = hw.tx_calls;
+	for (int i = 0; i < 3000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(hw.tx_calls == keyed0 && radio_t3v.fallback == 1);
+	sim.fault = false;
+	t3_cp_done();
+
 	// Killed (6.4.10.0): nothing woken, the transmitter never keyed
 	t3_cold_enter(1, 0xFF, 0, 30);
 	sm.dmr_killed = true;	// (after the zone's set-up, which starts the radio from the settings)
