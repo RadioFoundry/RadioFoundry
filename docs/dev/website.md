@@ -189,7 +189,7 @@ The web tools' report line under an error (`reportLine()` in `static/js/report.j
 are CSS masks (`.icon-*` in `site.css`): `.icon-discord` keeps official Discord Blurple `#5865F2` per
 `discord.com/branding`, while the other `.icon-*` marks draw in the text color.
 
-Every page's footer ends with a faint build stamp: the firmware release the flasher installs (linked to its GitHub
+Every page's footer ends with a small build stamp: the firmware release the flasher installs (linked to its GitHub
 release; left out before the first release), a Changelog link to the GitHub releases, the commit the site was built from
 (`-dirty` with uncommitted changes, linked to the commit) and the build time in UTC. `data/site.json` has the same
 commit and the date, the release (`release`) and the pre-release offered (`beta`, below).

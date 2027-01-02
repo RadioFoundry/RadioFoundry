@@ -35,7 +35,6 @@
 	--surface-2: #efefeb;
 	--text: #15171a;
 	--muted: #555a62;
-	--faint: #a3a7ad;		/* the build stamp: there if you look for it */
 	--border: #d9dad5;
 	--accent: #b8431f;
 	--accent-text: #ffffff;
@@ -62,7 +61,6 @@
 		--surface-2: #23272c;
 		--text: #eceef0;
 		--muted: #a6adb6;
-		--faint: #545b63;
 		--border: #343a41;
 		--accent: #ef7a50;
 		--accent-text: #15171a;
@@ -88,7 +86,6 @@
 	--surface-2: #23272c;
 	--text: #eceef0;
 	--muted: #a6adb6;
-	--faint: #545b63;
 	--border: #343a41;
 	--accent: #ef7a50;
 	--accent-text: #15171a;
