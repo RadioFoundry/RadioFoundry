@@ -114,7 +114,9 @@ Payloads are read by count, never by line ends: a payload may hold CR LF. A payl
 payload came in, so the same code serves a peer on either; once the host has written over Low Energy, its answers stay
 in that tunnel whatever came in last. A Low Energy serial link reports `+CONN:<address>,SPP`
 and `+DISC:<address>,SPP`: these mark the data link up and down and leave other links alone. A Low Energy payload
-with no such line seen (it was lost) is an unknown device's: it gets nothing, and no answer goes back. A module may
+with no such line seen is the device the module lists in its host role (`+CONN:<address>,HOST...`), when exactly one
+is: a module that keeps a paired host in that role names the host's Low Energy link only there. Otherwise (the line was
+lost) it is an unknown device's: it gets nothing, and no answer goes back. A module may
 report an address with its bytes in reverse order.
 
 ## 3. Devices and the paired list

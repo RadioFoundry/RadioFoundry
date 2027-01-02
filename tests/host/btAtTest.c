@@ -1067,6 +1067,16 @@ static void test_tunnel_owner(void)
 	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0 && (bt_host_uses(&b) & HAL_BT_USE_HOST) != 0);
 	feed(&b, "+DATA:00,2\r\nhi");
 	CHECK(b.data_le && bt_data_uses(&b) == 0 && bt_host_uses(&b) == 0);
+	// A module that keeps its host in its host slot names the host's Low Energy link only there: that device's rights
+	test_init(&b);
+	feed(&b, "+CONN:2CCF6748017A,HOSTDEVICE\r\n");
+	CHECK(b.links == 1 && bt_addr_zero(b.data_addr));
+	bt_allow(&b, b.linked[0].addr, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && (bt_data_uses(&b) & HAL_BT_USE_HOST) != 0 && (bt_host_uses(&b) & HAL_BT_USE_HOST) != 0);
+	// ... not allowed the Computer link: nothing
+	bt_allow(&b, b.linked[0].addr, HAL_BT_USE_PTT);
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) == 0u && (bt_host_uses(&b) & HAL_BT_USE_HOST) == 0u);
 	// A mic allowed its PTT keeps it while a Low Energy host without PTT writes
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
