@@ -192,7 +192,7 @@ transport instead of SPI.
 | PA6 | 12-bit PWM (TIMER2 channel 0) |
 | PB0 | 12-bit PWM (TIMER2 channel 2) or plain output |
 | PB9 | PWM (TIMER3 channel 3), switched off to analog when idle; probably the tone output |
-| PC0, PC1, PC2 | ADC channels 10, 11, 12 (battery voltage and others) |
+| PC0, PC1, PC2 | ADC channels 10, 11, 12 (battery voltage and others). PC0: demodulated receive audio, side A's with chip 1's output bit 6 set, side B's with it clear, also while side A transmits (measured on an AT-D578UVIII Plus, AT32) |
 | PD0 | Input with interrupt, acted on only while transmitting: high → PC4 and PE6 on and DAC0 at the power level; low → all off. Most likely the SCT3258 PIO3 slot-timing output, so the PA is keyed per TDMA slot |
 | PA0 | Input, pull-up, read at start-up (power key or wake, unverified) |
 | PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is the speaker amplifier's mute, high = muted; PE0 is the switched rail |

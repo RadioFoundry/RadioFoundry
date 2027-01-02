@@ -231,15 +231,19 @@ typedef struct {
 #define DMA_MUXCCTRL(b, c)	AT32_REG((b) + 0x104u + 4u * ((c) - 1u))	// the request [6:0]
 #define DMA_CLR_ALL(c)		(0xFu << (4u * ((c) - 1u)))
 #define DMA_MUXSEL_TBL_SEL	(1u << 0)	// the flexible mapping table
+#define DMA_REQ_TMR6_OVF	8u
 #define DMA_REQ_ADC2		36u
 #define DMA_REQ_USART1_RX	24u
 #define DMA_CCTRL_CHEN		(1u << 0)
 #define DMA_CCTRL_FDTIEN	(1u << 1)
 #define DMA_CCTRL_HDTIEN	(1u << 2)
+#define DMA_CCTRL_DTD		(1u << 4)	// from memory
 #define DMA_CCTRL_LM		(1u << 5)	// circular
 #define DMA_CCTRL_MINCM		(1u << 7)	// memory address increments
 #define DMA_CCTRL_PWIDTH_16	(1u << 8)
+#define DMA_CCTRL_PWIDTH_32	(2u << 8)
 #define DMA_CCTRL_MWIDTH_16	(1u << 10)
+#define DMA_CCTRL_MWIDTH_32	(2u << 10)
 #define DMA_CCTRL_CHPL_HIGH	(2u << 12)
 
 // USART: STS, DT, BAUDR, CTRL1..3 (the STM32F1's layout; BAUDR is the plain clock / baud divider)

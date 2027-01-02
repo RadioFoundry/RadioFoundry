@@ -194,7 +194,7 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.sfr_rx;
 #endif
-#if CONFIG_SFR
+#if CONFIG_SFR || CONFIG_CROSSBAND
 	case UI_SET_SFR_CWID:
 		radio_get_settings(&rs);
 		return rs.sfr_cwid;
@@ -484,7 +484,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 #endif
-#if CONFIG_SFR
+#if CONFIG_SFR || CONFIG_CROSSBAND
 	case UI_SET_SFR_CWID:
 #endif
 #if CONFIG_DUAL_WATCH

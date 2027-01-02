@@ -538,6 +538,15 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
+#if CONFIG_CROSSBAND
+	uint8_t xband;		// crossband repeat: xband_state_t, 0 off (or not possible now)
+	uint8_t xband_on;	// ... asked for, radio_xband_mode_t
+	uint8_t xband_src;	// ... the channel relayed, 0 A, 1 B
+	uint8_t xband_end;	// ... why the last relay ended, xband_end_t
+	uint16_t xband_count;	// ... relays since it was switched on
+	bool xband_id;		// ... the callsign is being keyed
+	uint16_t xband_ids;	// ... callsigns sent since then
+#endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a call (FM: a carrier) when the receiver last
 				// looked at it during the wait after a call on the other (shown, not played)
@@ -818,6 +827,16 @@ void radio_req_dmr_focus(uint32_t id, bool private_call);
 void radio_req_dmr_privacy(uint8_t type, uint16_t key);
 #endif
 #endif
+// Crossband repeat (CONFIG_CROSSBAND), RAM only: off at power-on, and when dual watch ends
+typedef enum {
+	RADIO_XBAND_OFF,
+	RADIO_XBAND_ON,
+	RADIO_XBAND_TONES,	// only from a channel with an RX tone (CTCSS or DCS): stray signals key nothing
+	RADIO_XBAND_MODES
+} radio_xband_mode_t;
+void radio_req_xband(uint8_t mode);
+// Whether the radio name holds a callsign its ID can send (radio_cwid_callsign)
+bool radio_xband_id_ok(void);
 // Scan (CONFIG_SCAN; no-ops otherwise). A zone scan starts from the current channel, a VFO scan steps the VFO by its
 // step between lo_hz and hi_hz (both 0: the band the VFO is in), dual watch alternates between the current channel
 // and zone position pos. Stop stays where the scan is, cancel goes back to where it started. Nuisance leaves the

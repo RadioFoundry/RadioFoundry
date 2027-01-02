@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The standalone SFR repeater's CW ID (CONFIG_SFR, docs/spec/sfr.md 4, CW ID): when to key it and what it sends. No
+// A repeater's CW ID: the standalone SFR repeater's (CONFIG_SFR, docs/spec/sfr.md 4, CW ID) and crossband repeat's
+// (CONFIG_CROSSBAND, docs/spec/radio-features.md 2.3): when to key it and what it sends. No
 // hardware here: radio_sm.c keys the Morse on the channel's frequency in FM (the hotspot's CW keyer).
 #ifndef RADIO_CWID_H
 #define RADIO_CWID_H
