@@ -326,7 +326,7 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CS, true);
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
-	rf_chip = bk48xx_id_start(&rf_bus.bus);
+	rf_chip = bk48xx_id_start(&rf_bus.bus, NULL);
 	const bk48xx_setup_t *setup = &dm1801pro_bk4829_setup;	// receive on an unlisted chip too
 	if (!bk48xx_id_answered(rf_chip.id)) {
 		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit. A chip

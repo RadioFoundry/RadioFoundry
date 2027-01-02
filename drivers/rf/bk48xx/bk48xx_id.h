@@ -81,12 +81,13 @@ static inline void bk48xx_id_reset(rfbus_t *bus)
 	rfbus_delay_ms(bus, BK48XX_ID_RESET_MS);
 }
 
-// The ID at start-up. A first read that names no listed part can be the bus settling after power-on, so the chip gets a
-// soft reset and the second read counts
-static inline bk48xx_id_t bk48xx_id_start(rfbus_t *bus)
+// The ID at start-up. A first read that names no part the board drives can be the bus settling after power-on, so the
+// chip gets a soft reset and the second read counts. drives: the parts the board attaches; NULL for every part in
+// BOARD_RF_CHIPS (bk48xx_id_accepted)
+static inline bk48xx_id_t bk48xx_id_start(rfbus_t *bus, bool (*drives)(uint16_t id))
 {
 	bk48xx_id_t c = bk48xx_id_read(bus);
-	if (!bk48xx_id_accepted(c.id)) {
+	if (!(drives != NULL ? drives(c.id) : bk48xx_id_accepted(c.id))) {
 		bk48xx_id_reset(bus);
 		c = bk48xx_id_read(bus);
 	}

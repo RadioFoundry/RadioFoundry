@@ -161,13 +161,19 @@ static uint16_t tone_value(const subtone_t *t)
 	return t != NULL ? t->value : 0u;
 }
 
+// The FD6818 family's 0x7813 part is in the fd6818 entry of BOARD_RF_CHIPS but has no RT10 set-up: not driven
+bool rt10_rf_drives(uint16_t id)
+{
+	return id == FD6818_ID || (RFOUNDRY_RF_BK4829 && id == BK4829_ID) || (RFOUNDRY_RF_BK4819 && id == BK48XX_ID_BK4819);
+}
+
 rt10_rf_chip_t rt10_rf_attach(rfbus_t *b, uint16_t id)
 {
 	bus = b;
 	dmr = false;
 	chip = RT10_RF_NONE;
-	if (!bk48xx_id_accepted(id)) {
-		return chip;	// not in BOARD_RF_CHIPS: the radio stays undriven
+	if (!rt10_rf_drives(id)) {
+		return chip;	// no RT10 set-up for it: the radio stays undriven
 	}
 	if (id == FD6818_ID) {
 		fd6818_attach(&rf.fd, b, FD6818_MAIN);

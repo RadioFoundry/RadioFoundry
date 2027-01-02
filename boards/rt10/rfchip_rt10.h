@@ -18,6 +18,8 @@ typedef enum { RT10_RF_NONE, RT10_RF_FD6818, RT10_RF_BK48XX } rt10_rf_chip_t;
 
 // The chip with this ID on bus, attached; RT10_RF_NONE (and every other call a no-op) for an ID BOARD_RF_CHIPS
 // doesn't list
+// A part this board attaches (bk48xx_id_start's drives: another ID gets the soft reset and a second read)
+bool rt10_rf_drives(uint16_t id);
 rt10_rf_chip_t rt10_rf_attach(rfbus_t *bus, uint16_t id);
 rt10_rf_chip_t rt10_rf_chip(void);
 // The part's name for the chip with this ID (bk48xx_id_name), "unknown" for none

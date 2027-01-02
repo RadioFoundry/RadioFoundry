@@ -96,6 +96,7 @@ static void dmr_disarm(void);
 #endif
 #if CONFIG_APRS_AFSK
 static bool afsk_tx;		// APRS tones on the reference (afsk_tx_route)
+static bool afsk_stopping;	// tx_stop ends the tones: the voice path isn't restored, the modem goes idle next
 static bool aprs_listen;	// APRS takes the FD6818's FM audio through the modem (aprs_listen_route)
 static bool afsk_tx_route(bool on);
 static void aprs_listen_route(bool on);
@@ -168,7 +169,7 @@ static void init(void)
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
 	fd_bus.crit_exit = hrc_irq_restore;
-	bk48xx_id_t id = bk48xx_id_start(&fd_bus.bus);
+	bk48xx_id_t id = bk48xx_id_start(&fd_bus.bus, rt10_rf_drives);
 	fd_id = id.id;
 	fd_rev = id.rev;
 	fd_ok = rt10_rf_attach(&fd_bus.bus, fd_id) != RT10_RF_NONE;
@@ -490,7 +491,9 @@ static bool tx_stop(void)
 	}
 #if CONFIG_APRS_AFSK
 	if (afsk_tx) {
+		afsk_stopping = true;
 		hrc_afsk.tx_stop();	// the core stops the tones first; this is the safety net
+		afsk_stopping = false;
 	}
 #endif
 	rt10_rf_tx_end();
@@ -672,7 +675,9 @@ static bool afsk_tx_route(bool on)
 		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
 		hrc_afsk_modem_tx(false, tx_wide);
-		fm_voice();
+		if (!afsk_stopping) {
+			fm_voice();	// the rest of the transmission: the microphone, as on the other boards
+		}
 	}
 	return true;
 }

@@ -207,6 +207,17 @@ static void test_fd6818_same(void)
 
 static void test_unknown_id(void)
 {
+	// The FD6818 family's 0x7813 part is listed for the board but not driven: the start-up read resets and reads again
+	reset(0x7813);
+	CHECK(!rt10_rf_drives(0x7813) && rt10_rf_drives(FD6818_ID) && rt10_rf_drives(BK4829_ID));
+	CHECK(rt10_rf_attach(&fbus, 0x7813) == RT10_RF_NONE);
+	n_ev = 0;
+	(void)bk48xx_id_start(&fbus, rt10_rf_drives);
+	bool reset_seen = false;
+	for (unsigned i = 0; i < n_ev; i++) {
+		reset_seen |= evlog[i].kind == 'W' && evlog[i].reg == 0x00 && evlog[i].val == 0x8000;
+	}
+	CHECK(reset_seen);
 	reset(0x1234);
 	CHECK(rt10_rf_attach(&fbus, 0x1234) == RT10_RF_NONE);
 	uint32_t val = 0;
