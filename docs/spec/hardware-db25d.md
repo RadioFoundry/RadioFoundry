@@ -174,12 +174,14 @@ radio (2027-01-01, and again on 2027-01-02 with the BL2 reading the key before t
   `warm`.
 - The supply taken away with the radio on, for under a second and for 5 s (2027-01-02): the radio stays off until the
   key is pressed, and that start reports `power`. The memory had lost the words by then.
+- A build without the crash log (2027-01-02): an install's restart, the debug link's reboot and the watchdog reset
+  come back without a press, a press starts the radio after switching off, and it stays off when the supply is
+  connected with the key up.
 - A press of about a second starts the radio, a quick tap doesn't (2027-01-02). Where the time goes isn't measured:
   the supply coming up, the IAP loader, or the `KEY_SETTLE` reads.
 
 Unverified on the radio:
 
-- A build without the crash log. The checks above were made with it on.
 - Whether PTB13 low takes the SoC's supply away. If it does, the wait after switching off ends with the supply and the
   next press is a start with the key down.
 - That every build of the IAP loader leaves the restart cause's words alone, as the one on that radio does. If a
