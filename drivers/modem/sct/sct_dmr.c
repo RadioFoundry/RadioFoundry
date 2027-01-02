@@ -2390,9 +2390,9 @@ static bool x_play_begin(void)
 static void play_step(void);
 static void x_play_frame(const uint8_t ambe72[PLAY_FRAME_BYTES])
 {
-	if (!s.play_ring) {
-		// A loop-back play, or the DMR side's own call through the MCU: the chip takes each block as it comes
-		if (!s.play && !(s.vf == HAL_VF_CODEC && s.running && s.tx == TX_IDLE))
+	if (!s.play) {
+		// The DMR side's own call through the MCU: the chip takes each block as it comes
+		if (!(s.vf == HAL_VF_CODEC && s.running && s.tx == TX_IDLE))
 			return;
 		memcpy(&s.play_buf[s.play_n * PLAY_FRAME_BYTES], ambe72, PLAY_FRAME_BYTES);
 		if (++s.play_n == PLAY_FRAMES)
@@ -2450,12 +2450,14 @@ static void play_pad_block(void)
 	play_block(false);
 }
 
-// A ring play reads its blocks from two buffers in turn, and a block written over the one playing garbles both.
-// Frames are held and go one block per VF_BLOCK_MS, timed by the chip's report of each block it starts (play_sync).
-// The end drains what is held, padded with silence, then one silent block while the last one plays
+// Frames are held and go one block per VF_BLOCK_MS: a mode's frames come in bursts (YSF five each 100 ms), and a
+// loop-back play starts each block as it comes, so a burst's block late is a gap and two at once lose one. A ring
+// play reads its blocks from two buffers in turn, a block written over the one playing garbling both: its blocks are
+// timed by the chip's report of each block it starts (play_sync). The end drains what is held, padded with silence,
+// then one silent block while the last one plays
 static void play_step(void)
 {
-	if (!s.play || !s.play_ring)
+	if (!s.play)
 		return;
 	if (!s.play_paced) {
 		if (s.play_n < PLAY_START && !(s.play_closing && s.play_n != 0)) {
@@ -2465,10 +2467,13 @@ static void play_step(void)
 			}
 			return;
 		}
-		// Both buffers filled at once from a known start
 		s.play_paced = true;
 		play_pad();	// a play that closed with fewer than a block's frames
 		play_block(true);
+		s.play_ms = s.now + VF_BLOCK_MS;
+		if (!s.play_ring)
+			return;
+		// A ring play's two buffers filled at once from a known start
 		if (s.play_n >= PLAY_FRAMES)
 			play_block(false);
 		else
@@ -2493,7 +2498,7 @@ static void play_step(void)
 	play_pad_block();
 	s.play_ms += VF_BLOCK_MS;
 	if ((int32_t)(s.now - s.play_ms) >= 0)
-		s.play_ms = s.now + VF_BLOCK_MS / 2;	// the poll stalled a block or more
+		s.play_ms = s.now + (s.play_ring ? VF_BLOCK_MS / 2 : VF_BLOCK_MS);	// the poll stalled a block or more
 }
 
 // The chip's report as it starts a block of a ring play: the next block goes into the other buffer. The first report
@@ -2521,13 +2526,6 @@ static void x_play_end(void)
 {
 	if (!s.play || s.play_closing)
 		return;
-	if (!s.play_ring) {
-		s.play = false;
-		if (s.play_n != 0)
-			play_pad_block();
-		play_end_send();
-		return;
-	}
 	s.play_closing = true;
 	play_step();
 }
@@ -3535,8 +3533,9 @@ static bool raw_rx_begin(void)
 		sct_pkt_add1(&p, SCT_F_CARRIER_READY, s.raw_ready);
 		ok = ok && send(&p);
 	} else if (ok && s.play && !s.play_ring) {
-		// The ring's work mode ended the loop-back: the play goes on beside the ring
+		// The ring's work mode ended the loop-back: the play goes on beside the ring, from a known start again
 		s.play_ring = true;
+		s.play_paced = false;
 		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
 		add_ring_play_setup(&p);
 		ok = send(&p);

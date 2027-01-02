@@ -2161,7 +2161,10 @@ static void test_enter_leave(void)
 	CHECK(enters == 6);
 	memset(f, 0x11, sizeof(f));
 	m->play_frame(f);
+	sct_dmr_poll(60000);
 	m->play_end();
+	for (uint32_t ms = 60000; ms < 60400; ms++)	// the drain
+		sct_dmr_poll(ms);
 	CHECK(leaves == 3);
 	enter_ok = false;
 	nsent = 0;
@@ -6771,8 +6774,9 @@ static void test_report_log(void)
 
 // A write of an ID the length table doesn't know goes out as the ID and the bytes given; a fixed-length ID with
 // another length is refused (no packet)
-// Playback of the MCU's frames with the DMR side stopped (NXDN voice): the vocoder set-up, four frames to a block, a
-// part block filled with silence at the end, refused while the DMR side runs, ended by a start
+// Playback of the MCU's frames with the DMR side stopped (NXDN voice): the vocoder set-up, four frames to a block held
+// to PLAY_START, one block per VF_BLOCK_MS even from bursts, the end's part block filled with silence and a silent
+// tail, refused while the DMR side runs, ended by a start
 static bool pkt_is(int i, uint8_t type, const uint8_t *f, uint8_t n)
 {
 	return i < nsent && sent[i].pkt[5] == type && sent[i].pkt[4] == n && memcmp(&sent[i].pkt[6], f, n) == 0;
@@ -6801,23 +6805,71 @@ static void test_play(void)
 		m->play_frame(f);
 		if (i < 4)
 			memcpy(&blk[2 + 9 * i], f, 9);
-		CHECK(nsent == (i < 3 ? 0 : 1));
 	}
-	CHECK(pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	CHECK(nsent == 0);	// held: fewer than PLAY_START
+	sct_dmr_poll(5000);
+	m->play_end();		// the drain: a block at once, then one each 80 ms, then a silent one while the last plays
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
 	nsent = 0;
-	m->play_end();
+	sct_dmr_poll(5079);
+	CHECK(nsent == 0);
+	sct_dmr_poll(5080);
 	memset(&blk[2], 0x14, 9);
 	memset(&blk[11], 0x15, 9);
 	memcpy(&blk[20], sil, 9);
 	memcpy(&blk[29], sil, 9);
-	CHECK(nsent == 3 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)) &&
-	      pkt_is(1, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(2, SCT_TYPE_DMR, idle, sizeof(idle)));
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(5160);
+	memcpy(&blk[2], sil, 9);
+	memcpy(&blk[11], sil, 9);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(5239);
+	CHECK(nsent == 0 && sct_dmr_playing());
+	sct_dmr_poll(5240);
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	sct_dmr_get_stats(&st);
-	CHECK(st.play_blocks == 2);
+	CHECK(st.play_blocks == 3 && !sct_dmr_playing());
 	nsent = 0;
 	m->play_frame(f);	// ended: nothing more goes
 	m->play_end();
 	CHECK(nsent == 0);
+
+	// Bursts of five each 100 ms (YSF): one block each 80 ms from the first, never two at once, never short, in order
+	uint32_t t = 6000, last = 0;
+	uint8_t seq = 0, want = 0, nblk = 0;
+	bool in_order = true, paced = true;
+
+	CHECK(m->play_begin());
+	for (uint32_t ms = 0; ms < 2000; ms++) {
+		nsent = 0;
+		sct_dmr_poll(t + ms);
+		if (ms % 100 == 0)
+			for (uint8_t i = 0; i < 5; i++) {
+				memset(f, seq++, sizeof(f));
+				m->play_frame(f);
+			}
+		for (uint8_t k = 0; k < nsent; k++) {
+			uint8_t n;
+			const uint8_t *d = sent_field(k, SCT_F_CHAN_D, &n);
+
+			if (d == NULL || n != 36)
+				continue;
+			for (uint8_t i = 0; i < 4; i++)
+				in_order = in_order && d[9 * i] == want++;
+			paced = paced && (nblk == 0 || ms == last + 80);
+			last = ms;
+			nblk++;
+		}
+	}
+	CHECK(in_order && paced && nblk >= 22);
+	m->play_end();
+	for (uint32_t ms = 2000; ms < 2600; ms++)
+		sct_dmr_poll(t + ms);
+	sct_dmr_get_stats(&st);
+	CHECK(!sct_dmr_playing() && st.play_lost == 0 && st.play_late == 0);
+	nsent = 0;
 
 	// Not while the DMR side runs; a start takes the chip back from a playback
 	start();
@@ -7731,8 +7783,10 @@ static void test_play_ring(void)
 	nsent = 0;
 	for (uint8_t i = 0; i < 4; i++)
 		m->play_frame(f);
-	CHECK(nsent == 1 && sent[0].pkt[4] == 38 && sent[0].pkt[6] == SCT_F_CHAN_D);
 	m->play_end();
+	CHECK(nsent == 1 && sent[0].pkt[4] == 38 && sent[0].pkt[6] == SCT_F_CHAN_D);
+	for (uint32_t ms = 11000; ms < 11400; ms++)	// the drain
+		sct_dmr_poll(ms);
 	CHECK(sct_dmr_raw_rx(true, 2));
 	// The ring stopped first: the play's end leaves the chip idle
 	CHECK(m->play_begin());
