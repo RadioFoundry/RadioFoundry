@@ -63,14 +63,12 @@ subject: `<Area>: <what changed>`, in the present tense, no trailing period.
   the tests. A change the host tests can't reach (a register write, a board's wiring) says so, covers the logic
   around it with a host test, and adds a HIL test when one can be scripted. Pull requests that change only
   documentation are the only exception.
-- **Size impact.** CI builds every radio and adds a size report to each firmware job's summary ([ci.md](ci.md)). Compare
-  the report in your pull request's CI run with the one in `main`'s latest run before asking for review. The report has
-  the flash (`Image bytes`). For the RAM, compare the link's `Memory region` lines, which are in the build logs of both
-  runs (the `firmware-arm` and `firmware-csky` artifacts). When a radio's default build grows by more than 1 KB of flash
-  or 256 bytes of RAM, the description says why and where the bytes go, and names the `CONFIG_` switch that removes them
-  (rule 5 in `AGENTS.md`). Keep both as small as the change allows; RAM is the tighter limit on most radios. Don't use
-  `size` on the `.elf`: on the HR_C7000 radios it leaves out `.ramfunc` and `.ram_lo` and counts `.modem_bss`, a separate
-  region, so its RAM figure is several KB off. Pull requests that change no firmware have nothing to compare.
+- **Size impact.** Keep flash and RAM growth as small as the change allows; RAM is the tighter limit on most radios.
+  CI measures both: the `size change` job's summary in your pull request's CI run lists each radio's change against
+  `main` ([ci.md](ci.md#size-change)). When a radio's default build grows by more than 1 KB of flash or 256 bytes of
+  RAM, the run shows a warning (a buffer moved from one memory region to another counts too), and the description says
+  why the change needs the space and names the `CONFIG_` switch that removes it (rule 5 in `AGENTS.md`). Otherwise
+  there is nothing to do.
 - `JOBS=8 tools/ci.sh` ending with "all checks passed".
 - One topic. Split unrelated changes into separate pull requests.
 - The filled-in template (`.github/PULL_REQUEST_TEMPLATE.md`).

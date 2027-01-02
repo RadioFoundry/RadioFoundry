@@ -7,6 +7,7 @@
   tools/ram_report.py --diff A.map B.map      what changed from A to B, largest first
   tools/ram_report.py --check BYTES MAP       fail (exit 1) when the build uses more static RAM than BYTES; BYTES 0
                                               prints the figure to record
+  tools/ram_report.py --regions MAP           the bytes in each memory region, on one line: "RAM 1200, CCMRAM 300"
   tools/ram_report.py --self-test
 
 Static RAM is every byte the linker places in a writable memory region: data, bss, reserved stacks, code that runs
@@ -71,7 +72,8 @@ def symbol_name(section):
 
 
 def parse(text):
-	"""(sections, items): {output section: size} for those in writable memory, and what fills them."""
+	"""(sections, items, regions): {output section: size} for those in writable memory, what fills them, and
+	{memory region: bytes}."""
 	lines = text.splitlines()
 	try:
 		config = lines.index("Memory Configuration")
@@ -82,14 +84,15 @@ def parse(text):
 	for line in lines[config + 1:start]:
 		m = RE_REGION.match(line)
 		if m and m.group(1) != "*default*" and "w" in (m.group(4) or ""):
-			writable.append((int(m.group(2), 16), int(m.group(3), 16)))
+			writable.append((int(m.group(2), 16), int(m.group(3), 16), m.group(1)))
 	if not writable:
 		raise MapError("no writable memory region in the map")
 
-	def in_ram(addr):
-		return any(origin <= addr < origin + length for origin, length in writable)
+	def region(addr):
+		return next((name for origin, length, name in writable if origin <= addr < origin + length), None)
 
 	sections = collections.OrderedDict()
+	regions = collections.OrderedDict((name, 0) for _, _, name in writable)
 	items = []
 	current = None	# the output section being read, when it is one we count
 	reserve = False	# the last line was ". = (. + SIZE)"
@@ -108,8 +111,9 @@ def parse(text):
 				if rest:
 					addr, size = rest.group(1), rest.group(2)
 					i += 1
-			if addr is not None and name not in STRETCHED and int(size, 16) and in_ram(int(addr, 16)):
+			if addr is not None and name not in STRETCHED and int(size, 16) and region(int(addr, 16)):
 				current = name
+				regions[region(int(addr, 16))] += int(size, 16)
 				sections[name] = int(size, 16)
 			continue
 		if current is None:
@@ -142,7 +146,7 @@ def parse(text):
 			raise MapError("%s: its parts are %d B larger than the section" % (name, -rest))
 		if rest:
 			items.append(Item(rest, SCRIPT, SCRIPT, name))
-	return sections, items
+	return sections, items, regions
 
 
 def load(path):
@@ -183,7 +187,7 @@ def warn_lto(items):
 
 
 def report(path, top):
-	sections, items = load(path)
+	sections, items, _ = load(path)
 	warn_lto(items)
 	print("static RAM: %d B (%s)" % (sum(sections.values()), path))
 	print("\nby section")
@@ -215,8 +219,8 @@ def changes(before, after, key):
 
 
 def diff(path_a, path_b):
-	sections_a, a = load(path_a)
-	sections_b, b = load(path_b)
+	sections_a, a, _ = load(path_a)
+	sections_b, b, _ = load(path_b)
 	warn_lto(a + b)
 	total_a, total_b = sum(sections_a.values()), sum(sections_b.values())
 	print("static RAM: %d -> %d B (%+d)" % (total_a, total_b, total_b - total_a))
@@ -257,7 +261,7 @@ def verdict(used, limit):
 
 
 def check(limit, path):
-	sections, _ = load(path)
+	sections, _, _ = load(path)
 	used = sum(sections.values())
 	if not limit:
 		print("static RAM %d B, record %d" % (used, ratchet_figure(used)))
@@ -339,10 +343,12 @@ def self_test():
 			failures.append(what)
 			print("FAIL %s: %r, expected %r" % (what, got, want))
 
-	sections, items = parse(FIXTURE)
+	sections, items, regions = parse(FIXTURE)
 	expect("writable sections only, no stretched heap", list(sections),
 	       [".data", ".bss", ".ram_lo", ".ramfunc", "._user_heap_stack", ".ccmbss"])
 	expect("the parts add up to the sections", sum(i.size for i in items), sum(sections.values()))
+	expect("the regions add up to the sections", (dict(regions), sum(regions.values())),
+	       ({"RAM": sum(sections.values()) - 0x40, "CCMRAM": 0x40}, sum(sections.values())))
 	sizes = totals(items, lambda it: (it.sym, it.obj))
 	expect("a static local", sizes[("t.22", "core/ui/a.o")], 0x20)
 	expect("a wrapped input line, a build/ci path", sizes[("a_name_long_enough_to_wrap", "third_party/os/heap.o")],
@@ -378,6 +384,7 @@ def main():
 	mode = p.add_mutually_exclusive_group()
 	mode.add_argument("--diff", nargs=2, metavar=("A", "B"), help="two map files: what changed from A to B")
 	mode.add_argument("--check", type=int, metavar="BYTES", help="fail when the build uses more than this")
+	mode.add_argument("--regions", action="store_true", help="the bytes in each memory region, on one line")
 	mode.add_argument("--self-test", action="store_true")
 	p.add_argument("map", nargs="?")
 	p.add_argument("--top", type=int, default=40, help="symbols to list (default %(default)s)")
@@ -390,6 +397,9 @@ def main():
 		return 0
 	if not args.map:
 		p.error("a map file is needed")
+	if args.regions:
+		print(", ".join("%s %d" % r for r in load(args.map)[2].items()))
+		return 0
 	if args.check is not None:
 		return check(args.check, args.map)
 	report(args.map, None if args.all else args.top)

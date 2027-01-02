@@ -56,10 +56,10 @@ second Arm SoC, for example), joins CI, the nightly and the release with no work
 goes in the matrices of `ci.yml`, `pr-tests.yml`, `nightly.yml` and `release.yml` and gets its set-up in the
 toolchain action ([below](#toolchains)). The jobs run in parallel.
 
-Each firmware job builds with zero warnings, writes the size report (image bytes and free space in the linker's
-application region, also put in the job summary on GitHub) and fails when the application region overflows. The
-images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
-(`host-logs`) and the coverage report (`coverage-report`).
+Each firmware job builds with zero warnings, writes the size report (image bytes, free space in the linker's
+application region and [static RAM](ram.md), also put in the job summary on GitHub) and fails when the application
+region overflows. The images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test
+logs with the screen gallery (`host-logs`) and the coverage report (`coverage-report`).
 
 `reuse lint` is part of the `checks` job only when the repository variable `RFOUNDRY_CI_REUSE` is `true`. The tree
 passes it; with the variable set, a pull request that adds a file without an SPDX header (or a `REUSE.toml` entry)
@@ -79,15 +79,15 @@ the network. A new submodule also goes in the Dockerfile's `SUBMODULE_URLS`.
 
 ## Pull request checks: `pr-tests.yml`
 
-Every pull request runs `ci.yml`'s jobs (`unit tests`, `firmware (Arm)` and `firmware (C-SKY)` for every board
-built with each toolchain) and `checks` on its merge commit. The first job,
-`changes`, looks at the files the pull request changes and skips what they don't touch: source changes (`ci.yml`'s
-paths) run the build and test jobs. When a board's `board.toml` or `board.mk`, a `platform.toml` or the release
-tooling changes, the firmware jobs also run `tools/release_build.sh`: every stable board packaged as a release tag
-would ([release.md](release.md)). `checks` runs on every pull request: the Python and license checks (doc links
-among them) always, and the PDF manual build (as `manual.yml` does) when docs change (`manual.yml`'s paths). The last
-job, `PR checks`, always runs and fails when any job failed or was canceled. It is the one check the `main` ruleset
-requires, so a skipped job never holds a pull request up, and a new job only has to be added to its `needs` list.
+Every pull request runs `ci.yml`'s jobs (`unit tests`, `firmware (Arm)` and `firmware (C-SKY)` for every board built
+with each toolchain) and `checks` on its merge commit. The first job, `changes`, looks at the files the pull request
+changes and skips what they don't touch: source changes (`ci.yml`'s paths) run the build and test jobs, and then
+[`size change`](#size-change). When a board's `board.toml` or `board.mk`, a `platform.toml` or the release tooling
+changes, the firmware jobs also run `tools/release_build.sh`: every stable board packaged as a release tag would
+([release.md](release.md)). `checks` runs on every pull request: the Python and license checks (doc links among them)
+always, and the PDF manual build (as `manual.yml` does) when docs change (`manual.yml`'s paths). The last job, `PR
+checks`, always runs and fails when any job failed or was canceled. It is the one check the `main` ruleset requires,
+so a skipped job never holds a pull request up, and a new job only has to be added to its `needs` list.
 
 GitHub's merge queue runs the same workflow (`merge_group`) on the commit it is about to put on `main`: `main`, the
 pull requests ahead in the queue and this one. `changes` compares that commit with the queue's base, and `PR checks`
@@ -121,6 +121,26 @@ repository's Actions settings allow GitHub's own actions and require full-length
 None of `main`'s workflows runs on a branch's pushes, but a branch that gives its own copy of a workflow a `push`
 trigger runs it. Only the owner's review keeps a changed workflow off `main`; it doesn't stop it from running on that
 branch.
+
+### Size change
+
+After the firmware jobs, `size change` compares their size reports with `main`'s and puts a table in its summary: each
+radio's flash and RAM, and the change. It builds nothing. `tools/size_change.py` reads the reports in the `firmware-*`
+artifacts of this run and of the run that built the commit of `main` under the pull request's merge commit.
+
+| Case | Result |
+|---|---|
+| A default build grows by more than 1 KB of flash or 256 bytes of RAM | A warning on the run; the description explains the growth ([contributing.md](contributing.md#what-a-pull-request-must-have)) |
+| `main`'s own run of that commit was canceled by a newer push | The merge queue's run of the same commit is used |
+| That commit changed no firmware source, or CI has no sizes for it | The newest earlier commit with sizes is used. Commits that changed sources in between are listed, since their change is counted too |
+| A radio's RAM is in more than one memory region | Each region's change is shown, and the limit applies to each region and to the total, so a buffer moved from one region to another counts |
+| A failed build, or a firmware job that left no report | The summary says so; the other radios are still compared |
+| A pull request to another branch than `main` | The job is skipped: CI has no sizes for that branch |
+
+The job is advisory and `PR checks` doesn't wait on it. Its token is read-only (`actions: read`, to download the
+artifacts), so it works the same on a fork's pull request. The result is a summary and not a comment because a comment
+needs a second workflow with write permission. To compare two reports by hand:
+`tools/size_change.py before.md after.md`.
 
 ## UI gallery: `ui-gallery.yml` and `ui-gallery-comment.yml`
 
