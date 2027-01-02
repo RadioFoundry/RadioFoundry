@@ -7997,44 +7997,49 @@ static void test_restart_guards(void)
 	sct_dmr_init(&port);
 }
 
-// Loopback playback is cleared on restart outside a restored ring session, so play_frame/play_end send nothing and
-// rec_begin, pcm_start, and chip_leave are not blocked by stale playback state
+// Loopback playback recovers on a booted restart (discarding any partial pre-restart block) and clears stale state
+// when the boot, enter, or setup fails, so subsequent play_frame/play_end, rec_begin, pcm_start, and chip_leave work
 static void test_play_restart(void)
 {
+	static const uint8_t io_in[] = { SCT_F_VOCODER_IO_SET, 0x08 };
 	static int16_t buf[HAL_DMR_PCM_WORDS];
 	sct_dmr_port_t pr = port;
-	uint8_t f[9];
+	uint8_t f1[9], f2[9], flen = 0;
+	const uint8_t *blk;
 
-	memset(f, 0x33, sizeof(f));
+	memset(f1, 0x11, sizeof(f1));
+	memset(f2, 0x22, sizeof(f2));
 	pr.pcm_ctl = 0x7DF4;
 	pr.pcm_wake = pcm_wake;
 	pr.pcm_wait = pcm_wait;
 
-	// Non-ring play_begin + play_frame followed by booted restart clears playing state and unblocks rec and pcm
+	// Booted non-ring loopback playback recovery: partial block dropped, 3 setup packets sent, fresh block plays
 	sct_dmr_init(&pr);
 	CHECK(m->play_begin());
 	CHECK(sct_dmr_playing());
-	m->play_frame(f);
+	m->play_frame(f1);
 	nsent = 0;
 	sct_dmr_restarted(true, 100u);
-	CHECK(!sct_dmr_playing());
-	CHECK(nsent == 0);
-	m->play_frame(f);
+	CHECK(sct_dmr_playing());
+	CHECK(nsent == 3 && pkt_is(2, SCT_TYPE_CONTROL, io_in, sizeof(io_in)));
+	for (int i = 0; i < 3; i++)
+		m->play_frame(f2);
+	CHECK(nsent == 3);
+	m->play_frame(f2);
+	CHECK(nsent == 4);
+	blk = sent_field(3, SCT_F_CHAN_D, &flen);
+	CHECK(blk != NULL && flen == 36);
+	if (blk != NULL && flen == 36)
+		for (int i = 0; i < 4; i++)
+			CHECK(memcmp(&blk[9 * i], f2, sizeof(f2)) == 0);
 	m->play_end();
-	CHECK(nsent == 0);
+	CHECK(!sct_dmr_playing());
 	CHECK(m->rec_begin());
 	m->rec_end();
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
 	m->pcm_stop();
 
-	// Non-ring play_begin followed by unbooted restart also clears playing state
-	sct_dmr_init(&pr);
-	CHECK(m->play_begin());
-	CHECK(sct_dmr_playing());
-	sct_dmr_restarted(false, 200u);
-	CHECK(!sct_dmr_playing());
-
-	// With enter/leave hooks, play_begin -> restarted(true) -> rec_begin -> rec_end leaves cleanly
+	// Booted non-ring playback with enter/leave hooks: recovery re-enters and play_end leaves cleanly
 	pr.enter = c_enter;
 	pr.leave = c_leave;
 	enters = leaves = 0;
@@ -8042,11 +8047,53 @@ static void test_play_restart(void)
 	sct_dmr_init(&pr);
 	CHECK(m->play_begin());
 	CHECK(enters == 1 && leaves == 0);
-	sct_dmr_restarted(true, 300u);
-	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	sct_dmr_restarted(true, 200u);
+	CHECK(enters == 2 && leaves == 0 && sct_dmr_playing());
+	for (int i = 0; i < 4; i++)
+		m->play_frame(f2);
+	CHECK(nsent == 4);
+	m->play_end();
+	CHECK(!sct_dmr_playing() && leaves == 1);
+
+	// enter_ok = false during booted restart clears playback state and unblocks rec_begin once enter_ok is restored
+	enters = leaves = 0;
+	enter_ok = true;
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	enter_ok = false;
+	sct_dmr_restarted(true, 250u);
+	CHECK(enters == 2 && leaves == 0 && !sct_dmr_playing());
+	enter_ok = true;
 	CHECK(m->rec_begin());
 	m->rec_end();
-	CHECK(enters == 2 && leaves == 1);
+	CHECK(enters == 3 && leaves == 1);
+
+	// Failed play_loop_setup during booted restart clears playback state and calls chip_leave
+	enters = leaves = 0;
+	enter_ok = true;
+	CHECK(m->play_begin());
+	CHECK(enters == 1 && leaves == 0);
+	nsent = 0;
+	bus_refuses = 1;
+	sct_dmr_restarted(true, 280u);
+	bus_refuses = -1;
+	CHECK(enters == 2 && leaves == 1 && !sct_dmr_playing());
+
+	// Unbooted non-ring playback clears playing state and unblocks rec and pcm
+	sct_dmr_init(&pr);
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_playing());
+	sct_dmr_restarted(false, 300u);
+	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
+	CHECK(m->rec_begin());
+	m->rec_end();
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_stop();
 
 	// Ring playback: unbooted restart clears playing state; booted restart with failed raw_rx_begin also clears it
 	sct_dmr_init(&port);
@@ -8055,6 +8102,10 @@ static void test_play_restart(void)
 	CHECK(sct_dmr_playing());
 	sct_dmr_restarted(false, 400u);
 	CHECK(!sct_dmr_playing());
+	nsent = 0;
+	m->play_frame(f2);
+	m->play_end();
+	CHECK(nsent == 0);
 
 	CHECK(m->play_begin());
 	CHECK(sct_dmr_playing());
@@ -8063,7 +8114,7 @@ static void test_play_restart(void)
 	bus_down = false;
 	CHECK(!sct_dmr_playing());
 	nsent = 0;
-	m->play_frame(f);
+	m->play_frame(f2);
 	m->play_end();
 	CHECK(nsent == 0);
 
@@ -8077,7 +8128,7 @@ static void test_play_restart(void)
 	bus_refuses = -1;
 	CHECK(!sct_dmr_playing());
 	nsent = 0;
-	m->play_frame(f);
+	m->play_frame(f2);
 	m->play_end();
 	CHECK(nsent == 0);
 

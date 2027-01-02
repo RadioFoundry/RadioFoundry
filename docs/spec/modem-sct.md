@@ -842,9 +842,10 @@ While a fault stands:
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
   the fault ends when the chip answers. If the port's `enter` refuses, that start is a fault too and the next restart
-  tries again. If the engine was stopped (FM), the boot ends the fault: nothing else would be answered. Loopback
-  playback outside a restored ring session is cleared on restart so subsequent encoder, PCM, or play-end calls are not
-  blocked by stale playback state.
+  tries again. If the engine was stopped (FM), the boot ends the fault: nothing else would be answered. On a successful
+  boot during active loopback playback, the driver discards any partial pre-restart block and re-runs the loopback setup
+  so subsequent frames keep playing; if the boot, `enter`, or setup fails (including a failed ring-session restore),
+  playback state is cleared so encoder, PCM, or `chip_leave` calls are not blocked.
 
 A slipped link (section 1) loses packets without a fault:
 

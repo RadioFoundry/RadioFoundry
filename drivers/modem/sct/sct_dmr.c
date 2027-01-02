@@ -2315,9 +2315,28 @@ static bool raw_rx_begin(void);
 static void add_start_fields(sct_pkt_t *p, bool dmr, bool vocoder);
 
 static void play_abort(void);
-static bool play_begin(void)
+static bool play_loop_setup(void)
 {
 	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);
+	if (!send(&p))
+		return false;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
+	if (!send(&p))
+		return false;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN);
+	return send(&p);
+}
+
+static bool play_begin(void)
+{
 	sct_pkt_t p;
 
 	if (s.play && s.play_closing)
@@ -2336,19 +2355,7 @@ static bool play_begin(void)
 		s.play_ring = s.play;
 		return s.play;
 	}
-	sct_pkt_begin(&p, SCT_TYPE_DMR);
-	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
-	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
-	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);
-	if (!send(&p))
-		return false;
-	sct_pkt_begin(&p, SCT_TYPE_DMR);
-	sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
-	if (!send(&p))
-		return false;
-	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN);
-	s.play = send(&p);
+	s.play = play_loop_setup();
 	return s.play;
 }
 
@@ -3788,9 +3795,17 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 			s.play = s.play_ring = s.play_closing = false;
 			s.play_n = 0;
 		}
+	} else if (booted && s.play && !s.started) {
+		// Loopback playback: drop any partial pre-restart block and re-establish loopback on the chip; clear if
+		// enter or setup fails so rec_begin, pcm_start, and chip_leave are not left blocked
+		s.play_ring = s.play_paced = s.play_closing = s.play_tail = s.play_lead = false;
+		s.play_n = 0;
+		if (!chip_enter() || !play_loop_setup()) {
+			s.play = false;
+			chip_leave();
+		}
 	} else if (s.play) {
-		// Loopback playback is wiped by a chip reset and not restored outside a ring session, so leaving s.play
-		// set would block rec_begin/pcm_start and chip_leave
+		// Failed boot (or raw_rx enter refused): clear stale playback state
 		s.play = s.play_ring = s.play_paced = s.play_closing = s.play_tail = s.play_lead = false;
 		s.play_n = 0;
 	}
