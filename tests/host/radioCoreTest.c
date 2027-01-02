@@ -13074,7 +13074,7 @@ static void test_nxdn_vfo_copy(void)
 	      !(sm.view.nxdn.flags & RADIO_NXDN_9600));
 	req(RREQ_MODE, RADIO_MODE_FM);
 	req(RREQ_VFO, 0);
-	// One that enciphers, or whose system scrambles, stays on the channel: the VFO would send its voice in the clear
+	// One that scrambles or enciphers stays on the channel: the VFO would send its voice in the clear
 	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_NXDN);
 	stored_nxdn[3].tx_cipher = NXDN_CIPHER_AES;
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_KIND);
