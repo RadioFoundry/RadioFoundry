@@ -1648,7 +1648,26 @@ static void vfo_use(radio_sm_t *sm, uint8_t idx)
 }
 #endif
 
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
+// A mode the VFO can be in: FM and DMR by the build, P25, NXDN and YSF where the board runs them (as the mode tile)
+static bool vfo_holds(uint8_t mode)
+{
+	switch (mode) {
+	case RADIO_MODE_FM:
+		return CONFIG_VFO && CONFIG_FM;
+	case RADIO_MODE_DMR:
+		return CONFIG_VFO && CONFIG_DMR;
+	case RADIO_MODE_P25:
+		return p25_ok();
+	case RADIO_MODE_NXDN:
+		return nxdn_ok();
+	case RADIO_MODE_YSF:
+		return ysf_ok();
+	default:
+		return false;
+	}
+}
+
+radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo)
 {
 	if (!VFO_AVAILABLE) {
 		return VFO_COPY_NO_VFO;
@@ -1656,8 +1675,21 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 	if (in_vfo) {
 		return VFO_COPY_ALREADY;
 	}
-	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))) {
-		return VFO_COPY_NO_MODE;	// the VFO holds plain FM and DMR only
+	// A conventional P25, NXDN or YSF channel goes in its mode; one parked (not running in it) has nothing to copy
+	bool kind_ok = ch->kind == CODEPLUG_KIND_NONE || (ch->kind == CODEPLUG_KIND_P25 && ch->mode == RADIO_MODE_P25) ||
+		       (ch->kind == CODEPLUG_KIND_NXDN && ch->mode == RADIO_MODE_NXDN) ||
+		       (ch->kind == CODEPLUG_KIND_YSF && ch->mode == RADIO_MODE_YSF);
+#if CONFIG_NXDN
+	// Nor an NXDN channel that scrambles or enciphers: the VFO would send its voice in the clear
+	kind_ok = kind_ok && (ch->kind != CODEPLUG_KIND_NXDN || radio_nxdn_vfo_can(ch, number));
+#else
+	(void)number;
+#endif
+	if (!kind_ok) {
+		return VFO_COPY_KIND;
+	}
+	if (!vfo_holds(ch->mode)) {
+		return VFO_COPY_NO_MODE;
 	}
 	if (!board_in_band(ch->rx_hz, false) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
 		return VFO_COPY_OUT_OF_BAND;
@@ -1682,7 +1714,7 @@ static void vfo_sfr_set(channel_t *c, uint8_t a)
 static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *c = &sm->view.ch;
-	if (radio_vfo_copy_check(c, sm->view.vfo) != VFO_COPY_OK) {
+	if (radio_vfo_copy_check(c, sm->view.channel_number, sm->view.vfo) != VFO_COPY_OK) {
 		return;
 	}
 	channel_t *v = &sm->vfo_ch;
@@ -1702,10 +1734,26 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 		sm->vfo_talk_id = sm->manual ? sm->manual_id : sm->talk_id;
 		sm->vfo_talk_private = sm->manual ? sm->manual_private : sm->talk_private;
 #endif
-	} else {
-		v->rx_tone = c->rx_tone;	// a DMR channel has no tones: the VFO keeps its own for its FM mode
+	} else if (c->mode == RADIO_MODE_FM) {
+		v->rx_tone = c->rx_tone;	// a digital channel has no tones: the VFO keeps its own for its FM mode
 		v->tx_tone = c->tx_tone;
 	}
+	// P25, NXDN, YSF: the parameters in effect on the channel become the mode's settings, which the VFO runs on
+#if CONFIG_P25
+	if (c->mode == RADIO_MODE_P25) {
+		radio_p25_vfo_copy(c, sm->view.channel_number);
+	}
+#endif
+#if CONFIG_NXDN
+	if (c->mode == RADIO_MODE_NXDN) {
+		radio_nxdn_vfo_copy(c, sm->view.channel_number);
+	}
+#endif
+#if CONFIG_YSF
+	if (c->mode == RADIO_MODE_YSF) {
+		radio_ysf_vfo_copy(c, sm->view.channel_number);
+	}
+#endif
 	// The channel's SFR role too (it acts on a simplex VFO only, as on a channel), with the VFO's color code; an FM
 	// channel has none, so the VFO's old role doesn't come back at the next switch to DMR
 	vfo_sfr_set(v, (c->sfr_flag1 & SFR_CHANNEL_FLAG1_ENABLED) ? c->sfr_a : 0);

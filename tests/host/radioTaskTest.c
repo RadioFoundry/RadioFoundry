@@ -148,7 +148,7 @@ void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_shown_view(const radio_sm_t *m, radio_view_t *v) { *v = m->view; }
 bool radio_sm_t3_brief(radio_sm_t *m) { return false; }
 void radio_t3_dial_args(const char *digits, uint32_t w[2]) { w[0] = w[1] = 0; }
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo) { return (radio_vfo_copy_t)0; }
+radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo) { return (radio_vfo_copy_t)0; }
 uint8_t batt_backlight_pct(uint8_t brightness, uint16_t dim_s, uint16_t off_s, uint32_t idle_ms, uint8_t level) { return 0; }
 void beep_tone_run(uint32_t now_ms) {}
 int32_t beep_tone_wait(uint32_t now_ms) { return -1; }
