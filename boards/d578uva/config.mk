@@ -8,9 +8,8 @@
 # (CAP_MODEM_VOICE). Its driver (drivers/modem/sct), the voice set-up and the RF side (receive,
 # the transmit keying and the PA per burst) are written
 CONFIG_DMR ?= y
-# What needs the voice frames on the MCU is not written (below)
+# The baseband's driver passes the MCU the voice frames for the repeater role alone (CONFIG_SFR), not for a hotspot (below)
 CONFIG_HOTSPOT ?= n
-CONFIG_SFR ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
@@ -36,6 +35,7 @@ CONFIG_NAND_STORAGE ?= y
 # so a radio without the module (not every model has it) only shows it absent
 CONFIG_BT ?= y
 CONFIG_SATELLITE_TLE ?= n	# RAM: about 1.2 KB, and this build is about 0.9 KB short with APRS receive on
+CONFIG_CROSSBAND ?= n	# RAM: about 6.5 KB, and it fits beside the default features with 3 KB left
 CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # Air band AM and broadcast FM receive run on the KTMicro receiver on PB6/PB7, AM behind side B's chips.
 # APRS receive samples the receive audio on PC0 (boards/d578uv/afsk_d578uv.c)
@@ -50,14 +50,13 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # bench tool; it captures nothing here, where the modem has the voice); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
 # stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB)
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
-	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK
+	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK CROSSBAND
 # (they follow the USB network, the IP gateway, the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n
 # What the hardware can do but this radio's driver or glue doesn't yet
 BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
-BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
+BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's driver passes them for the repeater role alone
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
-BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM

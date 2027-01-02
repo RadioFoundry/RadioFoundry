@@ -87,6 +87,7 @@ is `tools/bringup.py list --radio <id>`.
 | `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | fail | pass, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
+| `crossband` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not written | not written | ✕ | ✕ |
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
 | `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ | not written |
@@ -281,6 +282,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `CROSSBAND` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | … | … | ✕ | ✕ |
 | `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ● | ● |
 | `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
@@ -367,6 +369,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
+| Crossband repeat: FM or DMR calls on one dual watch channel sent on the other, callsign ID | `CROSSBAND` | not measured | not measured | Needs `DUAL_WATCH` and a second receiver that relays, which neither of these radios has. About 5.4 KB of flash and 6.5 KB of RAM on the radio that has one |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Hand mic speaker (Settings > Sound > Hand mic speaker) | `SPEAKER_SELECT` | 260 | 248 | Needs a speaker besides the one in the radio's body (`hal_radio_t.speaker_select`): of these two radios, neither has one, so the figure is the setting and its text only. Measured with GCC 12.2 and LTO, not the GCC 15 of the other rows |
@@ -387,7 +390,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | LRRP location | `DMR_LRRP` | 2,496 | 2,044 |  |
 | Compressed UDP/IP headers on transmit (SAP 3) | `DMR_UDP_COMPRESS` | 752 | 756 | Auto: not for ports 4000-4099 or ETSI IP text |
 | Zone and channel sharing: send a zone or a channel, import an offered one | `ZONE_SHARE` | 17,276 | 16,860 | Includes its screens and the import; about 4 KB of RAM. Received shares are offered by default, imported only when the user says so ([zone-share.md](spec/zone-share.md)). |
-| Single frequency repeater: MMDVM SFR, and the standalone SFR (experimental) with dual-path RX and the CW ID | `SFR` | 13,664 | — | MD-380: HR_C5000 lacks what the SFR glue uses |
+| Single frequency repeater: MMDVM SFR, and the standalone SFR (experimental) with dual-path RX and the CW ID | `SFR` | 13,664 | — | MD-380: HR_C5000 lacks what the SFR glue uses. AT-D578UV: in the AT32 image alone, on radios with WX4818N chips; it hears with the second receiver, so it needs `DUAL_WATCH` |
 | APRS: AFSK positions, status, messages; DMR positions; KISS TNC | `APRS` | 32,600 | 19,768 | Includes APRS receive, KISS over TCP and APRS-IS where built. MD-380: AFSK TX needs the tone path (not written), DMR positions work |
 | APRS on FM: AX.25 / AFSK packets, messages, KISS TNC | `APRS_AFSK` | 23,956 | 12,124 | Needs APRS and FM. Includes APRS receive, KISS over TCP and APRS-IS where built. Off, APRS sends positions over DMR only |
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |

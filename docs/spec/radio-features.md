@@ -181,6 +181,9 @@ the other. Nothing alternates, and the scan's hold and resume timing aren't used
 channel not selected is P25, NXDN or YSF, the main receiver alternates as in 2.1. The view's `rx2` is 1 while this is
 so (the debug link's `dual.both`).
 
+A single frequency repeater's role takes the second receiver on a radio whose modem hears through its own transmissions
+([sfr.md](sfr.md) 3 item 8). The role waits while dual watch runs, so the two never share it.
+
 | Event | What happens |
 |---|---|
 | Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and squelch level (the channel's own, else the radio's default; not a change for now); DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |
@@ -194,6 +197,53 @@ so (the debug link's `dual.both`).
 
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
+
+### 2.3 Crossband repeat (CONFIG_CROSSBAND)
+
+With dual watch on two receivers (2.2), what one channel hears is sent on the other, both ways, one at a time. Code:
+`core/radio/xband.c` (when to key), the crossband block of `core/radio/radio_sm.c`, `drivers/audio/relay_dsp` (the audio).
+A board takes part with `hal_rx2_t.relay`: the second receiver goes on receiving while the radio transmits, and its audio is what is sent.
+Between two DMR channels it needs `hal_rx2_t.duplex` and a modem that receives while it sends, see below.
+
+| Rule | Behavior |
+|---|---|
+| Where | Dual watch on, both channels FM, one on each side of 300 MHz, or both DMR, on one band or two, both receivers up. Otherwise it waits (`xband.state` 0) |
+| Modes | Off, On, Tones only: then only a channel with an RX tone is relayed, so a stray signal keys nothing. RAM only: off at power-on, and when dual watch ends |
+| Keying | A relay is a PTT on the selected channel: its power, TX tone, transmit checks and time-out (180 s at most) hold. A call on the selected channel is relayed after the two receivers swap channels, and the selection stays there |
+| Start | A signal 8 dB under the noise reading that opens the squelch: after 150 ms. A weaker one: after 1 s |
+| End | 300 ms after the signal ends. After 1.2 s when it had been weak for 400 ms, so a fading signal doesn't key the radio on and off |
+| After a relay | Its transmit channel isn't taken for 1.5 s: a far repeater's hang time would be relayed back. A hang time longer than that still is |
+| Time-out, refused key | The channel is locked out until it has been quiet for 2 s |
+| The operator's PTT | Ends a relay or an ID at once and talks with the microphone. Crossband goes on after it |
+
+The audio: 300 to 3000 Hz, so the source's sub-audio isn't sent on. The peaks are brought to one level, two thirds of the
+most the path sends. It is sent 80 ms late, so the squelch has shut before its noise would go out.
+
+**Between two DMR channels.** The single frequency repeater's runner ([sfr.md](sfr.md) 3 item 8, `CONFIG_SFR`) on two
+frequencies: the voice goes out as it was heard, bit for bit, about half a second later, with the talker's ID and
+talkgroup. What differs from FM:
+
+| Rule | Behavior |
+|---|---|
+| Channels | On two bands or on one, 12.5 kHz apart at least. Both in direct mode (no offset) with the same color code: the modem has one color code for both ways. Not trunked. A repeater's channel is not possible: its slots would have to be kept |
+| Modes | Off and On. DMR has no tones; the color code does that job, so Tones only is On |
+| Start | A carrier for 80 ms, not a call decoded: nothing is sent before there is one, and the sooner the runner listens, the less of the call is lost: 0.24 or 0.6 s of its voice, measured, by which superframe the modem finds first. The dual watch's looks (2.2) don't run meanwhile |
+| No call in it | Another color code, or no DMR: given up after 1 s, and that channel waits until it has been quiet for 0.5 s |
+| End | After the call and its two terminators. The other channel is heard again at once; the one just sent on after 0.3 s. A call that starts while the last one is still being sent is taken up after it: one 0.3 s behind it on the same channel lost its first 1.7 s, an answer from the other channel after 0.2 s its first 1.3 s. An answer after about a second loses the usual 0.6 s |
+| Slot timing | On two bands the modem's own clock (`sfrConfig_t.otherBand`): there is no talker to fit between. On one band our bursts go between the talker's, as the single frequency repeater's do (`hal_rx2_t.duplex`): the second receiver doesn't have to hear a weak station through our own transmitter |
+| Both channels hear something | The one heard first, as with FM. But a strong station is heard on a near channel too: a carrier 15 dB weaker than the other one's counts for nothing, unless the stronger one was given up on |
+| Not repeated | A call encrypted frame by frame (AES, ARC4), as with the single frequency repeater |
+| Text and data | Repeated as the single frequency repeater does. An answer from the far side comes after the relay has ended, so a confirmed message may be sent more than once |
+| Callsign ID | In FM on the DMR channel's frequency, as the single frequency repeater's |
+
+**Callsign ID.** Morse, on each channel the relay transmitted on, 2 s after the talk ends and then at the interval while
+there is new traffic (`radio_cwid.h`, as the SFR repeater's: [sfr.md](sfr.md) 4). The interval is the same stored setting,
+`sfr_cwid`, off by default. The text is the radio name's callsign; without one the menu refuses it. It never goes out over
+a signal on either channel, and switching crossband off sends no last one.
+
+Debug link: RADIO op 46, view section `audio` (`xband.*`), [debuglink.md](debuglink.md). Tests: `xbandTest` (the
+decisions), `relayDspTest` (the audio), `radioFeaturesTest` (`test_xband`), `uiFlowTest` (the menu); for DMR `radioCoreTestModemVoice` (`test_modem_voice_xband`) and `sctRepeatTest`
+(`test_crossband`).
 
 ## 3. FM transmit extras
 

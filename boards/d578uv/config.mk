@@ -61,8 +61,9 @@ MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
 # What the hardware can do but this radio's driver or glue doesn't yet
 BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
-BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
+BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's driver passes them for the repeater role alone
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
-BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
+BOARD_NOT_WRITTEN += SFR	# what to switch between its bursts (duplex_frame.h) is known for the WX4818N radios alone
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
+BOARD_NOT_WRITTEN += CROSSBAND	# the relay's audio output (mcu_io.h's word stream) is written for the AT32 builds only
 BOARD_REQUIRED := FM

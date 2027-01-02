@@ -308,6 +308,12 @@ static const sct_codec_write_t codec_start[] = { { 0, 0x3C, 17 } };
 // microphone's gain
 static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_GAIN } };
 
+#if CONFIG_SFR
+// Full duplex (HAL_VF_REPEAT): the left channel plays the voice heard, the right one carries the modulation. LOL, the
+// left's line output, reaches chip 0's 4FSK entry as LOR does: muted, or the voice would go out on top
+static const sct_codec_write_t repeat_mute[] = { { 1, 0x12, 0x40 } };
+#endif
+
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
@@ -445,6 +451,11 @@ static const sct_dmr_port_t port = {
 	.codec_rec_count = CODEC_REC,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
+#if CONFIG_SFR
+	.codec_repeat = repeat_mute,
+	.codec_repeat_end = &codec_writes[1],	// LOL back at its calibrated level
+	.codec_repeat_count = sizeof(repeat_mute) / sizeof(repeat_mute[0]),
+#endif
 	.tx_fields = port_tx_fields,
 	.tx_aux = sct3258_tx_aux,
 	.tx_aux_ok = sct3258_tx_aux_ok,
