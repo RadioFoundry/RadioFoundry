@@ -1078,6 +1078,14 @@ static const flow_t flows[] = {
 	{ "18 Copy to VFO: the channel is unchanged", "quick 3 7 ok back quick 4", "ok 4 ok", "vfo=0 cc=1 temporary=0",
 	  3, false },
 	{ "18 Copy to VFO writes no codeplug", "quick 3 7 ok back", "quick 4", "writes=0", 2, false },
+#if CONFIG_YSF
+	{ "18 Copy to VFO from a stored YSF channel", "ysf chkind:3,ysf chcode:3,20 dlpos:3", "quick 4",
+	  "vfo=1 mode=ysf screen=home toast=Copied_to_VFO shows=TX_DG_20", 2, false },
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+	{ "18 Copy to VFO: an AES channel is refused", "chkind:3,aes dlpos:3", "quick 4",
+	  "vfo=0 toast=VFO:_can't_copy_this_channel", 2, false },
+#endif
 	{ "19 hear all latched", "", "quick 5", "hearall=1", 2, false },
 	{ "19 hear all off on BACK", "quick 5 back", "back", "hearall=0", 1, false },
 	{ "19 hear all ends with the channel", "quick 5 back", "up", "hearall=0", 1, false },

@@ -182,6 +182,8 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 // The parameters in force, as settings (talkaround on or off): false when the engine isn't running. Any task: a read
 // that crosses a change of channel may mix the two (diagnostics only)
 bool radio_p25_in_force(radio_p25_settings_t *out);
+// Radio task, Copy to VFO: stored channel ch at number's parameters become the settings (the VFO's); the unit ID stays
+void radio_p25_vfo_copy(const channel_t *ch, uint16_t number);
 
 // Radio task. begin: the board tuned in its digital mode, its DMR stack stopped. False: no memory, no provider or
 // no fit (P25 then receives nothing and refuses PTT)

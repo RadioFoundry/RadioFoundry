@@ -128,6 +128,9 @@ bool radio_ysf_take(channel_t *ch);
 void radio_ysf_settings(radio_ysf_settings_t *out);		// any task
 void radio_ysf_set_settings(const radio_ysf_settings_t *s);	// radio task (RREQ_YSF_SET)
 void radio_ysf_channel(uint16_t number);	// radio task: channel number taken (0: the VFO), of any mode
+// Radio task, Copy to VFO: channel ch at number's DG-IDs and DN / VW (a stored channel's, or its for now) become the
+// settings (the VFO's)
+void radio_ysf_vfo_copy(const channel_t *ch, uint16_t number);
 // This radio's RID, a copy (any task; the radio task works it out at init). weak: it comes from the fallback (no
 // usable MCU unique ID); may be NULL
 void radio_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);
