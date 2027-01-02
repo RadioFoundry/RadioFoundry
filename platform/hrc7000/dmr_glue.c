@@ -357,8 +357,12 @@ void hrc_dmr_enter(void)
 
 void hrc_dmr_leave(void)
 {
-	irqs_enable(false);
+	// In one step: the modem task unmasks the sources when it finds a lost interrupt while active is set (lost_check),
+	// and in between it would leave them on outside DMR
+	uint32_t s = hrc_irq_save();
 	active = false;
+	irqs_enable(false);
+	hrc_irq_restore(s);
 #if CONFIG_AIR
 	if (air_on) {
 		hrc7000_air_suspend(AIR);	// a transmission ends (TX_DONE); the engine is halted already
