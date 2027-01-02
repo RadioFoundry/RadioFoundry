@@ -303,9 +303,9 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 		return true;
 	}
 	if (back) {
-		if (mode == RADIO_MODE_DMR) {
-			rt10_rf_air(air_rx);	// receiving already, maybe on the transmission's bandwidth
-		}
+#if CONFIG_DMR && CONFIG_AIR
+		rt10_rf_air(air_rx);	// receiving already (back: DMR mode), maybe on the transmission's bandwidth
+#endif
 		return true;
 	}
 	tuned_ppb = trim_ppb;
