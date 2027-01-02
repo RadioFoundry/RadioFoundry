@@ -173,7 +173,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		} else {
 			dmrBurst_t d;
 
-			if (!dmrDataFrameToBurst(dt, frame, &d) || (d.length > SFR_VOICE_LENGTH)) {
+			if (!dmrDataFrameToBurst(dt, frame, &d) || (d.length > SFR_BURST_PAYLOAD_MAX)) {
 				return MMDVM_NAK_INVALID;
 			}
 			b.length = d.length;

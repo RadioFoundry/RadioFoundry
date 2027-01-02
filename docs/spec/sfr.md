@@ -70,7 +70,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     starts at its first voice burst, or 240 ms after the last header. Such a call goes out later than 90 ms, and the
     slot of a lost burst stays empty in it, so the superframe positions hold. No slot is left empty once the queue is
     longer than when the call's voice began: bursts with wrong numbers would add to the delay. What the queue still
-    has of the call before goes out first, with that call's LC;
+    has of the call before goes out first, with that call's LC. Each queued RF voice burst keeps its call's LC,
+    so a second talker's header cannot replace the embedded LC before playout (ETSI TS 102 361-1 7.1.3.0,
+    TS 102 361-2 5.1.1.2).
   - after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill its configured hang, then the
     repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and beacons; `DMR_EV_TX_REJECTED`
     unkeys.

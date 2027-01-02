@@ -40,19 +40,6 @@ static uint8_t to_family(uint8_t sfr_sync)
 	}
 }
 
-static void hash_payload(const uint8_t *p, uint8_t len, uint8_t out[4])
-{
-	uint32_t h = 2166136261u;	// FNV-1a
-
-	for (uint8_t i = 0; i < len; i++) {
-		h = (h ^ p[i]) * 16777619u;
-	}
-	out[0] = (uint8_t)h;
-	out[1] = (uint8_t)(h >> 8);
-	out[2] = (uint8_t)(h >> 16);
-	out[3] = (uint8_t)(h >> 24);
-}
-
 #define FIFO_IDLE	0xFF	// fifo[]: an idle burst
 #define FIFO_EMPTY	0xFE	// fifo[]: a placeholder (DMR_BURST_EMPTY) a burst may take (tx_fill)
 
@@ -61,9 +48,11 @@ static uint8_t remember_sent(sfrRunner_t *r, const sfrBurst_t *b)
 {
 	sfrRunnerSent_t *s = &r->sent[r->sent_next];
 	uint8_t idx = r->sent_next;
+	uint8_t length = (b->length <= sizeof(s->payload)) ? b->length : sizeof(s->payload);
 
 	r->sent_next = (uint8_t)((r->sent_next + 1) % SFR_RUNNER_ECHO_NUM);
-	hash_payload(b->payload, b->length, s->hash);
+	memcpy(s->payload, b->payload, length);
+	s->length = b->length;
 	s->kind = b->kind;
 	s->type = b->type;
 	s->ms = 0;
@@ -95,18 +84,21 @@ static void aired(sfrRunner_t *r, uint32_t now_ms)
 	}
 }
 
+static bool sent_matches(const sfrRunnerSent_t *s, const sfrBurst_t *b)
+{
+	return (s->kind == b->kind) && (s->type == b->type) && (s->length == b->length) &&
+	       (s->length <= sizeof(s->payload)) && (memcmp(s->payload, b->payload, s->length) == 0);
+}
+
 // The chip reports what we sent as heard, in empty inbound slots (gotchas 14.2): same kind, position and payload
 static bool is_echo(const sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 {
-	uint8_t h[4];
 	uint32_t window = (r->eng.rfCall && r->eng.rfHeld) ? SFR_RUNNER_ECHO_LATE_MS : SFR_RUNNER_ECHO_MS;
 
-	hash_payload(b->payload, b->length, h);
 	for (int i = 0; i < SFR_RUNNER_ECHO_NUM; i++) {
 		const sfrRunnerSent_t *s = &r->sent[i];
 
-		if ((s->ms != 0) && ((now_ms - s->ms) < window) && (s->kind == b->kind) &&
-		    (s->type == b->type) && (memcmp(s->hash, h, 4) == 0)) {
+		if ((s->ms != 0) && ((now_ms - s->ms) < window) && sent_matches(s, b)) {
 			return true;
 		}
 	}
@@ -422,7 +414,7 @@ static bool to_sfr_burst(sfrRunner_t *r, const dmr_burst_t *b, bool keyed, sfrBu
 		memcpy(s->payload, b->payload, SFR_VOICE_LENGTH);
 		return true;
 	}
-	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_VOICE_LENGTH)) {
+	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_BURST_PAYLOAD_MAX)) {
 		return false;
 	}
 	s->kind = SFR_BURST_DATA;
@@ -484,14 +476,10 @@ static void rx_voice_fec(sfrRunner_t *r, const sfrBurst_t *s)
 // b in the modem, not on air yet
 static bool in_modem(const sfrRunner_t *r, const sfrBurst_t *b)
 {
-	uint8_t h[4];
-
-	hash_payload(b->payload, b->length, h);
 	for (uint8_t i = 0; (i < r->fifo_count) && (r->state == SFR_RUN_KEYED); i++) {	// stale once a transmission was refused
 		uint8_t idx = r->fifo[(r->fifo_head + i) % sizeof(r->fifo)];
 
-		if ((idx < SFR_RUNNER_ECHO_NUM) && (r->sent[idx].kind == b->kind) && (r->sent[idx].type == b->type) &&
-		    (memcmp(r->sent[idx].hash, h, 4) == 0)) {
+		if ((idx < SFR_RUNNER_ECHO_NUM) && sent_matches(&r->sent[idx], b)) {
 			return true;
 		}
 	}
@@ -500,7 +488,8 @@ static bool in_modem(const sfrRunner_t *r, const sfrBurst_t *b)
 
 static bool same_burst(const sfrBurst_t *a, const sfrBurst_t *b)
 {
-	return (a->kind == b->kind) && (a->type == b->type) && (memcmp(a->payload, b->payload, b->length) == 0);
+	return (a->kind == b->kind) && (a->type == b->type) && (a->length == b->length) &&
+	       (a->length <= sizeof(a->payload)) && (memcmp(a->payload, b->payload, a->length) == 0);
 }
 
 // A copy of b taken for the outbound slot isn't on air yet: here or in the modem

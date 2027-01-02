@@ -213,6 +213,11 @@ static inline sfrBurst_t *queueAt(sfrEngine_t *e, int n)
 	return &e->queue[(e->head + n) % SFR_QUEUE_SIZE];
 }
 
+static inline uint8_t *queueRfLcAt(sfrEngine_t *e, int n)
+{
+	return e->queuedRfLc[(e->head + n) % SFR_QUEUE_SIZE];
+}
+
 static bool queuePush(sfrEngine_t *e, const sfrBurst_t *b)
 {
 	if (e->count >= SFR_QUEUE_SIZE)
@@ -253,6 +258,7 @@ static void queueDropNet(sfrEngine_t *e)
 			if (kept != n)
 			{
 				memcpy(queueAt(e, kept), b, sizeof(sfrBurst_t));
+				memcpy(queueRfLcAt(e, kept), queueRfLcAt(e, n), SFR_LC_LENGTH);
 			}
 			kept++;
 		}
@@ -401,6 +407,10 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	}
 
 	queueAt(e, e->count - 1)->flags = (b->flags & SFR_BURST_FLAG_MCU_CRC) | (e->rfHeld ? SFR_BURST_FLAG_LATE : 0);
+	if (b->kind == SFR_BURST_VOICE)
+	{
+		memcpy(queueRfLcAt(e, e->count - 1), e->rfLc, SFR_LC_LENGTH);
+	}
 
 	if (terminator)
 	{
@@ -434,6 +444,15 @@ void sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b)
 void sfrEngineRfLc(sfrEngine_t *e, const uint8_t *lc)
 {
 	memcpy(e->rfLc, lc, SFR_LC_LENGTH);
+	for (int n = e->rfTail; n < e->count; n++)
+	{
+		sfrBurst_t *b = queueAt(e, n);
+
+		if ((b->kind == SFR_BURST_VOICE) && !(b->flags & SFR_BURST_FLAG_NET) && !sfrLcKnown(queueRfLcAt(e, n)))
+		{
+			memcpy(queueRfLcAt(e, n), lc, SFR_LC_LENGTH);
+		}
+	}
 }
 
 // A burst from the network for the outbound slot (hotspot). lc: the stream's LC for a voice burst when the host's
@@ -569,6 +588,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	if (e->count > 0)
 	{
 		sfrBurst_t *b = queueAt(e, 0);
+		uint8_t *rfLc = queueRfLcAt(e, 0);
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
 		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on.
@@ -606,9 +626,12 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			if (!tail)
+			// A late entry can still learn its LC, but an older call must never borrow a newer one's.
+			if (origin || sfrLcKnown(rfLc) || !tail)
 			{
-				memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+				const uint8_t *lc = origin ? e->netLc : sfrLcKnown(rfLc) ? rfLc : e->rfLc;
+
+				memcpy(e->txLc, lc, SFR_LC_LENGTH);
 			}
 			e->txLcOrigin = origin;
 			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
