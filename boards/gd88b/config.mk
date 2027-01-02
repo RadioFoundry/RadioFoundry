@@ -96,3 +96,4 @@ MCU_DEFS += -DGD88_DMR_TX=1
 endif
 # B's IF: A's is 45 MHz
 MCU_DEFS += -DGD88_IF_HZ=51550000u
+BOARD_UNSUPPORTED += RTC	# SoC B keeps no time: the board's clock is on SoC A (board.toml [hardware] clock)
