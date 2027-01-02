@@ -7137,6 +7137,9 @@ static const set_item_t s_display[] = {
 	TOGGLE(TRN(SET_LABEL_FILLED_STATUS_BAR, "Filled status bar"), "top line", UI_SET_STRIP),
 #endif
 	TOGGLE(TRN(SET_LABEL_LARGE_TEXT, "Large text"), "accessibility", UI_SET_LARGE_TEXT),
+#if CONFIG_DISPLAY_FLIP
+	TOGGLE(TRN(SET_LABEL_FLIP_DISPLAY, "Flip display"), "rotate orientation upside down 180", UI_SET_DISPLAY_FLIP),
+#endif
 	TOGGLE(TRN(SET_LABEL_HINT_ROW, "Hint row"), "help", UI_SET_HINTS),
 #if CONFIG_DMR
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
@@ -7409,6 +7412,10 @@ static uint16_t hwopt_visible(void)
 // shown disabled
 static bool set_hidden(const set_item_t *s)
 {
+#if CONFIG_DISPLAY_FLIP
+	if (s->type == ST_TOGGLE && s->id == UI_SET_DISPLAY_FLIP)
+		return board.display == NULL || board.display->set_flipped == NULL;
+#endif
 #if RFOUNDRY_HWOPTS
 	if (s->type == ST_ACTION && s->id == SA_HARDWARE)
 		return hwopt_visible() == 0;	// none, or every one detected

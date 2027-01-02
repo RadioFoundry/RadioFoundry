@@ -469,6 +469,16 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 			      .backlight_raw_max = 4096, .set_backlight_raw = d_backlight_raw,
 			      .backlight_raw = d_backlight_raw_get, .backlight_rates = 3, .backlight_rate_std = 1,
 			      .set_backlight_rate = d_backlight_rate };
+static bool display_flipped;
+static void d_set_flipped(bool flipped) { display_flipped = flipped; }
+
+void sim_display_flip_enable(bool supported)
+{
+	disp.set_flipped = supported ? d_set_flipped : NULL;
+	display_flipped = false;
+}
+
+bool sim_display_flipped(void) { return display_flipped; }
 static uint8_t battery = 84;
 static uint8_t p_battery(void) { return battery; }
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)

@@ -40,6 +40,8 @@ typedef struct {
 	// bpp 4 instead of flush: the same with the palette, 16 RGB565 colors the indexes stand for
 	void (*flush_indexed)(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
 	void (*set_backlight)(uint8_t percent);
+	// Optional: rotate the visible image 180 degrees. The UI repaints all rows after changing it.
+	void (*set_flipped)(bool flipped);
 	// Optional: the keypad's backlight, switched with the display's (on only while it is at the set brightness)
 	void (*set_key_light)(bool on);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the board's

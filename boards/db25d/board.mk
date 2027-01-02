@@ -4,6 +4,7 @@
 # two BK4819, or an older batch's FD6818 with an FD6818, 0x7813 or AT1141 LO; one image detects which) + ST7735S 160x128
 # on a bit-banged serial bus (docs/spec/hardware-db25d.md). The PC link is UART1
 PLATFORM   := hrc7000
+BOARD_DISPLAY_FLIP := y
 # The IAP loader leaves the PLL at 72 MHz (hardware-db25d.md 2). With DB25D_FULL_CLOCK=1 (default) RadioFoundry re-programs it to
 # the platform's 168 MHz CPU / 84 MHz APB at start-up (platform/hrc7000/clock.c) and puts the loader's clocks back before
 # it hands over to the runtime stub (built for them) or resets. DB25D_FULL_CLOCK=0 keeps the loader's 72 / 36 MHz.

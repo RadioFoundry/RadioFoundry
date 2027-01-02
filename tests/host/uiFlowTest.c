@@ -2910,6 +2910,29 @@ static bool vol_run(const sim_geom_t *g, const char *script, const char *expect,
 	return sim_run(buf, err, len);
 }
 
+#if CONFIG_DISPLAY_FLIP
+static void display_flip_checks(void)
+{
+	char err[128];
+	const char *row = CONFIG_UI_COLOR ? "down down down down down down" : "down down down";
+	sim_reset(sim_geom_find("160x128"), SIM_MAP_K);
+	if (!sim_run("ok 7 2 expect:screen=group expect:hides=Flip_display", err, sizeof err)) {
+		printf("FAIL display flip on a panel without the hook: %s\n", err);
+		fails++;
+	}
+	sim_reset(sim_geom_find("160x128"), SIM_MAP_K);
+	sim_display_flip_enable(true);
+	if (!sim_run("ok 7 2", err, sizeof err) || !sim_run(row, err, sizeof err) ||
+	    !sim_run("expect:screen=group expect:shows=Flip_display", err, sizeof err) ||
+	    !sim_run("ok", err, sizeof err) || !sim_display_flipped() ||
+	    !sim_run("ok", err, sizeof err) || sim_display_flipped()) {
+		printf("FAIL display flip toggle\n");
+		fails++;
+	}
+	sim_display_flip_enable(false);
+}
+#endif
+
 static void volume_bar_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -3289,6 +3312,9 @@ int main(void)
 	channel_saver_checks();
 	diag_wrap_checks();
 	dark_key_checks();
+#if CONFIG_DISPLAY_FLIP
+	display_flip_checks();
+#endif
 	volume_bar_checks();
 	title_row_checks();
 #if CONFIG_UI_COLOR

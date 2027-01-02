@@ -11,6 +11,7 @@
 #define PLATFORM_HRC7000_H	// the parts of these headers the two files use, below
 #define DB25D_H
 #define CONFIG_BACKLIGHT_TEST	0
+#define CONFIG_DISPLAY_FLIP	1
 #define HRC_APB_HZ		84000000u
 #define GPIOC_BASE		0x14110000u
 #define GPIO_DR			0x00u
@@ -154,6 +155,11 @@ static void draw(uint16_t adc)
 	db25d_display.init();
 	db25d_display.flush_indexed(fb, pal, 0, 16);
 	db25d_display.flush_indexed(fb, pal, 124, 128);
+	uint32_t at = n_got[run];
+	db25d_display.set_flipped(true);
+	CHECK(n_got[run] == at + 2 && got[run][at] == 0x36 && got[run][at + 1] == 0x1A0);
+	db25d_display.set_flipped(false);
+	CHECK(n_got[run] == at + 4 && got[run][at + 2] == 0x36 && got[run][at + 3] == 0x160);
 	settle();
 	CHECK(cs && dc && tx_n == 0 && left == 0);
 }

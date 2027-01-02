@@ -35,6 +35,10 @@
    "result": "pass",
    "note": "settings saved; kept across power off not checked yet"
   },
+  "display_flip": {
+   "result": "pass",
+   "note": "The owner confirmed the display flip setting on the radio on 2026-12-26."
+  },
   "debuglink": {
    "result": "pass"
   },

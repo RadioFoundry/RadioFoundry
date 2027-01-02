@@ -348,6 +348,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(ui_flags) & SETTINGS_UI_NO_VIBRATE) == 0;
 	case UI_SET_THEME:
 		return settings_theme_of(SETTINGS_FIELD(theme));
+#if CONFIG_DISPLAY_FLIP
+	case UI_SET_DISPLAY_FLIP:
+		return SETTINGS_FIELD(display_flipped) == 1;
+#endif
 	case UI_SET_ACCENT:
 		return SETTINGS_FIELD(accent) & SETTINGS_ACCENT_COLOR;
 	case UI_SET_STRIP:
@@ -550,6 +554,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 	case UI_SET_BT_HOST_LINK:
 		bt_set_host_link(value != 0);
+		return true;
+#endif
+#if CONFIG_DISPLAY_FLIP
+	case UI_SET_DISPLAY_FLIP:
+		st = settings_begin();
+		st->display_flipped = value != 0;
+		settings_end(hal_millis());
 		return true;
 #endif
 	case UI_SET_THEME:

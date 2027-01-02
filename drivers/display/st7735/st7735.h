@@ -39,6 +39,9 @@ void st7735_init(const st7735_t *p);
 // every register the driver sets is set again
 void st7735_restart(const st7735_t *p);
 
+// Rotate the visible image 180 degrees relative to the panel's configured orientation.
+void st7735_set_flipped(const st7735_t *p, bool flipped);
+
 // Send rows y0 .. y1-1 of a width x height RGB565 frame buffer (native uint16 order)
 void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1);
 

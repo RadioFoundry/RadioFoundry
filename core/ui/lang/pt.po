@@ -4488,6 +4488,11 @@ msgid "Large text"
 msgstr "Texto grande"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FLIP_DISPLAY"
+msgid "Flip display"
+msgstr "Girar tela"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "Linha de ajuda"
