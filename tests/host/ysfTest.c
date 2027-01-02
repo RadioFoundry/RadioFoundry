@@ -387,6 +387,15 @@ static void testPos(void)
 	}
 	memset(m, 0xFF, sizeof m);
 	CHECK(!ysf_pos_get(m, &la, &lo), "noise is refused");
+	// FTX-1 (model 0x36) longitude wrap: 35 12.50' S, 45 25.00' W with offset flag set and byte 11 = (45 - 100) mod 256 + 28
+	static const uint8_t ftx[YSF_POS_BYTES] = { 0x01, 0x22, 0x62, 0x5F, 0x36, 'S', '5', 'Q', '2', 'U', 'P',
+						    28 + 201, 28 + 25, 28 + 0, 0x6C, 0x20, 0x1C, 0x20, 0x03, 0x00 };
+	memcpy(m, ftx, sizeof m);
+	m[19] = 0;
+	for (uint8_t i = 0; i < 19; i++)
+		m[19] = (uint8_t)(m[19] + m[i]);
+	CHECK(ysf_pos_get(m, &la, &lo) && abs(la - (-352083333)) <= 850 && abs(lo - (-454166667)) <= 850,
+	      "FTX-1 wrapped longitude reads %d %d", la, lo);
 
 	// A call with a position: FT 7, FN 0 to 7, heard at the second message of the two cycles too
 	static ysf_call_rx_t rx;

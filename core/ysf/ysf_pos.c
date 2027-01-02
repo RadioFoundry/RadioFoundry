@@ -111,7 +111,11 @@ bool ysf_pos_get(const uint8_t m[YSF_POS_BYTES], int32_t *lat, int32_t *lon)
 	if (m[AT_LON] < BIAS || m[AT_LON + 1] < BIAS || m[AT_LON + 2] < BIAS)
 		return false;
 	d = m[AT_LON] - BIAS + (flag[4] ? 100u : 0u);
-	if (d >= 190 && d <= 199)
+	// Some Yaesu firmware (observed on FTX-1, model 0x36) sets the +100 offset flag for 10-71 deg longitudes
+	// and encodes byte 11 as (uint8_t)(d - 100) + 28, so d wraps past 256 by +100 + 156 = 256
+	if (flag[4] && d >= 266 && d <= 355)
+		d -= 256;
+	else if (d >= 190 && d <= 199)
 		d -= 190;
 	else if (d >= 180 && d <= 189)
 		d -= 80;
