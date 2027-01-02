@@ -16,7 +16,8 @@ with the channel's DG-IDs, not the settings' (`ysf.run.*`), and drop it again on
 
 test_ysf_copy_to_vfo (opt-in: --allow-codeplug-write; nothing is sent): the same stored YSF channel, copied to the VFO
 (RADIO op 32). The VFO must open in YSF on the channel's receive frequency and run the channel's DG-IDs, now the YSF
-settings. The settings and the VFO's frequency, mode and tones are put back.
+settings. The settings and the VFO's frequency, mode, tones, bandwidth and power are put back (skipped when the VFO
+has an SFR role, which the copy clears).
 
 test_ysf_channel_saved_in_use (opt-in: --allow-codeplug-write; nothing is sent): the HIL zone's DMR channel made a
 stored YSF channel that may transmit, selected, then saved from the radio's channel editor with a new transmit DG-ID
@@ -255,6 +256,10 @@ def test_ysf_copy_to_vfo(radio):
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     with radio.vfo_session():
+        # The copy writes the channel's bandwidth, power and SFR role into the VFO: those are put back too
+        vfo0 = radio.view(["core", "channel", "dmr"])
+        if vfo0.get("dmr.sfr_role", "0") != "0":
+            skip("state", "the VFO has an SFR role, which the copy would clear")
         number = stored_channel(radio, probe)
         try:
             with radio.hil_edit(lambda img: make_ysf(img, number)):
@@ -271,6 +276,14 @@ def test_ysf_copy_to_vfo(radio):
                     "the channel's DG-IDs didn't become the settings the VFO runs on"
         finally:
             radio.link.ysf_settings(**old)
+            L = radio.link
+            if radio.core().get("vfo") != "1":
+                L.vfo(True)
+                radio.wait_for(lambda x: x.get("vfo") == "1", what="the VFO")
+            L.bandwidth(vfo0.get("ch.bw") == "25k")
+            L.power_level(int(vfo0["power"]))
+            radio.wait_for(lambda x: x.get("ch.bw") == vfo0.get("ch.bw") and x.get("power") == vfo0["power"],
+                           sections=("core", "channel"), what="the VFO's bandwidth and power back")
     radio.wait_for(lambda x: settings_of(x) == old, 2.0, sections=("ysf",), what="the YSF settings put back")
 
 

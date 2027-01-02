@@ -13082,9 +13082,9 @@ static void test_nxdn_vfo_copy(void)
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_KIND);
 	stored_nxdn[3].tx_cipher = NXDN_CIPHER_NONE;
 	{
-		channel_t c = sm.view.ch;
+		channel_t c = sm.view.ch;	// a system alone (the channel's unit ID) sends in the clear: it copies
 		c.system = 1;
-		CHECK(radio_vfo_copy_check(&c, 3, false) == VFO_COPY_KIND);
+		CHECK(radio_vfo_copy_check(&c, 3, false) == VFO_COPY_OK);
 	}
 	run(50);
 	CHECK(!sm.view.vfo);

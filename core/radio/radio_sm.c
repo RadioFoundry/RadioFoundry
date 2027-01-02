@@ -1680,7 +1680,7 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool
 		       (ch->kind == CODEPLUG_KIND_NXDN && ch->mode == RADIO_MODE_NXDN) ||
 		       (ch->kind == CODEPLUG_KIND_YSF && ch->mode == RADIO_MODE_YSF);
 #if CONFIG_NXDN
-	// Nor an NXDN channel that scrambles or enciphers: the VFO has neither and would send its voice in the clear
+	// Nor an NXDN channel that scrambles or enciphers: the VFO would send its voice in the clear
 	kind_ok = kind_ok && (ch->kind != CODEPLUG_KIND_NXDN || radio_nxdn_vfo_can(ch, number));
 #else
 	(void)number;

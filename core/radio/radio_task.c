@@ -833,9 +833,13 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 {
 	radio_vfo_copy_t r = VFO_COPY_NO_VFO;
 	if (view_lock != NULL) {
+		// The check may read the channel's tag from storage: not under the lock the radio task publishes with
 		xSemaphoreTake(view_lock, portMAX_DELAY);
-		r = radio_vfo_copy_check(&shared_view.ch, shared_view.channel_number, shared_view.vfo);
+		channel_t ch = shared_view.ch;
+		uint16_t number = shared_view.channel_number;
+		bool vfo = shared_view.vfo;
 		xSemaphoreGive(view_lock);
+		r = radio_vfo_copy_check(&ch, number, vfo);
 	}
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
