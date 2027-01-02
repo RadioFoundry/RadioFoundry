@@ -38,7 +38,8 @@ static bool mounted;
 static bool mount(void)
 {
 	if (!mounted) {
-		mounted = board_nand_fota.ready() && nand_blocks_mount(board_nand_fota.nb);
+		// ready() again after: a bad-block table lookup that fails during the mount leaves blocks out
+		mounted = board_nand_fota.ready() && nand_blocks_mount(board_nand_fota.nb) && board_nand_fota.ready();
 	}
 	return mounted;
 }

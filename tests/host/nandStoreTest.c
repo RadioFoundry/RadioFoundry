@@ -82,8 +82,16 @@ void watchdog_kick(uint32_t now_ms)
 #define SECTORS		16u
 #define EXT		(8u * NAND_SECTORS_SECTOR)	// the ID database's range sits after the sector layer's first 8 sectors
 
+// How block 0 reads: as it is, not at all, with ECC errors (spi_nand_read_any passes the data on), its table's
+// marks and count only, or its first copy only
+enum { B0_OK, B0_DEAD, B0_ECC, B0_NO_ENTRIES, B0_FIRST_COPY };
+
+static bool tolerant;			// inside spi_nand_read_any
+static int b0_reads = -1;		// >= 0: reads of block 0 that still succeed, then each fails
+
 static struct {
 	bool present;
+	uint8_t block0;
 	uint8_t data[BLOCKS * PPB][RAW];
 	bool programmed[BLOCKS * PPB];
 	unsigned unlocked;		// accesses without the mutex
@@ -94,6 +102,7 @@ static void chip_create(void)
 {
 	memset(&chip, 0, sizeof(chip));
 	chip.present = true;
+	chip.block0 = B0_OK;
 	memset(chip.data, 0xFF, sizeof(chip.data));
 }
 
@@ -136,6 +145,15 @@ bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf
 	if (page >= BLOCKS * PPB || column + len > RAW || page == fail_page) {
 		return false;
 	}
+	if (page < PPB && b0_reads >= 0 && b0_reads-- == 0) {
+		b0_reads = 0;
+		return false;
+	}
+	if (page < PPB && (chip.block0 == B0_DEAD || (chip.block0 == B0_ECC && !tolerant) ||
+			   (chip.block0 == B0_NO_ENTRIES && column % 0x400u < 0x1F4u) ||
+			   (chip.block0 == B0_FIRST_COPY && page * PAGE + column + len > 0x400u))) {
+		return false;
+	}
 	memcpy(buf, &chip.data[page][column], len);
 	return true;
 }
@@ -160,7 +178,10 @@ bool spi_nand_read_any(spi_nand_t *n, uint32_t addr, void *buf, uint32_t len, ui
 	if (ecc_failed != NULL) {
 		*ecc_failed = 0;
 	}
-	return spi_nand_read(n, addr, buf, len);
+	tolerant = true;
+	bool ok = spi_nand_read(n, addr, buf, len);
+	tolerant = false;
+	return ok;
 }
 
 bool spi_nand_block_bad(spi_nand_t *n, uint32_t block, bool *bad)
@@ -440,6 +461,139 @@ static void test_bbt(void)
 	CHECK(depth == 0 && chip.unlocked == 0);
 }
 
+// Refused: nothing mounted, every call fails, no block of any range vouched for, and the chip as it was
+static void expect_bbt_refused(const char *what)
+{
+	static uint8_t before[BLOCKS * PPB][RAW];
+	bool bad = false;
+	memcpy(before, chip.data, sizeof(before));
+	int was = failures;
+	CHECK(!nand_store_mount() && nand_store_flash.size == 0);
+	nand_sectors_stats_t ss;
+	nand_blocks_stats_t bs;
+	nand_store_stats(&ss);
+	nand_store_ext_stats(&bs);
+	CHECK(ss.status == NAND_SECTORS_UNMOUNTED && bs.status == NAND_BLOCKS_UNMOUNTED);	// not an earlier mount's
+	CHECK(!nand_store_flash.read(0, b, 16) && !nand_store_flash.write(0, a, 16));
+	CHECK(!nand_store_flash.replace(0, a) && !nand_store_flash.replace(EXT, a));
+	CHECK(!nand_store_dev_block_bad(&span, 0, &bad));
+	CHECK(!nand_store_dev_block_bad(&span, 1, &bad));	// chip block 22, which the test's table lists
+	uint16_t m[2];
+	uint8_t f[SPAN_BLOCKS];
+	nand_blocks_t nb = { .dev = &span_dev, .blocks = 2, .map = m, .flags = f };
+	(void)nand_blocks_mount(&nb);		// a range of the board's own: nothing written there either
+	CHECK(!nand_blocks_write(&nb, 0, a, NAND_SECTORS_SECTOR));
+	CHECK(memcmp(before, chip.data, sizeof(before)) == 0);
+	if (failures != was) {
+		printf("  the table: %s\n", what);
+	}
+}
+
+// A table on the chip that can't be read: a block it lists could be in any range, so the storage doesn't mount until
+// it can. A chip with no table mounts, and so does a board that doesn't name one
+static void test_bbt_unreadable(void)
+{
+	bool bad = false;
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0] = 11;				// table block 11 (chip blocks 22-23, in the span)
+	t[1] = 0;
+	t[0x0FA] = 12;
+	t[0x0FB] = 0;
+	cfg.bbt = true;
+	CHECK(mount());
+	fill(a, NAND_SECTORS_SECTOR, 7);
+	CHECK(nand_store_flash.replace(0, a));
+
+	// A start with a block 0 that can't give the table: refused each time
+	CHECK(nand_store_init(&cfg));		// forgets the table found
+	chip.block0 = B0_DEAD;
+	expect_bbt_refused("block 0 doesn't answer");
+	chip.block0 = B0_FIRST_COPY;		// before a table is found, which the store keeps
+	expect_bbt_refused("its first copy reads, the next copy's mark doesn't");
+	chip.block0 = B0_NO_ENTRIES;
+	expect_bbt_refused("its mark reads, its entries don't");
+	chip.block0 = B0_OK;
+	t[0x1F6] = 0xFF;
+	expect_bbt_refused("a corrupt entry count");
+	t[0x1F6] = 1;
+
+	// Readable again: the next mount takes it, with what was stored
+	CHECK(nand_store_mount());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+
+	// An ECC error on a marked table's page: the table is used as it reads, so the storage still mounts
+	CHECK(nand_store_init(&cfg));
+	chip.block0 = B0_ECC;
+	CHECK(nand_store_mount());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	CHECK(nand_store_dev_block_bad(&span, 1, &bad) && bad);
+	chip.block0 = B0_OK;
+
+	// No mark, but the page has an ECC error: that could be a damaged mark, so it doesn't say there is no table
+	chip_create();
+	CHECK(nand_store_init(&cfg));
+	chip.block0 = B0_ECC;
+	expect_bbt_refused("an unmarked first copy with an ECC error");
+	chip.block0 = B0_OK;
+	CHECK(nand_store_mount());		// read clean and unmarked: no table
+
+	cfg.bbt = false;
+	chip_create();
+	chip.block0 = B0_DEAD;
+	CHECK(mount());
+	chip.block0 = B0_OK;
+	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
+}
+
+// The table reads at the mount's first look, then a lookup for one block fails, at each read of the mount in turn: the
+// mount fails with nothing programmed or erased, and the update's range is refused too (nand_store_writable). The next
+// mount that reads the table finds what was stored
+static void test_bbt_lookup_fails(void)
+{
+	static uint8_t before[BLOCKS * PPB][RAW];
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0] = 11;
+	t[1] = 0;
+	t[0x0FA] = 12;
+	t[0x0FB] = 0;
+	cfg.bbt = true;
+	CHECK(mount());
+	fill(a, NAND_SECTORS_SECTOR, 9);
+	CHECK(nand_store_flash.replace(0, a) && nand_store_flash.replace(EXT, a) && nand_store_flash.sync());
+	unsigned refused = 0, changed = 0, writable = 0;
+	for (int n = 0;; n++) {
+		CHECK(nand_store_init(&cfg));	// forgets the table found
+		memcpy(before, chip.data, sizeof(before));
+		b0_reads = n;
+		bool up = nand_store_mount();
+		b0_reads = -1;
+		if (up) {
+			break;
+		}
+		refused++;
+		changed += memcmp(before, chip.data, sizeof(before)) != 0;
+		writable += nand_store_writable();
+		CHECK(n < 1000);
+		if (n >= 1000) {
+			break;
+		}
+	}
+	printf("  a table lookup that fails during a mount: %u mounts refused, %u changed the chip, %u left writable\n",
+	       refused, changed, writable);
+	CHECK(refused > 2 && changed == 0 && writable == 0);
+	CHECK(nand_store_writable());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	CHECK(nand_store_flash.read(EXT, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	cfg.bbt = false;
+	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
+}
+
 // Factory data through the factory block map (spi-nand-lut.md): block 0 never usable, so logical block L is chip
 // block L + 1 plus the bad blocks below it. Without a map the address is its own only when the caller says so
 static void test_lut(void)
@@ -499,6 +653,8 @@ int main(void)
 	test_ext_fallback();
 	test_span();
 	test_bbt();
+	test_bbt_unreadable();
+	test_bbt_lookup_fails();
 	test_lut();
 	test_no_chip();
 	test_sector_blocks_too_many();
