@@ -987,9 +987,10 @@ channels (`t3.cold`):
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above. A
   registered radio's request carries the first wake, so the call goes once it answers; the others, and the first when
   the request ended before its wake, go with the registration. An unregistered radio's press starts the wake and is
-  refused as "Not registered yet", as on a TSCC awake. PTT again mid-walk doesn't start it again. A walk ends a strict
-  hunt (6.3.2.3 a): a site woken is taken at any level, its Aloha answering the wake. None answers: the fallback channel
-  at once. On a system with none marked, PTT wakes nothing and the hunt goes on as before.
+  refused as "Not registered yet", as on a TSCC awake. PTT again mid-walk doesn't start it again, and a stunned radio's
+  PTT wakes nothing (6.4.9.0). A walk ends a strict hunt (6.3.2.3 a): a site woken is taken at any level, its Aloha
+  answering the wake. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing and
+  the hunt goes on as before.
 - **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
   says it is about to hibernate as above.
 

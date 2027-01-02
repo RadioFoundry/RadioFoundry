@@ -2138,6 +2138,12 @@ static void test_may_deregister(void)
 	camp_registered(&ms);
 	quiet(&ms, T3_NOSIG_MS + 300);
 	CHECK(ms.state == T3_HUNT && ms.cold == 0, "hunting");
+	ms.stunned = true;	// stunned: a press asks for nothing, so wakes nothing (6.4.9.0)
+	nwake = 0;
+	CHECK(!t3_ms_wake_site(&ms, T) && ms.cold == 0, "stunned: no walk (cold %u)", ms.cold);
+	quiet(&ms, 2000);
+	CHECK(nwake == 0, "stunned: nothing sent");
+	ms.stunned = false;
 	ms.hunt_strict = true;
 	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && !ms.hunt_strict, "woken, the strict hunt over (cold %u)", ms.cold);
 

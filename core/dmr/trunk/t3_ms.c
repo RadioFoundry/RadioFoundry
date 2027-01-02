@@ -3201,8 +3201,8 @@ static void cold_begin(t3_ms_t *ms, uint32_t now, bool ask)
 
 bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now)
 {
-	if (ms->state != T3_HUNT || !may_wake(ms)) {
-		return false;
+	if (ms->state != T3_HUNT || !may_wake(ms) || ms->stunned) {
+		return false;	// (stunned: the press may ask for nothing, 6.4.9.0)
 	}
 	if ((!hib_hunt(ms) && ms->cold != T3_COLD_WAKE) || ms->cold == T3_COLD_PARKED) {
 		cold_begin(ms, now, true);	// (not mid-walk: between two lists it hunts from none for a tick)
