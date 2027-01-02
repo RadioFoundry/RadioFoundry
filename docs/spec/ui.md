@@ -508,7 +508,10 @@ so a cancel from elsewhere counts). A board whose key map has no EMERGENCY entry
 PTT while the keys are locked works unless Settings > Key lock > PTT when locked is off: the UI then tells the input
 layer (`ui_svc_ptt_block`, `input_set_ptt_block`), which keeps PTT DOWN from the radio core (UP always passes), and the
 UI gives an error beep and "PTT is off while locked: hold * to unlock".
-The same setting blocks Tone burst DOWN; UP always passes so locking cannot prevent an existing burst from ending.
+With Settings > Key lock > Channel when locked on (off by default; radios with a channel knob), the channel knob works on
+Home while the keys are locked. During a scan, on the VFO, over a frequency being typed and on any other screen it
+stays locked and shows the unlock hint, as every other key does.
+The PTT setting also blocks Tone burst DOWN; UP always passes so locking cannot prevent an existing burst from ending.
 
 The state pill follows `radio_view_t.state`. RX also shows while the monitor holds an FM squelch open (MON stays beside
 the mode). DMR's monitor key is digital monitor and leaves it IDLE; so does the key held on P25, NXDN and YSF, where no

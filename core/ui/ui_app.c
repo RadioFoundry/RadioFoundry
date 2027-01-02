@@ -2183,7 +2183,7 @@ void ui_app_init(const radio_view_t *v)
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
-					  UI_SET_KNOB_WHEN_LOCKED,
+					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_CHANNEL_WHEN_LOCKED,
 #if CONFIG_DUAL_WATCH
 					  UI_SET_DUAL_TALK_BACK,
 #endif
@@ -2271,6 +2271,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_LABEL_FIRST: ui_st.label_first = v != 0; break;
 	case UI_SET_LOW_BATTERY: ui_st.low_batt_pct = (uint8_t)(v >= 0 && v <= 50 ? v : 15); batt_warned = false; break;
 	case UI_SET_AUTO_OFF_MIN: ui_st.auto_off_min = clamp_u16(v); off_warned = false; break;
+	case UI_SET_CHANNEL_WHEN_LOCKED:
+		ui_st.channel_knob = v != 0;
+		break;
 	case UI_SET_PTT_LOCKED:
 		ui_st.ptt_locked = v != 0;
 		ui_svc_ptt_block(ui_st.locked && !ui_st.ptt_locked);
@@ -2426,7 +2429,11 @@ void ui_app_key(const input_event_t *ev)
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
-	if (ui_st.locked) {
+	// Settings > Key lock > Channel when locked: the channel knob works on Home. Not in a scan, which a turn would end,
+	// not on the VFO, whose frequency it would move, and not over a number being typed when the keys locked
+	bool channel_knob = ev->action == ACT_ENC_STEP && ui_st.channel_knob && sp == 0 && !ui_st.entry && !ui_st.scanning &&
+		!view->vfo;
+	if (ui_st.locked && !channel_knob) {
 		if (lock_key) {
 			set_locked(false);
 			ui_toast(TR(LOCK_TOAST_UNLOCKED, "Keys unlocked"));

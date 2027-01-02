@@ -7193,6 +7193,7 @@ static const set_item_t s_lock[] = {
 	LIST(TRN(SET_LABEL_AUTO_LOCK, "Auto lock"), "keylock", UI_SET_AUTO_LOCK_S, v_lock, n_lock),
 	TOGGLE(TRN(SET_LABEL_PTT_WHEN_LOCKED, "PTT when locked"), NULL, UI_SET_PTT_LOCKED),
 	TOGGLE(TRN(SET_LABEL_KNOB_WHEN_LOCKED, "Knob when locked"), "volume knob key lock", UI_SET_KNOB_WHEN_LOCKED),
+	TOGGLE(TRN(SET_LABEL_CHANNEL_WHEN_LOCKED, "Channel when locked"), "channel knob key lock", UI_SET_CHANNEL_WHEN_LOCKED),
 };
 static const set_item_t s_location[] = {
 #if CONFIG_GPS
@@ -7424,6 +7425,8 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
 		return board_no_key_lock() || !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
+	if (s->type != ST_ACTION && s->id == UI_SET_CHANNEL_WHEN_LOCKED)
+		return board_no_key_lock() || !(board.caps & CAP_ENCODER);	// only a radio with a channel knob
 	if (s->type != ST_ACTION && (s->id == UI_SET_AUTO_LOCK_S || s->id == UI_SET_PTT_LOCKED))
 		return board_no_key_lock();	// a radio with no key lock (board.no_key_lock)
 #if CONFIG_SPEAKER_SELECT

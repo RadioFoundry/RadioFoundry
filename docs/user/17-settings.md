@@ -214,6 +214,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | Auto lock | Off, 30 s, 1 min, 5 min | Off | Locks the keys after this time without a key press | Works |
 | PTT when locked | On, Off | On | Whether **PTT** works while the keys are locked. Off: **PTT** does nothing until you unlock | Works |
 | Knob when locked | On, Off | On | On radios whose volume follows a knob the firmware reads only (the row is not shown on the others; see the [feature matrix](../feature-matrix.md)). Whether the volume knob works while the keys are locked. Off: turning it does nothing and shows the unlock hint, and when you unlock, the volume goes straight to where the knob is | Works |
+| Channel when locked | On, Off | Off | On radios with a channel knob only. On: the channel knob changes channels on Home while the keys are locked. It doesn't during a scan, on the VFO or in a menu, where a turn shows the unlock hint | Works |
 
 ### My radio (key 0)
 

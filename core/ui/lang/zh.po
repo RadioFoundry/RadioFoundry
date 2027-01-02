@@ -4600,6 +4600,11 @@ msgid "Knob when locked"
 msgstr "锁定时旋钮"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CHANNEL_WHEN_LOCKED"
+msgid "Channel when locked"
+msgstr "锁定时信道"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_FORMAT"
 msgid "Position format"
 msgstr "位置格式"

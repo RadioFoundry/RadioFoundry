@@ -147,6 +147,7 @@ typedef struct {
 	int8_t volbar_b;	// with a second knob (side B's): its step, both bars stacked (ui_draw_volume_bar); -1 = one bar
 	uint8_t volbar_side;	// ... the side whose knob moved, marked: 0 A, 1 B
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
+	bool channel_knob;	// the channel knob works while the keys are locked (Channel when locked)
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
 	const char *home_hint;	// the hint for Home's idle state, built from the board's keys ("OK Menu *Quick #Joe")

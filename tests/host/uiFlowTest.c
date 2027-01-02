@@ -1976,6 +1976,16 @@ static const flow_t flows_k[] = {
 	  "split=1 toast=DIR", 1, false },
 	{ "K a key set to key lock", "", "lockkey", "locked=1", 1, false },
 	{ "K key lock unlocks too", "lockkey", "lockkey", "locked=0", 1, false },
+	// Settings > Key lock > Channel when locked, off by default
+	{ "K channel knob: off, a turn while locked gives the unlock hint", "lockkey wait:3000", "enc+", "pos=3 toast=Keys_locked locked=1", 1, false },
+	{ "K channel knob: on, it changes the channel and the keys stay locked", "ok 7 9 down down ok long:back lockkey wait:3000", "enc+",
+	  "pos=4 toast=none locked=1", 1, false },
+	{ "K channel knob: on, both ways", "ok 7 9 down down ok long:back lockkey wait:3000", "enc+ enc- enc-", "pos=2 locked=1", 3, false },
+	{ "K channel knob: on, the arrow keys stay locked", "ok 7 9 down down ok long:back lockkey wait:3000", "up", "pos=3 toast=Keys_locked", 1, false },
+	{ "K channel knob: on, a turn while locked doesn't end a scan", "ok 7 9 down down ok long:back ok 6 1 lockkey wait:3000", "enc+",
+	  "scanning=1 toast=Keys_locked", 1, false },
+	{ "K channel knob: on, the VFO stays put", "ok 7 9 down down ok long:back vfokey lockkey wait:3000", "enc+", "vfo=1 toast=Keys_locked", 1, false },
+	{ "K channel knob: on, not in a menu", "ok 7 9 down down ok long:back ok lockkey wait:3000", "enc+", "screen=hub toast=Keys_locked pos=3", 1, false },
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },
 	{ "K call back: nothing heard", "", "cbkey", "toast=No_calls", 1, false },
 	// The volume key of a radio without a knob (UI_FEAT_VOLUME, "softvol"): the editor, the encoder / Up / Down, the ends
@@ -1994,7 +2004,7 @@ static const flow_t flows_k[] = {
 	{ "V volume is in Settings > Sound", "softvol ok 7", "ok", "shows=Volume", 1, false },
 	// A volume knob the MCU reads ("knob:<percent>"): Settings > Key lock > Knob when locked, on by default
 	{ "V knob: the option is in Settings > Key lock", "knob:50 ok 7 9", "down down", "focus=Knob_when_locked", 2, false },
-	{ "V knob: no option without a knob", "ok 7 9", "down down", "focus=Auto_lock", 2, false },
+	{ "V knob: no option without a knob", "ok 7 9", "down down", "focus=Channel_when_locked", 2, false },
 	{ "V knob: on, locking holds nothing", "knob:50", "long:lockkey", "locked=1 volhold=0", 1, false },
 	{ "V knob: on, a turn while locked sets the level and shows the bar", "knob:50 long:lockkey wait:3000", "knob:75",
 	  "toast=none volhold=0 volbar=12", 0, false },

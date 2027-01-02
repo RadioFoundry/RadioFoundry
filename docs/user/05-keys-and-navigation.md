@@ -126,7 +126,8 @@ write is in progress, it says "Save busy: try again"; wait a moment and hold **O
 
 On Home, hold **\*** to lock the keys. The screen shows "Keys locked: hold * to unlock" and an "L" in the status line.
 While locked, **PTT** and **Monitor** still work. Any other key, and the channel knob, shows the unlock hint. Hold
-**\*** again to unlock. The volume knob still works, unless **Settings > Key lock > Knob when locked** is Off.
+**\*** again to unlock. The volume knob still works, unless **Settings > Key lock > Knob when locked** is Off. With
+**Settings > Key lock > Channel when locked** On, the channel knob also changes channels on Home.
 In menus holding **\*** doesn't lock, so a slow press can't lock the keys in the middle of a task.
 
 **Settings > Key lock > Auto lock** locks the keys by itself after a time without a key press. A radio with only

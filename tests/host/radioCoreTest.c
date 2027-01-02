@@ -7111,6 +7111,20 @@ static void test_ui_settings(void)
 		settings_end(0);
 		CHECK(ui_svc_setting_get(UI_SET_VFO_STEP) == 2500 && ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 1);
 		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+		// Channel when locked: off in an older record, its own bit in cp_flags, whose other bits it leaves alone
+		raw = settings_begin();
+		raw->cp_flags = SETTINGS_CP_RX_EXT;
+		settings_end(0);
+		CHECK(ui_svc_setting_get(UI_SET_CHANNEL_WHEN_LOCKED) == 0);
+		CHECK(ui_svc_setting_set(UI_SET_CHANNEL_WHEN_LOCKED, 1) && ui_svc_setting_get(UI_SET_CHANNEL_WHEN_LOCKED) == 1);
+		settings_read(&stored);
+		CHECK(stored.sound_flags == 0 && stored.cp_flags == (SETTINGS_CP_RX_EXT | SETTINGS_CP_CHANNEL_KNOB));
+		CHECK(ui_svc_setting_set(UI_SET_CHANNEL_WHEN_LOCKED, 0) && ui_svc_setting_get(UI_SET_CHANNEL_WHEN_LOCKED) == 0);
+		settings_read(&stored);
+		CHECK(stored.cp_flags == SETTINGS_CP_RX_EXT);
+		raw = settings_begin();
+		raw->cp_flags = 0;
+		settings_end(0);
 #if CONFIG_SPEAKER_SELECT
 		// The fake radio has no speaker besides its own: no Sound row, and the debug link's switch answers unavailable
 		CHECK(speaker_out_available() == 0 && !(ui_svc_feat_radio() & UI_FEAT_SPEAKER_SELECT));

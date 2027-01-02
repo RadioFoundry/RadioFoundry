@@ -279,6 +279,9 @@ typedef struct {
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 // aprs_cp_freq is from a build that reads both forms of the APRS record's frequency (aprs.md 11); clear: look afresh
 #define SETTINGS_CP_APRS_FREQ		0x04u
+// The channel knob works while the keys are locked (Settings > Key lock > Channel when locked; 0 = off, as an older
+// record reads). Not about the codeplug either: a free bit here
+#define SETTINGS_CP_CHANNEL_KNOB	0x08u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
