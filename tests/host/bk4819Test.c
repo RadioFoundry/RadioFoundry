@@ -515,6 +515,19 @@ static void test_sequences(void)
 		CHECK(g2 >= 3 && (g2 - 63) - 12 * g1 == 2 * db && (m.af_gain & 0xF00F) == 0xB009);
 	}
 
+	// Trim the stock level for listening, then restore it for a decoder input.
+	m.af_gain = 0xB3B7;
+	bk4819_set_af_level_db(&m, 7, -8);
+	CHECK(m.af_gain == 0xB2F7);
+	bk4819_set_af_level_db(&m, 7, -14);
+	CHECK(m.af_gain == 0xB237);
+	bk4819_set_af_level_db(&m, 7, -20);
+	CHECK(m.af_gain == 0xB177);
+	bk4819_set_af_level_db(&m, 7, -26);
+	CHECK(m.af_gain == 0xB0B7);
+	bk4819_set_af_level_db(&m, 1, -2);
+	CHECK(m.af_gain == 0xB3B1);
+
 	// Analog mode set (stock): AFC on (0x73 bit 4 cleared, the rest kept), 0x7E, 0x2B, live microphone 0x50
 	chips[0].regs[0x73] = 0x0112;
 	chips[0].n = 0;

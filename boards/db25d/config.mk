@@ -54,6 +54,10 @@ endif
 ifneq ($(DB25D_AFSK_AMP),)
 MCU_DEFS += -DDB25D_AFSK_AMP=$(DB25D_AFSK_AMP)
 endif
+# Normal FM receive trim in dB relative to the BK4819's stock AF gain.
+ifneq ($(DB25D_FM_RX_TRIM_DB),)
+MCU_DEFS += -DDB25D_FM_RX_TRIM_DB=$(DB25D_FM_RX_TRIM_DB)
+endif
 # APRS receive takes the main chip's FM audio from the modem's AF input (hardware-db25d.md 4.10), which needs the DMR
 # glue's system interrupt (platform/hrc7000/fm_rx_audio.c). Without DMR it would only take RAM
 ifneq ($(CONFIG_DMR),y)

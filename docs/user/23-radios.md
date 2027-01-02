@@ -702,8 +702,9 @@ A 1.77" color screen, 160 x 128.
 
 There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
 to 16, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
-16 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
-keeps it. A value saved by an earlier build that had 10 steps is carried over (step 5 becomes 8, step 10 becomes 16).
+16 segments. The level is also in Settings > Sound > Volume. RadioFoundry saves one level for both FM and DMR.
+Ordinary FM receive on the PRO uses a 24 dB trim to bring it closer to DMR. A value saved by an earlier build that
+had 10 steps is carried over (step 5 becomes 8, step 10 becomes 16).
 The steps are not calibrated yet: how loud each one is has not been measured, so expect to tune it.
 
 ### Programming the DB25-D PRO over the cable
