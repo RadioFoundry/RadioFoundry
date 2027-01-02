@@ -262,6 +262,7 @@ the channel's color code, even if no one is talking.
 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
 differ) the radio sends the wake-up when you press **PTT** and then waits up to 360 ms for an answer on each attempt.
+It tries five times, for about 2 to 3 seconds in all, so a repeater that is slow to come up still answers in time.
 A short press is enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
 If the repeater's signal drops during the talk permit tone, the radio uses any remaining wake-up attempts.
 

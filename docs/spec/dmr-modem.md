@@ -321,7 +321,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
 - After sending the CSBK, wait up to 360 ms for sync (`T_SyncWu`, TS 102 361-1 5.2.2.2.1, 5.2.2.2.4 and F.1).
-  If no repeater answers, send again up to the configured attempt limit, then report failure to the user.
+  If no repeater answers, send again up to the configured attempt limit (`DMR_CALL_WAKEUP_ATTEMPTS`, 5), then report
+  failure to the user. Five tries take 2-3 s: three gave up on a repeater that keyed 2.4 s after the key-up.
   A carrier that came up meanwhile and that the modem has not decoded yet (`rx_acquiring`, below) extends that wait to
   `DMR_CALL_WAKEUP_ACQUIRE_MS` (1 s): the next burst would go out over the repeater's answer, and a board deaf while
   keyed would lose the outbound it was about to hear.

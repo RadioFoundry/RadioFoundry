@@ -2191,6 +2191,28 @@ static unsigned csbks_on_air(void)
 	return air_of(DMR_BURST_CSBK);
 }
 
+// A repeater slow to key: it answers only after three tries, quiet until then (on the SDR bench a radio whose tries take
+// 0.6 s gave up on a repeater that keyed 2.4 s after the key-up). The later tries still catch it
+static void test_rmo_late_repeater(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	setup(&c);
+	dmr_call_ptt(true);
+	for (unsigned t = 0; t < 5000 && csbks_on_air() < 4 && V()->phase != DMR_CALL_PHASE_TX_DENIED; t += 10)
+		run_ms(10);
+	// Three tries' listens over, nothing heard: a fourth try, not a denial
+	CHECK(csbks_on_air() == 4 && V()->phase == DMR_CALL_PHASE_TX_WAKEUP && V()->tx_error == DMR_TX_OK);
+	sim.repeater = true;
+	for (unsigned t = 0; t < 2000 && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10)
+		run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->tx_error == DMR_TX_OK && csbks_on_air() <= DMR_CALL_WAKEUP_ATTEMPTS);
+	dmr_call_ptt(false);
+	run_ms(600);
+	sim.repeater = false;
+}
+
 // A trunked payload channel the system assigned (granted): the outbound may be silent until the caller talks (a
 // broadcast has no hang time), and a key-up talks at once, with no BS activation
 static void test_rmo_granted(void)
@@ -2853,7 +2875,7 @@ static void test_rmo_drop_under_over(void)
 	CHECK(rpt_drops() == d0 + 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
-	CHECK(csbks_on_air() == 3);	// every wake-up try, none answered
+	CHECK(csbks_on_air() == DMR_CALL_WAKEUP_ATTEMPTS);	// every wake-up try, none answered
 	CHECK(air_of(DMR_BURST_VOICE) == v0 && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
 	dmr_call_ptt(false);
 	run_ms(600);
@@ -7437,6 +7459,7 @@ int main(void)
 	test_tx_done_wake();
 	test_tx_modem_stalled();
 	test_rmo_wakeup();
+	test_rmo_late_repeater();
 	test_rmo_granted();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
