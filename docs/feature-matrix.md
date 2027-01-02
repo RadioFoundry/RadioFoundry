@@ -104,6 +104,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_ars` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | off | not recorded |
 | `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `dmr_callsign_id` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | partial | pass | pass | partial | partial | not recorded |
 | `sfr` | not recorded | pass (seed) | pass (seed) | not recorded | ✕ | partial, needs re-run | ✕ | fail | not written | partial, needs re-run | not recorded |
 | `sfr_dualpath_rx` | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not written | not recorded | not recorded |
@@ -235,6 +236,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `DMR_IP_GATEWAY` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `ZONE_SHARE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ✕ | ● |
 | `DMR_UDP_COMPRESS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_CALLSIGN_ID` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NET_TCP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_KISS` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ○ | ● |
 | `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
@@ -386,6 +388,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | ARS registration | `DMR_ARS` | 1,300 | 1,576 |  |
 | LRRP location | `DMR_LRRP` | 2,496 | 2,044 |  |
 | Compressed UDP/IP headers on transmit (SAP 3) | `DMR_UDP_COMPRESS` | 752 | 756 | Auto: not for ports 4000-4099 or ETSI IP text |
+| The callsign in a CSBK after data and Tier III signaling | `DMR_CALLSIGN_ID` | — | 1,488 | Sent where the codeplug turns it on ([dmr-callsign-id.md](spec/dmr-callsign-id.md)). RAM: 24 B |
 | Zone and channel sharing: send a zone or a channel, import an offered one | `ZONE_SHARE` | 17,276 | 16,860 | Includes its screens and the import; about 4 KB of RAM. Received shares are offered by default, imported only when the user says so ([zone-share.md](spec/zone-share.md)). |
 | Single frequency repeater: MMDVM SFR, and the standalone SFR (experimental) with dual-path RX and the CW ID | `SFR` | 13,664 | — | MD-380: HR_C5000 lacks what the SFR glue uses |
 | APRS: AFSK positions, status, messages; DMR positions; KISS TNC | `APRS` | 32,600 | 19,768 | Includes APRS receive, KISS over TCP and APRS-IS where built. MD-380: AFSK TX needs the tone path (not written), DMR positions work |

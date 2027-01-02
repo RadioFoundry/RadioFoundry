@@ -32,7 +32,7 @@ The type's block:
 | 1 | 2 | NET |
 | 3 | 1 | Category: 1 A, 2 B |
 | 4 | 1 | Color code, 0-15 |
-| 5 | 2 | Options: 0x0002 follow all-calls, 0x0004 follow emergency calls on any talkgroup, 0x0008 follow every talkgroup's grant, 0x0010 learn the system code from the air (listen only, below), 0x0020 follow private calls, 0x0040 register with the talkgroups, 0x0080 accept Ambient Listening, 0x0100 accept a kill, 0x0200 no roaming, 0x0400 accept a stun, 0x1000 off-net IP through the system's IP gateway. 0x0001 and 0x0800 are reserved (written 0, kept): listen only and authentication are the header's flags |
+| 5 | 2 | Options: 0x0002 follow all-calls, 0x0004 follow emergency calls on any talkgroup, 0x0008 follow every talkgroup's grant, 0x0010 learn the system code from the air (listen only, below), 0x0020 follow private calls, 0x0040 register with the talkgroups, 0x0080 accept Ambient Listening, 0x0100 accept a kill, 0x0200 no roaming, 0x0400 accept a stun, 0x1000 off-net IP through the system's IP gateway, 0x2000 send the callsign ID, 0x4000 don't send it (neither or both: as the system looks, [dmr-callsign-id.md](dmr-callsign-id.md) 3). 0x0001 and 0x0800 are reserved (written 0, kept): listen only and authentication are the header's flags |
 | 7 | 1 | Fallback hold time in seconds, 0 = 30 |
 | 8 | 4 | Fixed plan: MS transmit Hz of the first channel, 0 = no fixed plan |
 | 12 | 2 | Fixed plan: the first channel's LCN |

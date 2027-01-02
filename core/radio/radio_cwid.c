@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The standalone SFR repeater's CW ID schedule (radio_cwid.h, docs/spec/sfr.md 4, CW ID)
 #include "config.h"
-#if CONFIG_SFR	// the whole file
 #include "radio/radio_cwid.h"
+
+#if CONFIG_SFR
 
 uint32_t radio_cwid_interval_ms(uint8_t code)
 {
@@ -31,6 +32,9 @@ void radio_cwid_sent(radio_cwid_t *c, uint32_t now_ms)
 	c->last_id_ms = now_ms;
 }
 
+#endif	// CONFIG_SFR
+
+#if CONFIG_SFR || CONFIG_DMR_CALLSIGN_ID	// the CW ID, the callsign ID
 // The end of the name's first word: a space, an SSID ('-') or a suffix ('/')
 static bool word_end(char ch)
 {
@@ -73,4 +77,4 @@ uint8_t radio_cwid_callsign(const char *name, char *out, uint8_t cap)
 	return n;
 }
 
-#endif	// CONFIG_SFR
+#endif

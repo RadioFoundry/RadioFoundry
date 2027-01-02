@@ -9,6 +9,7 @@
 #include <string.h>
 #include "dmr/trunk/t3_ms.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/dmrCallsignId.h"
 
 static int failures;
 static int checks;
@@ -4424,8 +4425,207 @@ static void test_bad_crc_registered(void)
 	CHECK(ms.unverified, "the MBC's header failed: unverified");
 }
 
+// ---- The callsign ID (docs/spec/dmr-callsign-id.md) ----
+
+static void csid_pdu(uint8_t d[T3_CSBK_BYTES])
+{
+	CHECK(dmrCsidBuild("W1AW", d), "a callsign's CSBK");
+	t3_crc_append(d, T3_CRC_MASK_CSBK);
+}
+
+static int csid_sent(void)
+{
+	int n = 0;
+	for (int i = 0; i < nsent; i++) {
+		CHECK(sent_act[i].id == dmrCsidIs(sent_act[i].burst), "the action says what it is");
+		n += sent_act[i].id;
+	}
+	return n;
+}
+
+static void test_csid_format(void)
+{
+	uint8_t d[T3_CSBK_BYTES];
+	char call[DMR_CSID_LEN + 1];
+	csid_pdu(d);
+	static const uint8_t want[10] = { 0x8A, 0xCA, 0x01, 'W', '1', 'A', 'W', 0, 0, 0 };
+	CHECK(memcmp(d, want, sizeof(want)) == 0 && t3_crc_ok(d, T3_CRC_MASK_CSBK), "the published layout");
+	CHECK(dmrCsidParse(d, call) && strcmp(call, "W1AW") == 0, "read back");
+	CHECK(dmrCsidBuild("VE3ABCD", d) && dmrCsidParse(d, call) && strcmp(call, "VE3ABCD") == 0, "7 characters fit");
+	CHECK(!dmrCsidBuild("", d) && !dmrCsidBuild("VE3ABCDE", d) && !dmrCsidBuild("N0CALL", d) &&
+	      !dmrCsidBuild("NOCALL", d), "no callsign, too long, or a placeholder: none");
+	csid_pdu(d);
+	d[2] = 2;
+	CHECK(dmrCsidIs(d) && !dmrCsidParse(d, call), "another content is ours, but no callsign");
+	csid_pdu(d);
+	d[5] = 0x07;
+	CHECK(!dmrCsidParse(d, call), "not letters and digits");
+	d[1] = 0;
+	CHECK(!dmrCsidIs(d), "another feature set");
+
+	dmrCsid_t s = { 0 };
+	CHECK(!s.owed, "an idle radio owes nothing");
+	dmrCsidTx(&s, 1, 5000);
+	CHECK(s.owed, "the first transmission");
+	dmrCsidSent(&s, 1, 6000);
+	dmrCsidTx(&s, 1, 6000 + DMR_CSID_PERIOD_MS - 1);
+	CHECK(!s.owed, "within 10 minutes of the last");
+	dmrCsidTx(&s, 1, 6000 + DMR_CSID_PERIOD_MS);
+	CHECK(s.owed, "10 minutes on");
+	dmrCsidSent(&s, 1, 700000);
+	dmrCsidTx(&s, 2, 700100);
+	CHECK(s.owed, "another channel hasn't heard it");
+}
+
+// After a registration: the registration goes and is answered as without it, then one ID in the next free slot
+static void test_csid_after_registration(void)
+{
+	t3_ms_t ms;
+	uint8_t d[T3_CSBK_BYTES];
+	csid_pdu(d);
+	setup(T3_OPT_PRIVATE, true);
+	camp(&ms);
+	t3_ms_callsign_id(&ms, d);
+	frames(&ms, 2);
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND, "the registration goes first, sent %d", nsent);
+	frames(&ms, 3);
+	CHECK(nsent == 1 && ms.ax.state == T3_AX_WAIT_RESP, "nothing in its answer window");
+	t3_csbk_t w = ack(T3_OP_C_ACKD, T3_RC_WAIT, OWN, T3_ID_REGI);
+	rx(&ms, 1, &w);
+	frames(&ms, 10);
+	CHECK(nsent == 1, "nor while the TSCC asks it to wait");
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(ms.reg == T3_REG_OK, "registered");
+	uint32_t t0 = T;
+	frame(&ms);
+	CHECK(csid_sent() == 1 && nsent == 2 && sent_ms[1] - t0 <= 60u && sent_act[1].slot == 1 && !sent_act[1].payload,
+	      "the ID in the next frame, on the TSCC's slot");
+	t3_ms_sent(&ms, T, true);
+	frames(&ms, 100);
+	CHECK(nsent == 2 && ms.reg == T3_REG_OK, "once");
+}
+
+// The slot is chosen as for a random access: the AT bit, the Aloha's Mask, an Aloha heard. A dropped one goes again
+static void test_csid_slot(void)
+{
+	t3_ms_t ms;
+	uint8_t d[T3_CSBK_BYTES];
+	csid_pdu(d);
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	at_busy = true;
+	t3_ms_callsign_id(&ms, d);
+	frames(&ms, 60);
+	CHECK(nsent == 0, "a slot the TSCC has withdrawn or keeps for an answer: none");
+	at_busy = false;
+	at_known = false;
+	frames(&ms, 60);
+	CHECK(nsent == 0, "AT not read: none");
+	at_known = true;
+	al.mask = 24;
+	al.ms = OWN + 1u;
+	frames(&ms, 60);
+	CHECK(nsent == 0, "the Mask names another radio: none");
+	al.mask = 0;
+	al.ms = 0;
+	for (int i = 0; i < 12 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(csid_sent() == 1 && nsent == 1, "a free slot: sent");
+	t3_ms_callsign_id(&ms, d);	// still owed to the caller, which has no report yet
+	frames(&ms, 3);
+	CHECK(nsent == 1, "not twice");
+	// A call asked for while the ID is on its way waits for it, so the two never meet
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "a call request");
+	T += 30;
+	t3_ms_slot(&ms, T, 1, true, false);
+	poll_all(&ms);
+	CHECK(nsent == 1, "held while the ID is with the radio");
+	t3_ms_sent(&ms, T, false);	// dropped
+	frames(&ms, 2);
+	CHECK(nsent == 2 && sent[1].op == T3_OP_C_RAND && csid_sent() == 1, "then the request, not the ID");
+	t3_ms_sent(&ms, T, true);
+	t3_csbk_t no = ack(T3_OP_C_ACKD, T3_RC_SYS_BUSY, OWN, TG_A);
+	rx(&ms, 1, &no);
+	CHECK(ms.ax.state == T3_AX_IDLE, "refused, state %d", ms.ax.state);
+	frames(&ms, 12);
+	CHECK(csid_sent() == 2, "the dropped ID goes again");
+	t3_ms_sent(&ms, T, true);
+	t3_ms_callsign_id(&ms, d);
+	t3_ms_callsign_id(&ms, NULL);
+	int n = nsent;
+	frames(&ms, 60);
+	CHECK(nsent == n, "no longer owed: none");
+}
+
+// Nobody answers the registration: the ID goes on that TSCC all the same, before the hunt leaves it
+static void test_csid_no_answer(void)
+{
+	t3_ms_t ms;
+	uint8_t d[T3_CSBK_BYTES];
+	csid_pdu(d);
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = TSCC_LCN + 1u, .rx_hz = RX(TSCC_LCN + 1u),
+				    .tx_hz = RX(TSCC_LCN + 1u) + 5000000u, .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	camp(&ms);
+	t3_ms_callsign_id(&ms, d);
+	for (int i = 0; i < 400 && ms.ax.result == T3_RES_PENDING; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == T3_NRAND_NR + 1 && csid_sent() == 1 && sent_act[nsent - 1].id, "every try, then the ID: %d", nsent);
+	CHECK(ms.ax.result == T3_RES_NO_ANSWER && ms.state == T3_HUNT && tuned.chan.rx_hz == cfg.ctrl[1].rx_hz,
+	      "and the hunt goes on as without it");
+}
+
+// Listen only: never. Heard from other radios: no sign of another system while hunting, no life for a followed call
+static void test_csid_receive(void)
+{
+	t3_ms_t ms;
+	uint8_t d[T3_CSBK_BYTES], fid;
+	csid_pdu(d);
+	setup(T3_OPT_PRIVATE | T3_OPT_LISTEN_ONLY, true);
+	camp(&ms);
+	t3_ms_callsign_id(&ms, d);
+	frames(&ms, 60);
+	CHECK(nsent == 0, "listen only: none");
+
+	setup(T3_OPT_PRIVATE, false);
+	aloha_on = false;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	T += T3_SETTLE_MS;
+	for (int i = 0; i < 4; i++) {
+		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+	}
+	CHECK(!t3_ms_other_fid(&ms, T, &fid), "no other kind of system");
+	d[1] = 0x68;
+	t3_crc_append(d, T3_CRC_MASK_CSBK);
+	t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+	t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+	CHECK(t3_ms_other_fid(&ms, T, &fid) && fid == 0x68, "a manufacturer's still is one");
+
+	csid_pdu(d);
+	setup(T3_OPT_PRIVATE, false);
+	camp(&ms);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 2, 2, TG_A, CALLER);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "following");
+	T += T3_SETTLE_MS;
+	uint32_t act = ms.last_act_ms;
+	T += 100;
+	t3_ms_rx(&ms, T, 2, T3_DT_CSBK, CC, d);
+	CHECK(ms.last_act_ms == act, "not the call's activity");
+}
+
 int main(void)
 {
+	test_csid_format();
+	test_csid_after_registration();
+	test_csid_slot();
+	test_csid_no_answer();
+	test_csid_receive();
 	test_register();
 	test_access_slot_learned();
 	test_bad_crc_registered();

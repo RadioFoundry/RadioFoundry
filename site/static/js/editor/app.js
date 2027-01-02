@@ -450,7 +450,7 @@ function radioTab() {
 	// a number kept as a key of the settings area (kv.js KEYS): the row gives its range, empty is an absent key
 	const areaKey = (name) => (v) => parseAreaKey(KEYS.find((row) => row.name === name), v, t);
 	// a bool kept as a key of the settings area: Not set (an absent key, the radio keeps its own), On or Off
-	const onOff = (key, label) => {
+	const onOff = (key, label, help = t("editor.general.tone_help")) => {
 		const sel = h("select", { id: "g-" + key },
 			h("option", { value: "" }, t("editor.general.not_set")),
 			h("option", { value: "1" }, t("editor.general.on")),
@@ -459,7 +459,7 @@ function radioTab() {
 		sel.addEventListener("change", () => change(t("editor.undo.edit"),
 			() => (S.model.general = { ...S.model.general, [key]: sel.value === "" ? null : sel.value === "1" })));
 		return h("div", { class: "form-row" }, h("label", { for: "g-" + key }, label), sel,
-			h("span", { class: "small muted" }, t("editor.general.tone_help")));
+			h("span", { class: "small muted" }, help));
 	};
 	// a signaling tone record of the settings area (kv.js RECORD_KEYS, codeplug-settings.md 3.3): Not set, or Set with the
 	// outputs and the ten steps. A value out of range is the Problems tab's to say
@@ -523,6 +523,7 @@ function radioTab() {
 		h("div", { class: "form-grid ed-radio-form" },
 			field("dmrId", t("editor.general.dmr_id"), 8, t("editor.general.dmr_id_help"), num(0, 0xFFFFFF)),
 			field("radioName", t("editor.general.radio_name"), LIMITS.radioName, t("editor.general.radio_name_help"), text(LIMITS.radioName)),
+			onOff("callsignId", t("editor.general.callsign_id"), t("editor.general.callsign_id_help")),
 			field("bootLine1", t("editor.general.boot1"), LIMITS.bootText, null, text(LIMITS.bootText)),
 			field("bootLine2", t("editor.general.boot2"), LIMITS.bootText, null, text(LIMITS.bootText)),
 			field("groupHang", t("editor.general.group_hang"), 3, t("editor.general.hang_help"), num(0, 255)),

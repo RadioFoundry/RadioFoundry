@@ -26,6 +26,7 @@ areas and says nothing about menus, screens or keys: the UI is designed in `docs
 | Basic Privacy | `DMR_PRIVACY` | [dmr-voice.md](dmr-voice.md) |
 | AES-256 voice (PI header, per-channel traffic keys) | `DMR_AES` | [dmr-voice.md](dmr-voice.md) 5.1 |
 | Text messages, call alert, radio check, ARS, LRRP, confirmed data, compressed headers | `DMR_SMS`, `DMR_SIGNALING`, `DMR_ARS`, `DMR_LRRP`, `DMR_UDP_COMPRESS` | [dmr-data.md](dmr-data.md) |
+| The callsign in a CSBK after data and trunked signaling | `DMR_CALLSIGN_ID` | [dmr-callsign-id.md](dmr-callsign-id.md) |
 | Emergency alarm, emergency call, hot mic | `DMR_EMERGENCY` | [dmr-emergency.md](dmr-emergency.md) |
 | Repeater roaming by position | `DMR_ROAMING` | [dmr-roaming.md](dmr-roaming.md) |
 | ETSI GPS information | `DMR_GPS` | [dmr-data.md](dmr-data.md) |

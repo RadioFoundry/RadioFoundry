@@ -20,13 +20,17 @@ export const OPTS = {
 	registerTalkgroups: 0x0040, acceptAls: 0x0080, acceptKill: 0x0100, noRoaming: 0x0200, acceptStun: 0x0400,
 	ipGateway: 0x1000,
 };
-const OPT_MASK = Object.values(OPTS).reduce((a, b) => a | b, 0);
+// The callsign ID (docs/spec/dmr-callsign-id.md 3): two bits, neither of them for no choice stored, which the radio
+// takes as on for a system that matches the recommended ham one and off for any other
+const CALLSIGN_ID = { auto: 0, always: 0x2000, never: 0x4000 };
+const callsignIdOf = (opts) => Object.keys(CALLSIGN_ID).find((k) => CALLSIGN_ID[k] === (opts & 0x6000)) ?? "auto";
+const OPT_MASK = Object.values(OPTS).reduce((a, b) => a | b, 0x6000);
 
 export function newT3System() {
 	return {
 		model: 0, net: 0, category: "a", colorCode: 1, ...Object.fromEntries(Object.keys(OPTS).map((k) => [k, k === "privateCalls"])),
 		fallbackHold: 0, planBaseHz: 0, planFirstLcn: 0, planSep: 0, planTxLow: false, planNoLearn: false, planSplitHz: 0,
-		leaveDbm: 0, powerSave: 0, sites: [],
+		leaveDbm: 0, powerSave: 0, callsignId: "auto", sites: [],
 	};
 }
 
@@ -36,7 +40,7 @@ function decodeBlock(v) {
 		model: u8(v, 0) & 3, net: u16(v, 1), category: u8(v, 3) === 2 ? "b" : "a", colorCode: u8(v, 4) & 0x0F,
 		fallbackHold: u8(v, 7), planBaseHz: u32(v, 8), planFirstLcn: u16(v, 12), planSep: u8(v, 14) & 7,
 		planTxLow: (u8(v, 15) & 1) !== 0, planNoLearn: (u8(v, 15) & 2) !== 0, planSplitHz: u32(v, 16), leaveDbm: s8(v, 20),
-		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, sites: [],
+		powerSave: u8(v, 21) <= 7 ? u8(v, 21) : 0, callsignId: callsignIdOf(opts), sites: [],
 	};
 	for (const [k, bit] of Object.entries(OPTS)) s[k] = (opts & bit) !== 0;
 	for (let i = 0; i < Math.min(u8(v, 22), T3_SITES); i++) s.sites.push(u16(v, 23 + 2 * i));
@@ -49,7 +53,7 @@ function encodeBlock(s, prev) {
 	put16(v, 1, s.net);
 	v[3] = s.category === "b" ? 2 : 1;
 	v[4] = s.colorCode & 0x0F;
-	put16(v, 5, (u16(v, 5) & ~OPT_MASK) | Object.entries(OPTS).reduce((a, [k, bit]) => a | (s[k] ? bit : 0), 0));
+	put16(v, 5, (u16(v, 5) & ~OPT_MASK) | Object.entries(OPTS).reduce((a, [k, bit]) => a | (s[k] ? bit : 0), CALLSIGN_ID[s.callsignId] ?? 0));
 	v[7] = s.fallbackHold & 0xFF;
 	put32(v, 8, s.planBaseHz || 0);
 	put16(v, 12, s.planFirstLcn || 0);
@@ -102,7 +106,7 @@ export const t3System = {
 	ham: {
 		name: "Ham Tier III",
 		tx: true,
-		fields: () => ({ ...newT3System(), model: HAM_T3.model, net: HAM_T3.net, category: HAM_T3.category, colorCode: HAM_T3.colorCode, registerTalkgroups: true }),
+		fields: () => ({ ...newT3System(), model: HAM_T3.model, net: HAM_T3.net, category: HAM_T3.category, colorCode: HAM_T3.colorCode, registerTalkgroups: true, callsignId: "always" }),
 		// nothing per site is filled in: the frequencies and the site number come from the site's operator
 		note: "editor.t3.ham_note",
 		asks: [{ key: "site", label: "editor.t3.ham_site", type: "int", min: 0, max: HAM_T3.siteMax, required: true, help: "editor.t3.ham_site_help" }],
@@ -133,6 +137,7 @@ export const t3System = {
 		...optionFields("identity"),
 		...optionFields("radio"),
 		{ key: "powerSave", label: "editor.t3.power_save", type: "select", options: () => [...Array(8).keys()].map((n) => [n, n ? `1:${2 ** n}` : "editor.general.off"]), section: "radio", help: "editor.t3.power_save_help" },
+		{ key: "callsignId", label: "editor.t3.callsign_id", type: "select", options: () => Object.keys(CALLSIGN_ID).map((k) => [k, `editor.t3.callsign_id_${k}`]), section: "radio", help: "editor.t3.callsign_id_help" },
 		...optionFields("calls"),
 		{ key: "sites", label: "editor.t3.sites", help: "editor.t3.sites_help", type: "list", min: 0, max: (s) => siteMax(s.model), count: T3_SITES, section: "roaming" },
 		...optionFields("roaming"),

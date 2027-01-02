@@ -559,8 +559,56 @@ static void test_debuglink(void)
 	CHECK(cpkv(9, ENTRY(0), 0, NULL, 0, out) == 1 && out[0] == DL_ST_BAD_ARG);
 }
 
+// The callsign ID (docs/spec/dmr-callsign-id.md 3): a stored choice wins; without one, on for a system set up as the
+// recommended ham one in every value that fixes it, and off for any other
+static bool csid(uint8_t flags, uint16_t opts, int at, uint8_t val, uint32_t rx, uint32_t tx)
+{
+	radio_t3_setup_t s;
+	uint8_t v[SYS_LEN];
+	fresh();
+	sys_rec(v, "Ham", flags, opts, 0, 0);
+	v[BLOCK] = 3;			// huge, NET 1, category A, color code 1
+	put16(&v[BLOCK + 1], 1);
+	v[BLOCK + 3] = T3_PAR_A;
+	v[BLOCK + 4] = 1;
+	if (at >= 0) {
+		v[BLOCK + at] = val;
+	}
+	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	chan(ENTRY(1), 0, true, 21, 442012500, 447012500);
+	chan(ENTRY(2), 0, true, 25, rx, tx);
+	CHECK(radio_t3_load(0, &s) || (flags & NEEDS_KEY) != 0);
+	CHECK((s.cfg.opts & 0x6000u) == 0);	// the radio core's, never the engine's
+	return s.callsign_id;
+}
+
+static void test_callsign_id(void)
+{
+	const uint16_t ham = T3_OPT_PRIVATE | T3_OPT_REG_TG, on = 0x2000, off = 0x4000;
+	const uint32_t rx = 443012500, tx = 448012500;
+	CHECK(csid(TX, ham | on, -1, 0, rx, tx));		// the editor's template
+	CHECK(csid(TX, ham, -1, 0, rx, tx));			// a record from before the setting
+	CHECK(csid(TX, ham | on | off, -1, 0, rx, tx));		// not a choice: as none
+	CHECK(!csid(TX, ham | off, -1, 0, rx, tx));		// turned off
+	// Each value the recommendation fixes
+	CHECK(!csid(TX, ham, 0, 2, rx, tx));			// large
+	CHECK(!csid(TX, ham, 1, 2, rx, tx));			// NET 2
+	CHECK(!csid(TX, ham, 3, T3_PAR_B, rx, tx));
+	CHECK(!csid(TX, ham, 4, 2, rx, tx));			// color code 2
+	CHECK(!csid(TX, T3_OPT_PRIVATE, -1, 0, rx, tx));	// no talkgroup registration
+	CHECK(!csid(TX, ham | T3_OPT_LEARN_SYSCODE, -1, 0, rx, tx));
+	CHECK(!csid(0, ham, -1, 0, rx, tx));			// listen only
+	CHECK(!csid(TX | NEEDS_KEY, ham, -1, 0, rx, tx));
+	CHECK(!csid(TX, ham, -1, 0, 461012500, 466012500));	// a control channel outside the ham bands
+	CHECK(!csid(TX, ham, -1, 0, rx, 453012500));		// ... on its transmit side
+	// The user's own choice on any system
+	CHECK(csid(TX, on, 0, 1, 461012500, 466012500));
+	CHECK(sim_flash_violations() == 0);
+}
+
 int main(void)
 {
+	test_callsign_id();
 	test_load();
 #if CONFIG_DMR_TRUNK_SUPL
 	test_supl();

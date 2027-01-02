@@ -3042,6 +3042,126 @@ static void testPrivacy(void)
 }
 #endif
 
+// Our callsign after data on a conventional channel (docs/spec/dmr-callsign-id.md 2)
+static int callsignsSent(void)
+{
+	int n = 0;
+	for (int i = 0; i < sentCount; i++)
+	{
+		n += (sent[i].kind == 'C') && (sent[i].seq == DMR_CSID_OPCODE);
+	}
+	return n;
+}
+
+static void testCallsignId(void)
+{
+	uint8_t text[4] = { 1, 2, 3, 4 };
+	dmrDataSettings_t was = settings, set = settings;
+	uint32_t key = ch.channelKey;
+
+	reset();
+	csid = (dmrCsid_t){ 0 };
+	ch.callsign = "W1AW";
+	CHECK(!settings.callsignId);// off unless the codeplug turns it on
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	CHECK((sentCount == 1) && (callsignsSent() == 0));
+
+	set.callsignId = true;
+	dmrDataServiceSetSettings(&set);
+	runMainTask(20000);
+	CHECK(callsignsSent() == 0);// nothing sent since: an idle radio stays quiet
+
+	// One burst after the data, well-formed
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(CSID_QUIET_MS - 100);
+	CHECK(callsignsSent() == 0);
+	runMainTask(5000);
+	char call[DMR_CSID_LEN + 1];
+	CHECK((callsignsSent() == 1) && (sent[sentCount - 1].seq == DMR_CSID_OPCODE) && (lastTxCount == 1));
+	CHECK((lastTx[0].dataType == DMR_TYPE_CSBK) && dmrCsidParse(lastTx[0].payload, call) && (strcmp(call, "W1AW") == 0));
+	uint8_t crc[12];
+	memcpy(crc, lastTx[0].payload, 10);
+	dmr_crc16_append(crc, DMR_CRC_MASK_CSBK);
+	CHECK(memcmp(crc, lastTx[0].payload, sizeof(crc)) == 0);
+
+	// Once in 10 minutes; another channel hasn't heard it
+	sentCount = 0;
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	CHECK((sentCount == 1) && (callsignsSent() == 0));
+	millis += DMR_CSID_PERIOD_MS;
+	runMainTask(5000);
+	CHECK(sentCount == 1);
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	CHECK(callsignsSent() == 1);
+	ch.channelKey = key + 1;
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	CHECK(callsignsSent() == 2);
+
+	// A busy channel holds it; one the stack drops goes again later
+	csid = (dmrCsid_t){ 0 };
+	sentCount = 0;
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(500);
+	channelClear = false;
+	runMainTask(3000);
+	CHECK((sentCount == 1) && (callsignsSent() == 0));
+	channelClear = true;
+	runMainTask(15000);
+	CHECK(callsignsSent() == 1);
+
+	// Not a callsign, or a Tier III system, whose ID is its own: none
+	csid = (dmrCsid_t){ 0 };
+	sentCount = 0;
+	ch.callsign = NULL;
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	ch.callsign = "N0CALL";
+	runMainTask(5000);
+	CHECK(callsignsSent() == 0);
+	csid = (dmrCsid_t){ 0 };
+	ch.callsign = "W1AW";
+	ch.trunked = true;
+	CHECK(dmrDataServiceSendUDP(true, 9, 5000, 5000, text, sizeof(text)));
+	runMainTask(5000);
+	CHECK(callsignsSent() == 0);
+	ch.trunked = false;
+
+	// Confirmed data: never while a try waits for its ACK, only once the packet is over
+	uint8_t l4[16] = { 0x13, 0x88, 0x13, 0x88, 0, 16 };
+	set.ipConfirmed = DMR_IPC_ALL;
+	dmrDataServiceSetSettings(&set);
+	csid = (dmrCsid_t){ 0 };
+	sentCount = 0;
+	CHECK(dmrDataServiceSendIPDelivery(false, RADIO_A, DMR_IP_PROTO_UDP, l4, sizeof(l4), DMR_IPS_SETTINGS));
+	int waited = 0;
+	for (int i = 0; (i < 4000) && (callsignsSent() == 0); i++)
+	{
+		runMainTask(10);
+		waited += dmrDataServiceIpBusy() ? 1 : 0;
+		CHECK((callsignsSent() == 0) || !dmrDataServiceIpBusy());
+	}
+	CHECK((waited > 100) && (callsignsSent() == 1));
+
+	// An ID heard from another radio: no answer, no event
+	reset();
+	receiveCSBK(DMR_CSID_OPCODE, DMR_CSID_FID, 'W', 0x314157, 0);
+	runMainTask(3000);
+	CHECK(sentCount == 0);
+	for (int i = 0; i < 32; i++)
+	{
+		CHECK(events[i] == 0);
+	}
+
+	dmrDataServiceSetSettings(&was);
+	ch.callsign = NULL;
+	ch.channelKey = key;
+	reset();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -3082,6 +3202,7 @@ int main(void)
 	testNotForUsIsolation();
 	testPassthrough();
 	testTxGuard();
+	testCallsignId();
 	testChain();
 #if CONFIG_ZONE_SHARE
 	testZoneShareHook();

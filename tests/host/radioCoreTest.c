@@ -18216,6 +18216,15 @@ static void t3_reg_accept(void)
 	run(100);
 }
 
+static unsigned t3_csids(void)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		n += sim.air[i].kind == DMR_BURST_CSBK && dmrCsidIs(sim.air[i].payload);
+	}
+	return n;
+}
+
 // Site time until the radio asks to register (at most ms): the registration's target, 0 when none went
 static uint32_t t3_reg_within(uint32_t ms)
 {
@@ -18225,6 +18234,33 @@ static uint32_t t3_reg_within(uint32_t ms)
 		t3_site_run(60);
 	}
 	return t3_last_reg(&dst) ? dst : 0u;
+}
+
+// The callsign ID on a system that has it on (docs/spec/dmr-callsign-id.md): one after the registration, none while the
+// radio only listens, none without a callsign or with the setting off
+static void test_t3_callsign_id(void)
+{
+	char name0[sizeof(sm.radio_name)];
+	memcpy(name0, sm.radio_name, sizeof(name0));
+	for (int c = 0; c < 4; c++) {
+		static const char *const names[] = { "w1aw", "w1aw", "Base 1", "N0CALL" };
+		t3_cp_zone((uint16_t)(T3_OPT_PRIVATE | (c == 1 ? 0x4000u : 0x2000u)), 0, 0, NULL);
+		strcpy(sm.radio_name, names[c]);
+		memset(&sm.t3_csid, 0, sizeof(sm.t3_csid));
+		t3_site_reg = true;
+		req(RREQ_ZONE, 2);
+		CHECK(t3_reg_within(1500) != 0);
+		CHECK(t3_csids() == 0);
+		t3_reg_accept();
+		CHECK(radio_t3v.reg == T3_REG_OK);
+		t3_site_run(1200);
+		CHECK(t3_csids() == (c == 0 ? 1u : 0u));
+		t3_site_run(3000);
+		CHECK(t3_csids() == (c == 0 ? 1u : 0u) && radio_t3v.reg == T3_REG_OK);
+		t3_site_reg = false;
+		t3_cp_done();
+	}
+	memcpy(sm.radio_name, name0, sizeof(name0));
 }
 
 // A grant on the TSCC for talkgroup tg, on the carrier's TS2
@@ -20719,6 +20755,7 @@ int main(void)
 	test_t3_no_answer();
 	test_t3_stop_sending();
 	test_t3_send_refused();
+	test_t3_callsign_id();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();
 	test_t3_one_carrier();

@@ -4,6 +4,7 @@
 // type 1 and channel kind 1 of the generic layer (codeplug_records.h, codeplug_tag.h)
 #include <string.h>
 #include "radio/radio_trunk.h"
+#include "radio/radio_bands.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_records.h"
@@ -18,6 +19,10 @@ _Static_assert(RADIO_T3_SYSTEMS == CODEPLUG_SYSTEMS_RUN, "an imported system lan
 #define CP_OPTS		(T3_OPT_ALLCALL | T3_OPT_EMERGENCY_ANY | T3_OPT_MONITOR | T3_OPT_LEARN_SYSCODE | T3_OPT_PRIVATE | \
 			 T3_OPT_REG_TG | T3_OPT_ALS | T3_OPT_KILL | T3_OPT_NO_ROAM | T3_OPT_STUN)
 #define OPT_IP_GW	0x1000u		// off-net IP through the system's IP gateway (the radio core's, not the engine's)
+
+// The callsign ID (dmr-callsign-id.md 3): a stored choice, on or off. Neither bit (or both): as the system looks
+#define OPT_CSID_ON	0x2000u
+#define OPT_CSID_OFF	0x4000u
 
 // The type's block (1): the fields up to the site count, then the sites
 #define BLOCK_MIN	23u
@@ -67,10 +72,21 @@ static bool load_key(uint8_t n, t3_cfg_t *c)
 	return true;
 }
 
+// A system set up as the recommended ham one (docs/spec/ham-trunking.md 2): the callsign ID is on for one that stores
+// no choice, such as a record from before the setting. Every value the recommendation fixes must match, and
+// radio_t3_load checks the control channels' frequencies as well
+static bool ham_system(uint8_t flags, uint16_t opts, const t3_cfg_t *c, uint8_t cc)
+{
+	return CONFIG_DMR_CALLSIGN_ID && (flags & CODEPLUG_SYS_TX) != 0 && (flags & CODEPLUG_SYS_NEEDS_KEY) == 0 &&
+	       c->auth.model == T3_MODEL_HUGE && c->auth.net == 1u && c->auth.category == T3_PAR_A && cc == 1u && (opts & T3_OPT_REG_TG) != 0 &&
+	       (opts & T3_OPT_LEARN_SYSCODE) == 0;
+}
+
 // The system's record, key and data formats into s: whether its key needs are met, false when there is no usable
 // record. noinline: its buffers stay out of the frame the channel walk runs under (the startup task's deepest path)
-static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s, bool *key_ok)
+static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s, bool *key_ok, bool *csid_guess)
 {
+	uint16_t csid;
 	uint8_t v[CODEPLUG_SYS_HDR + BLOCK_LEN];
 	codeplug_system_t h;
 	radio_t3_reset(s);
@@ -89,6 +105,10 @@ static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s,
 	c->opts = (uint16_t)((opts & CP_OPTS) | ((h.flags & CODEPLUG_SYS_TX) != 0 ? 0u : T3_OPT_LISTEN_ONLY));
 	s->ip_gw = (opts & OPT_IP_GW) != 0;
 	s->allcall = (opts & T3_OPT_ALLCALL) != 0;
+	csid = (uint16_t)(opts & (OPT_CSID_ON | OPT_CSID_OFF));
+	s->callsign_id = csid == OPT_CSID_ON ||
+			 ((csid == 0 || csid == (OPT_CSID_ON | OPT_CSID_OFF)) && ham_system(h.flags, opts, c, s->cc));
+	*csid_guess = csid != OPT_CSID_ON && csid != OPT_CSID_OFF;
 	c->own_id = h.own_id <= CODEPLUG_DMR_ID_MAX ? h.own_id : 0;
 	s->fb_hold_s = v[7];
 	s->fb_chan = h.fb_chan;
@@ -172,11 +192,17 @@ static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool cha
 
 bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 {
-	bool key_ok;
-	if (!load_block(n, s, &key_ok)) {
+	bool key_ok, csid_guess;
+	if (!load_block(n, s, &key_ok, &csid_guess)) {
 		return false;
 	}
 	channels_load(n, 0, s, true);
+	for (uint8_t i = 0; CONFIG_DMR_CALLSIGN_ID && csid_guess && i < s->cfg.nctrl; i++) {
+		// The rest of the match: every control channel in an amateur band, both ways
+		if (!radio_amateur_band(s->cfg.ctrl[i].rx_hz) || !radio_amateur_band(s->cfg.ctrl[i].tx_hz)) {
+			s->callsign_id = false;
+		}
+	}
 	radio_t3_fix(s);
 	return s->cfg.nctrl > 0 && key_ok;
 }

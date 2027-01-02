@@ -3818,7 +3818,8 @@ static void data_save_settings(uint32_t now_ms)
 	    cur.callAlertAck == data_saved.callAlertAck && cur.lrrpReply == data_saved.lrrpReply &&
 	    cur.smsFormat == data_saved.smsFormat && cur.radioCheckEtsi == data_saved.radioCheckEtsi &&
 	    cur.udpCompress == data_saved.udpCompress && cur.ipConfirmed == data_saved.ipConfirmed &&
-	    cur.ipConfirmedTries == data_saved.ipConfirmedTries && cur.ipGatewayId == data_saved.ipGatewayId &&
+	    cur.ipConfirmedTries == data_saved.ipConfirmedTries && cur.callsignId == data_saved.callsignId &&
+	    cur.ipGatewayId == data_saved.ipGatewayId &&
 	    memcmp(cur.ipConfirmedRule, data_saved.ipConfirmedRule, sizeof(cur.ipConfirmedRule)) == 0) {
 		return;
 	}
@@ -3837,6 +3838,7 @@ static void data_save_settings(uint32_t now_ms)
 				 (cur.udpCompress == DMR_UDPC_OFF ? SETTINGS_DS_UDPC_OFF : 0) |
 				 (cur.udpCompress == DMR_UDPC_ALL ? SETTINGS_DS_UDPC_ALL : 0));
 	st->ds_ip_cnf = (uint8_t)((cur.ipConfirmedTries & 0x0F) | SETTINGS_DS_CHECK_SET |
+				  (cur.callsignId ? SETTINGS_DS_CALLSIGN_ID : 0u) |
 				  ((cur.ipConfirmed == DMR_IPC_OFF ? SETTINGS_DS_IPC_OFF :
 				    cur.ipConfirmed == DMR_IPC_ALL ? SETTINGS_DS_IPC_ALL : 0u) << SETTINGS_DS_IPC_SHIFT));
 	memcpy(st->ds_ip_rule, cur.ipConfirmedRule, sizeof(st->ds_ip_rule));
@@ -3999,6 +4001,7 @@ static void data_init(radio_sm_t *sm)
 				  DMR_IPC_RULES;
 		set.ipConfirmedTries = (st->ds_ip_cnf & 0x0F) ? (st->ds_ip_cnf & 0x0F) : DMR_IPC_TRIES_DEFAULT;
 		memcpy(set.ipConfirmedRule, st->ds_ip_rule, sizeof(set.ipConfirmedRule));
+		set.callsignId = (st->ds_ip_cnf & SETTINGS_DS_CALLSIGN_ID) != 0;	// 0, off, in a record from before it
 		set.ipGatewayId = st->ds_ip_gateway & 0xFFFFFFu;	// 0 in a record from before it (off)
 	}
 	// The settings store's copy as saved, then the keys over it: a key it doesn't hold yet (a factory reset leaves the
@@ -4030,6 +4033,10 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 		.rmo = sm->view.dmr.rmo,
 		.canTransmit = deny == TXDENY_NONE,
 	};
+#if CONFIG_DMR_CALLSIGN_ID
+	static char call[DMR_CSID_LEN + 1];	// the service keeps the pointer (radio task only)
+	c.callsign = radio_cwid_callsign(sm->radio_name, call, sizeof(call)) != 0 ? call : NULL;
+#endif
 	uint32_t h = 2166136261u;	// FNV-1a of what a registration is for
 	uint32_t vals[] = { ch->rx_hz, ch->tx_hz, sm->view.dmr.ts, sm->view.dmr.cc };
 #if CONFIG_DMR_TRUNK
@@ -4253,6 +4260,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		memcpy(sm->t3_send_burst[1 + i], a->blocks[i], T3_CSBK_BYTES);
 	}
 	sm->t3_send_udt = a->udt;
+	sm->t3_send_id = a->id;
 	sm->t3_send_n = (uint8_t)(1u + nb);
 	sm->t3_send_left = sm->t3_send_n;
 	dmr_data_source_t src = { .next = t3_send_next, .done = t3_send_done, .ctx = sm, .count = sm->t3_send_n,
@@ -5582,6 +5590,23 @@ static void t3_emergency_tick(uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+// The callsign ID (docs/spec/dmr-callsign-id.md): owed to the engine while one is due on a system that has it on and
+// the radio's name is a callsign. The engine sends nothing on a system that is listen only
+static void t3_callsign_id(radio_sm_t *sm)
+{
+	char call[DMR_CSID_LEN + 1];
+	uint8_t pdu[T3_CSBK_BYTES];
+	if (!t3s.callsign_id || !sm->t3_csid.owed || radio_cwid_callsign(sm->radio_name, call, sizeof(call)) == 0 ||
+	    !dmrCsidBuild(call, pdu)) {
+		t3_ms_callsign_id(&t3m, NULL);
+		return;
+	}
+	t3_crc_append(pdu, T3_CRC_MASK_CSBK);
+	t3_ms_callsign_id(&t3m, pdu);
+}
+#endif
+
 // Each radio tick while a system is selected: the slots since the last tick, then the engine's actions
 #if CONFIG_DMR_TRUNK_TX
 // Whole seconds left in the window, rounded up; 0 once it ran out (held while PTT's request is out)
@@ -5748,8 +5773,20 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// answer window runs from here
 	if (sm->t3_sent_report != 0) {
 		t3_ms_sent(&t3m, now_ms, sm->t3_sent_report == 1u);
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+		if (sm->t3_sent_report == 1u && sm->t3_send_id) {
+			dmrCsidSent(&sm->t3_csid, t3m.tscc.rx_hz, now_ms);
+		} else if (sm->t3_sent_report == 1u && t3s.callsign_id) {
+			dmrCsidTx(&sm->t3_csid, t3m.tscc.rx_hz, now_ms);
+		}
+#endif
 		sm->t3_sent_report = 0;
 	}
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+	if (!sm->t3_sending) {
+		t3_callsign_id(sm);
+	}
+#endif
 	// The CACH short LC (C_SYS_Parms): the system's identity check and the Common_Slot_Counter power save counts by
 	uint32_t slc, slc_bad;
 	uint32_t slc_n = dmr_call_short_lc(&slc, &slc_bad);

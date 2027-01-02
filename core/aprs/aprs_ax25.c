@@ -11,6 +11,7 @@
 #include "aprs/hdlc.h"
 #include "aprs/kiss.h"
 #include "board.h"
+#include "radio/radio_bands.h"
 #if CONFIG_APRS_RX
 #include "usbaudio/audio_mux.h"
 #endif
@@ -65,8 +66,7 @@ uint32_t aprs_cfg_freq(const aprs_cfg_t *c)
 
 bool aprs_amateur_hz(uint32_t hz)
 {
-	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
-	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
+	return radio_amateur_band(hz);
 }
 
 static bool call_ok(const char *call, size_t max)

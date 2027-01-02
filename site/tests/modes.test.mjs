@@ -865,6 +865,22 @@ test("Tier III: follow every talk group and learning the system are option bits 
 	assert.ok(fields.some(([k, sec]) => k === "learnSystem" && sec === "identity"));
 });
 
+test("Tier III callsign ID: automatic without a stored choice, on and off each a bit, the other bits kept", () => {
+	const f = t3System.newFields();
+	assert.equal(f.callsignId, "auto");
+	const word = (v) => v[5] | (v[6] << 8);
+	const old = t3System.encode(f, null);
+	assert.equal(word(old) & 0x6000, 0, "a record without a choice is as before the setting");
+	for (const [id, bits] of [["auto", 0], ["always", 0x2000], ["never", 0x4000]]) {
+		const v = t3System.encode({ ...f, callsignId: id }, t3System.encode({ ...f, callsignId: "always" }, null));
+		assert.equal(word(v) & 0x6000, bits);
+		assert.equal(t3System.decode(v).callsignId, id);
+	}
+	old[6] |= 0x68;		// both bits, and a reserved one
+	assert.equal(t3System.decode(old).callsignId, "auto");
+	assert.equal(word(t3System.encode({ ...t3System.decode(old), callsignId: "never" }, old)) & 0x6800, 0x4800);
+});
+
 // --- The recommended ham systems (docs/spec/ham-trunking.md) ---
 
 import { newHamSystem } from "../static/js/codeplug/channelmodes.js";
@@ -878,6 +894,7 @@ test("recommended ham systems: Tier III Huge NET 1 and P25 WACN 32350, transmit 
 	assert.deepEqual([t3.tx, t3.needsKey, t3.secret, t3.ownId], [true, false, null, 0]);
 	assert.deepEqual([t3.fields.model, t3.fields.net, t3.fields.category, t3.fields.colorCode, t3.fields.registerTalkgroups, t3.fields.learnSystem, t3.fields.sites],
 		[3, 1, "a", 1, true, false, []]);
+	assert.equal(t3.fields.callsignId, "always");
 	assert.deepEqual(t3.entries.map((e) => [e.cls, e.control, e.chan, e.rxHz, e.txHz, e.cc]), [[0, true, 21, 442012500, 447012500, null]]);
 	// four carriers a site, every site's numbers its own, all within the LCN range
 	assert.equal(HAM_T3.lcn(HAM_T3.siteMax, 4), 4092);
