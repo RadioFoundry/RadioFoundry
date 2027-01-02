@@ -79,10 +79,11 @@ static void edge(pa_t *p, bool level)
 	step(p, pa_gate_edge(&p->ph, p->keyed, level), true);
 }
 
-// The radio glue's disarm: the flag first, then the PA off
+// The radio glue's disarm: guard flag, phase reset and the PA off
 static void disarm(pa_t *p)
 {
 	p->keyed = false;
+	p->ph = PA_IDLE;
 	apply(p, PA_GATE_OFF);
 }
 
@@ -210,7 +211,8 @@ int main(void)
 	edge(&p, false);					// a pulse with no burst: PA_IDLE, done at once
 	CHECK(pa_gate_edges_done(2, p.ph, p.burst) == 2);
 
-	// Ended during the on delay, and during the off delay
+	// Ended during the on delay, and during the off delay and tail: disarming resets phase to PA_IDLE so
+	// pa_gate_edges_done() does not keep under-counting by 1 while disarmed
 	p = (pa_t){ .keyed = true };
 	edge(&p, true);
 	disarm(&p);
@@ -219,7 +221,21 @@ int main(void)
 	edge(&p, true);
 	run_to(&p, PA_ON_DELAY_US);
 	edge(&p, false);
+	CHECK(p.ph == PA_FALLING && !p.burst);
+	CHECK(pa_gate_edges_done(2, p.ph, p.burst) == 1);
 	disarm(&p);
+	CHECK(p.ph == PA_IDLE && pa_gate_edges_done(2, p.ph, p.burst) == 2);
+	CHECK(pa_gate_timer(&p.ph, p.keyed).act == PA_GATE_OFF);
+	CHECK(off(&p));
+	p = (pa_t){ .keyed = true };
+	edge(&p, true);
+	run_to(&p, PA_ON_DELAY_US);
+	edge(&p, false);
+	run_to(&p, p.now + PA_OFF_DELAY_US);
+	CHECK(p.ph == PA_TAIL && !p.burst);
+	CHECK(pa_gate_edges_done(2, p.ph, p.burst) == 1);
+	disarm(&p);
+	CHECK(p.ph == PA_IDLE && pa_gate_edges_done(2, p.ph, p.burst) == 2);
 	CHECK(pa_gate_timer(&p.ph, p.keyed).act == PA_GATE_OFF);
 	CHECK(off(&p));
 
