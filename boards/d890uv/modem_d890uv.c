@@ -72,9 +72,9 @@ static sct_spi_t link;	// its bus and lines from pins (d890uv_modem_init)
 #define SETUP_CODEC		4	// the internal codec
 #define SETUP_VOCODER		4
 static const uint8_t spk_gain[2] = { 0x1F, 0x40 };
-// The DMR vocoder's microphone gain (Q4.11, 2048 = 0 dB): +22.8 dB puts DMR speech within 4 dB of FM's level; at
-// +3.3 dB it was 22 dB under FM
-static const uint8_t mic_gain[2] = { 0x6E, 0x8C };
+// The DMR vocoder's microphone gain (Q4.11, 2048 = 0 dB), after the PGA (MIC_GAIN_DMR): the two together, +29.3 dB,
+// put DMR speech within 4 dB of FM's level; 3.3 dB here left it 22 dB under FM
+static const uint8_t mic_gain[2] = { 0x49, 0xE2 };
 static const uint8_t voc_analog = 0x10, voc_dmr = 0x0C;
 // The internal codec's registers (reg, value): its input path before the vocoder starts, its levels after the gains
 static const uint8_t codec_before[][2] = { { 0x0B, 0x02 }, { 0x0B, 0x82 }, { 0x11, 0x00 } };
@@ -82,8 +82,9 @@ static const uint8_t codec_before[][2] = { { 0x0B, 0x02 }, { 0x0B, 0x82 }, { 0x1
 // The digital modes' level and FM's (d890uv_modem_fm_tx), each moved by the Mic gain setting (d890uv_modem_mic_gain)
 #define CODEC_MIC_GAIN	0x10u
 // At Mic gain 5, nominal speech (ITU-T P.64, 89 dB SPL at 25 mm): digital modes -19 dBov active, peaks -6 dBFS;
-// FM peaks (99 %) at 66 % of 2.5 kHz, so louder talkers reach the limiter, not clipping
-#define MIC_GAIN_DMR	0x0Du
+// FM peaks (99 %) at 66 % of 2.5 kHz, so louder talkers reach the limiter, not clipping. The digital modes' code is
+// 20 above the bottom, so Mic gain 0 (-10 dB) is still a step below 1, not the PGA's floor
+#define MIC_GAIN_DMR	0x14u
 #define MIC_GAIN_FM	0x17u
 #define MIC_CODE_MAX	0x2Du	// +22.5 dB, the PGA's top
 static const uint8_t codec_after[][2] = { { 0x08, 0x00 }, { 0x09, 0x00 }, { 0x11, 0x00 }, { 0x08, 0x00 }, { 0x0F, 0x90 },
