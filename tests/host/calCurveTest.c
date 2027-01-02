@@ -4,6 +4,7 @@
 // even-grid form, and equality with the per-board interpolators it replaced (the MD-380's and the DM-1701's, kept
 // here as references)
 #include <stdio.h>
+#include <string.h>
 #include "radio/cal_curve.h"
 
 static int failures;
@@ -148,12 +149,37 @@ static void test_grid_points(void)
 	CHECK(cal_curve_grid_points(100, 0, 3, 130, CAL_CURVE_EXTEND, &lo) == 1 && lo == 0);
 }
 
+// The UV380 family's table helpers: BCD band ends, halving points, the even points' means
+static void test_family_helpers(void)
+{
+	CHECK(cal_bcd16((const uint8_t[]){ 0x00, 0x40 }) == 4000 && cal_bcd16((const uint8_t[]){ 0x99, 0x46 }) == 4699);
+	CHECK(cal_bcd16((const uint8_t[]){ 0xFF, 0xFF }) == 0 && cal_bcd16((const uint8_t[]){ 0x0A, 0x40 }) == 0);
+	uint32_t lo = 0, hi = 0;
+	CHECK(cal_band_ends((const uint8_t[]){ 0x00, 0x40 }, (const uint8_t[]){ 0x99, 0x46 }, 3900, 4900, &lo, &hi));
+	CHECK(lo == 4000 && hi == 4699);
+	CHECK(!cal_band_ends((const uint8_t[]){ 0x00, 0x40 }, (const uint8_t[]){ 0xFF, 0xFF }, 3900, 4900, &lo, &hi));
+	CHECK(!cal_band_ends((const uint8_t[]){ 0x99, 0x46 }, (const uint8_t[]){ 0x00, 0x40 }, 3900, 4900, &lo, &hi));	// descending
+	CHECK(!cal_band_ends((const uint8_t[]){ 0x00, 0x20 }, (const uint8_t[]){ 0x99, 0x46 }, 3900, 4900, &lo, &hi));	// out of range
+	uint32_t p[9];
+	cal_halving_points(p, 9, 4000, 4699);
+	static const uint32_t want9[9] = { 4000, 4087, 4174, 4261, 4349, 4436, 4524, 4611, 4699 };
+	CHECK(memcmp(p, want9, sizeof(want9)) == 0);
+	cal_halving_points(p, 5, 1360, 1740);
+	static const uint32_t want5[5] = { 1360, 1455, 1550, 1645, 1740 };
+	CHECK(memcmp(p, want5, sizeof(want5)) == 0);
+	uint8_t row[9] = { 10, 99, 21, 0, 5, 250, 255, 7, 8 };
+	cal_fill_odd_points(row, 9);
+	static const uint8_t want_row[9] = { 10, 15, 21, 13, 5, 130, 255, 131, 8 };
+	CHECK(memcmp(row, want_row, sizeof(want_row)) == 0);
+}
+
 int main(void)
 {
 	test_edges();
 	test_grid();
 	test_grid_points();
 	test_matches_boards();
+	test_family_helpers();
 	if (failures) {
 		printf("calCurveTest: %d failures\n", failures);
 		return 1;
