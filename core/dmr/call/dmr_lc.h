@@ -142,6 +142,7 @@ uint8_t dmr_emb_lcss(uint8_t voice_index);
 #define DMR_EMB_NEAR	40	// a kept one is used at most this many of 128 bits from it
 #define DMR_EMB_FIT	24	// what they decode to is at most this many bits from it
 typedef struct {
+	uint32_t first_ms;	// time of B for an indexed stream
 	uint8_t bits[16];
 	uint8_t next;		// fragments held, 0 = waiting for a first
 	uint8_t kept, at;
@@ -154,9 +155,25 @@ void dmr_emb_rx_drop(dmr_emb_rx_t *rx);
 void dmr_emb_rx_forget(dmr_emb_rx_t *rx);
 // Both: another slot or channel
 void dmr_emb_rx_reset(dmr_emb_rx_t *rx);
-// One burst's 32 embedded bits with its EMB LCSS. True when an LC was completed and checked (written to lc)
-bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES]);
-// The same, with the LC of a failed checksum too (DMR_EMB_LC_BAD_CS)
+
+// With a known burst index (A = 0), require B-E in order. Even consecutive indexes can span two superframes if
+// every burst at the boundary was lost (TS 102 361-1 7.1.3.0). Keep the history of complete superframes.
+static inline bool dmr_emb_rx_in_order(dmr_emb_rx_t *rx, uint8_t index, uint32_t burst_ms, uint8_t lcss)
+{
+	if (index < 1 || index > 4 || lcss != dmr_emb_lcss(index) ||
+	    (index != 1 && (index != rx->next + 1 || burst_ms - rx->first_ms >= 360u))) {
+		dmr_emb_rx_drop(rx);
+		return false;
+	}
+	if (index == 1)
+		rx->first_ms = burst_ms;
+	return true;
+}
+
+// The scheduled or received time in ms. A and F drop a partial LC and need no fragment. True for a checked LC.
+bool dmr_emb_rx_push(dmr_emb_rx_t *rx, uint8_t index, uint32_t burst_ms, const uint8_t frag[4], uint8_t lcss,
+		     uint8_t lc[DMR_LC_BYTES]);
+// Reassemble by LCSS, reporting the LC of a failed checksum too (DMR_EMB_LC_BAD_CS)
 dmr_emb_result_t dmr_emb_rx_take(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES]);
 
 // --- Talker alias (TS 102 361-2 7.1.1.3, 7.1.1.4, 7.2.18) ---

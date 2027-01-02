@@ -447,9 +447,10 @@ dmr_emb_result_t dmr_emb_rx_take(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_
 	}
 }
 
-bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES])
+bool dmr_emb_rx_push(dmr_emb_rx_t *rx, uint8_t index, uint32_t burst_ms, const uint8_t frag[4], uint8_t lcss,
+		     uint8_t lc[DMR_LC_BYTES])
 {
-	return dmr_emb_rx_take(rx, frag, lcss, lc) == DMR_EMB_LC;
+	return dmr_emb_rx_in_order(rx, index, burst_ms, lcss) && dmr_emb_rx_take(rx, frag, lcss, lc) == DMR_EMB_LC;
 }
 
 // --- Talker alias ---

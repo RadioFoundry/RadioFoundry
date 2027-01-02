@@ -99,8 +99,11 @@ For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dm
 BACK on Home (`radio_req_clear_temporary`) or a channel change undoes them. Save to channel writes them into the
 channel. In the VFO the same requests change the VFO's own settings instead (section 2.1).
 
-TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). The
-transmission ends at the next superframe boundary with its terminator, and PTT shows "timed out" until released.
+TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). It counts
+from the PTT press, including channel access and the talk permit hold, and continues after release while voice is
+still going out. No new superframe starts at or after expiry. The stack finishes the current on-air superframe and
+sends the Terminator with LC in the next slot. If the modem cannot drain without starting a late superframe, the
+stack aborts instead. TS 102 361-2 §6.1 allows either cutoff. A held PTT shows "timed out" until released.
 
 PTT release: the call runs on to the next superframe boundary, up to about half a second, so the voice ends on a
 whole superframe. From the release the rest of the call carries silence: the stack stops taking frames from the
@@ -249,12 +252,20 @@ The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c
 
 ## 4. Late entry
 
-A call heard without its header is acquired from the embedded LC once two consecutive voice bursts were seen (a lone
-burst is noise) and the LC differs from the previous call's (the modem's stale LC, gotcha 1.4), or the same LC came
-in two superframes. Playback starts at the burst that completed the LC. A new talker on a running call (a repeater
-passing overs without a header) switches the caller from the embedded LC. An all-zero embedded LC passes its checksum
-but names nobody: it neither starts a call nor switches the caller. The host tests cover joining at burst C, the lone
-burst, the stale LC needing confirmation, a fresh LC taken at once, a talker change and the all-zero LC.
+A call heard without its header is acquired from a valid embedded voice LC once two consecutive voice bursts were
+seen (a lone burst is noise). The modem filters stale LC reports (gotcha 1.4). With the LC reported at F, playback
+starts at F if the call passes the filters. On a continuous repeater stream without a new header, the next valid
+voice LC switches the caller. An all-zero embedded LC passes its checksum but names nobody. It cannot start a call
+or switch the caller.
+
+On a single receive stream, a gap longer than the received voice indexes account for leaves room for a missed
+header. The receiver ends the old over and uses late entry before showing or playing the new one. It checks the
+modem's slot counter and the 60 ms burst cadence. A counter gap, or a wall-time gap too long to be task delivery
+latency, ends the old over. If the next voice burst is already queued in the same poll and both bursts advance
+the slot count by two and the voice index by one, the delay is attributed to batch delivery. A counter gap still
+ends the old over. A gap accounted for by the indexes still uses voice concealment. The gap check does not compare
+timing across the direct and repeated copies in SFR mode.
+See ETSI TS 102 361-1 §§5.1.2 and 7.1.3 and TS 102 361-2 §§5.2.1 and 5.2.2 for voice framing and late entry.
 
 On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
 consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
@@ -460,7 +471,7 @@ the encoder gets the generated tone instead of the microphone, after the mic gai
 * `final`: the microphone stays muted after the tone until the transmission ends.
 * `dmr_voice_source_t.busy` tells the call stack the tone's frames are not all pulled yet. After PTT is let go the stack
   then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the over
-  with the terminator. A time-out ends it at once.
+  with the terminator. A time-out prevents another tail superframe from starting.
 * `ambeVoiceTxToneCancel` drops a request, and the source's `end` does it too: a request for a transmission that never
   went on air is not played in the next one. `busy` is false while no transmission runs.
 * The tone's amplitude is fixed (`TONE_AMP_Q15`). It is not checked on air, nor how other makes of radio play a tone
