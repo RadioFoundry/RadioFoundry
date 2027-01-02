@@ -18043,6 +18043,8 @@ static void test_t3_hibernate_cold(void)
 	unsigned acts = t3_bs_act();
 	bool elsewhere = false;
 	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.t3_ptt_wait && radio_t3v.reg == T3_REG_OK);	// the call taken, to go with the wake: registered
 	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
 		unsigned b = t3_bs_act();
 		run(10);

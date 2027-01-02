@@ -918,7 +918,8 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 
 An asynchronous site stops transmitting its TSCC when nothing is going on. It may say so just before, with the
 Hibernating_Flag of one or more Gen_Site_Params (6.1.1.2: "may", and only then; 0 means "not about to hibernate", not
-"never"). The engine keeps the flag until a Gen_Site_Params says otherwise or another TSCC is confirmed. A control
+"never"). The engine keeps the flag until a Gen_Site_Params says otherwise or another TSCC is confirmed, and takes it
+only from one that passed its CRC: a damaged flag would keep a lost TSCC from the fallback channel. A control
 channel the codeplug marks as hibernating ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) is hunted from the
 same way only while the entry's wakes (below) wake it or park on it (`t3.hib` is either); a camped radio that loses a
 marked one without the flag heard takes it as lost, the fallback channel included. The standard gives a radio no way
@@ -978,8 +979,9 @@ channels (`t3.cold`):
   radio that may not transmit (listen only) parks the same way. A wake the radio refuses for now (TX inhibit, a
   critical battery) parks it on that control channel too: the registration's retry, every 30 s (`T3_REG_RETRY_MS`),
   wakes it once it may, or, with Wake on PTT only, PTT does.
-- **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
-  with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
+- **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above. A
+  registered radio's request carries the first wake, so the call goes once it answers; the others, and the first when
+  the request ended before its wake, go with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
 - **Only the user marks a control channel** (the editor): the radio never writes the mark, though it follows a TSCC that
   says it is about to hibernate as above.

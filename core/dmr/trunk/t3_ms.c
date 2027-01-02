@@ -313,12 +313,7 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 					set_tscc(ms, &c);
 					ms->hib_known = true;	// hunted from as asleep: listened to, woken, no fallback
 					ms->hunt_deadline = now;	// the next poll parks on it
-					if (ms->cold == T3_COLD_WAKE) {
-						// Its wake carries an access, the registration where nothing else asks (its
-						// Aloha, once woken, says whether one is needed, 6.4.3)
-						ms->reg = T3_REG_NEEDED;
-						ms->ax.retry_ms = 0;
-					}
+					ms->ax.retry_ms = 0;	// the last one's unanswered registration doesn't hold it
 					return;
 				}
 			}
@@ -2414,8 +2409,9 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		if (p->u.bcast.type == T3_ANN_MASS_REG) {
 			on_mass_reg(ms, now, &p->u.bcast);
 		}
-		if (p->u.bcast.type == T3_ANN_GEN_SITE) {
-			ms->hib = (p->u.bcast.parms2 >> 22 & 1u) != 0;	// Hibernating_Flag (7.2.40, table 7.80)
+		if (p->u.bcast.type == T3_ANN_GEN_SITE && !ms->unverified) {
+			// Hibernating_Flag (7.2.40, table 7.80); never from a damaged PDU, which would hold off the fallback
+			ms->hib = (p->u.bcast.parms2 >> 22 & 1u) != 0;
 		}
 		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
 			// CallTimer_Parms (7.2.19.2): T_EMERG_TIMER (9 bits) and T_PACKET_TIMER (5) in Parms 1, T_MS-MS_TIMER
@@ -3337,6 +3333,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 	case T3_OFF:
 		break;
 	case T3_HUNT:
+		if (ms->cold == T3_COLD_WAKE && hib_on(ms) && ms->ax.state == T3_AX_IDLE) {
+			// Walking the marked ones, no request under way: the wake goes with the registration (its Aloha, once
+			// woken, says whether one is needed, 6.4.3)
+			ms->reg = T3_REG_NEEDED;
+		}
 		if (may_wake(ms) && hib_wake(ms, now)) {
 			break;	// waking the TSCC hunted from: it holds the hunt
 		}

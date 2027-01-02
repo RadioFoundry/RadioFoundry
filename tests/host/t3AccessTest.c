@@ -1949,6 +1949,30 @@ static void test_may_deregister(void)
 	CHECK(nwake == 1 && ms.cold == 2, "woken though unverified (wakes %u, cold %u)", nwake, ms.cold);
 	aloha_on = true;
 
+	// A Gen_Site_Params that failed its CRC never sets the Hibernating_Flag: a damaged bit would keep a lost TSCC
+	// from the fallback channel
+	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+	camp_registered(&ms);
+	{
+		t3_csbk_t g = { .lb = true, .op = T3_OP_C_BCAST };
+		g.u.bcast.type = T3_ANN_GEN_SITE;
+		g.u.bcast.syscode = ours;
+		g.u.bcast.reg = al.reg;
+		g.u.bcast.backoff = al.backoff;
+		g.u.bcast.parms2 = 1u << 22;
+		uint8_t gd[T3_CSBK_BYTES];
+		t3_csbk_build(&g, T3_CRC_MASK_CSBK, gd);
+		gd[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {	// (taken when the same bytes come again)
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, gd);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && !ms.hib, "a damaged Gen_Site_Params: taken, its flag not (hib %d)", ms.hib);
+		gen_site(&ms, true);
+		CHECK(ms.hib, "the flag from one that passes");
+	}
+
 	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
 	for (int k = 0; k < 2; k++) {
 		setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
