@@ -2151,6 +2151,9 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 	}
 	ms->confirmed = true;
 	ms->aloha_here = true;
+	if (ms->wake != T3_HIB_NONE) {
+		ms->hib = false;	// woken (camped on it too): the flag is done with, as from the hunt
+	}
 	ms->wake = T3_HIB_NONE;	// awake: an access waiting goes on as usual
 	ms->lent_ms = 0;	// a lent composite TSCC is back (it comes back with an Aloha)
 	ms->syscode = a->syscode;
@@ -2390,7 +2393,7 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 			ms->st.foreign++;
 			heard_other(ms, now, p->u.aloha.syscode);
 			if (ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {	// (waking ours: it stays for the wake)
-				hunt_next(ms, now);
+				ms->hunt_deadline = now;	// the next at the poll, which counts the first pass too
 			}
 			return;
 		}
@@ -2978,7 +2981,7 @@ void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc)
 		if (again && ms->state == T3_HUNT && ms->wake == T3_HIB_NONE) {
 			ms->slc_foreign = 0;
 			heard_other(ms, now, (uint16_t)(code & ~3u));	// PAR 0: the short LC doesn't carry it
-			hunt_next(ms, now);
+			ms->hunt_deadline = now;	// (as on_tscc)
 		}
 		return;
 	}

@@ -1607,7 +1607,7 @@ static void test_hib_wake(void)
 	CHECK(ms.state == T3_CAMPED && nwake == 1, "no hunt while the radio wakes it");
 	t3_ms_woke(&ms, T, T3_WAKE_UP);
 	frames(&ms, 1);
-	CHECK(ms.wake == 0 && ms.state == T3_CAMPED, "its Aloha: awake");
+	CHECK(ms.wake == 0 && ms.state == T3_CAMPED && !ms.hib, "its Aloha: awake, the flag done with");
 	CHECK(sent_rand(&ms) && sent[0].u.rand.kind == T3_SK_TG_VOICE && sent[0].u.rand.dst == TG_A, "then the request");
 	CHECK(ms.st.wakes == 1 && ms.st.wake_fails == 0, "counted");
 
@@ -2123,6 +2123,29 @@ static void test_may_deregister(void)
 	CHECK(ms.state == T3_HUNT && ms.cold == 0, "hunting");
 	ms.hunt_strict = true;
 	CHECK(t3_ms_wake_site(&ms, T) && ms.cold == 2 && !ms.hunt_strict, "woken, the strict hunt over (cold %u)", ms.cold);
+
+	// Another system's TSCC heard on the one marked control channel throughout the first pass: the pass still ends,
+	// and the marked one is woken
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[0].flags = T3_CHAN_HIB;
+	cfg.nctrl_all = 1;
+	cfg.nctrl_hib = 1;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	CHECK(ms.cold == 1, "listening first");
+	{
+		t3_csbk_t oa = { .lb = true, .op = T3_OP_C_ALOHA };
+		oa.u.aloha = al;
+		t3_syscode_t os;
+		t3_syscode_split(al.syscode, &os);
+		os.net ^= 1u;	// another network
+		oa.u.aloha.syscode = t3_syscode_join(&os);
+		for (int i = 0; i < 20 && ms.cold == 1; i++) {
+			quiet(&ms, 300);
+			rx(&ms, 1, &oa);
+		}
+	}
+	CHECK(ms.cold == 2, "woken after the pass (cold %u)", ms.cold);
 
 	// Walking two marked ones, the first one's channel busy until TRand_TC: on to the second. PTT mid-walk (between
 	// two lists it hunts from none for a tick) doesn't start it again
