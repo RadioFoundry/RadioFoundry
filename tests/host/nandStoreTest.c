@@ -594,6 +594,55 @@ static void test_bbt_lookup_fails(void)
 	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
 }
 
+// Foreign data in the block range combined with a later table lookup failure: the mount fails without offering a
+// foreign-data claim, and mark_bad is refused while bbt_failed is latched
+static void test_bbt_lookup_fails_foreign_and_mark_bad(void)
+{
+	static uint8_t before[BLOCKS * PPB][RAW];
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0] = 11;
+	t[1] = 0;
+	t[0x0FA] = 12;
+	t[0x0FB] = 0;
+	// Foreign data in the first block of the ID database range (FIRST); the later blocks still look up the BBT
+	chip.data[FIRST * PPB][0] = 0x42;
+	cfg.bbt = true;
+	unsigned refused = 0, false_foreign = 0, mark_changed = 0;
+	for (int n = 0;; n++) {
+		CHECK(nand_store_init(&cfg));
+		memcpy(before, chip.data, sizeof(before));
+		b0_reads = n;
+		bool up = nand_store_mount();
+		b0_reads = -1;
+		if (up) {
+			break;
+		}
+		refused++;
+		if (nand_store_range.foreign()) {
+			false_foreign++;
+		}
+		nand_store_dev_mark_bad(&span, 0);
+		if (memcmp(before, chip.data, sizeof(before)) != 0) {
+			mark_changed++;
+			memcpy(chip.data, before, sizeof(before));
+		}
+		CHECK(n < 1000);
+		if (n >= 1000) {
+			break;
+		}
+	}
+	printf("  foreign + table lookup failure: %u mounts refused, %u falsely offered claim, %u allowed mark_bad\n",
+	       refused, false_foreign, mark_changed);
+	CHECK(refused > 2 && false_foreign == 0 && mark_changed == 0);
+	// Once every BBT lookup succeeds, the sector layer mounts and the genuine foreign block is reported
+	CHECK(nand_store_writable() && nand_store_range.foreign());
+	cfg.bbt = false;
+	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
+}
+
 // Factory data through the factory block map (spi-nand-lut.md): block 0 never usable, so logical block L is chip
 // block L + 1 plus the bad blocks below it. Without a map the address is its own only when the caller says so
 static void test_lut(void)
@@ -655,6 +704,7 @@ int main(void)
 	test_bbt();
 	test_bbt_unreadable();
 	test_bbt_lookup_fails();
+	test_bbt_lookup_fails_foreign_and_mark_bad();
 	test_lut();
 	test_no_chip();
 	test_sector_blocks_too_many();
