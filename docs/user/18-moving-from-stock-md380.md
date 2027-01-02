@@ -36,7 +36,8 @@ a `requirements.txt`.
 
 ## Getting the image
 
-The release page carries the image of each band. To build one yourself ([building](../dev/building.md)):
+Once releases are published, the release page carries the image of each band. None is yet, so build one yourself
+([building](../dev/building.md)):
 
 ```
 make BOARD=md380                                         # UHF: build/md380/rfoundry_md380.bin

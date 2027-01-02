@@ -35,6 +35,8 @@ void hrc_fm_rx_stats(uint32_t *halves, uint32_t *dropped);
 // The board's listen hook (task level; may be NULL): keeps the receiver's audio on the HR_C7000's input while a reader
 // takes it
 void hrc_fm_rx_listen_hook(void (*listen)(bool on));
+// The board's APRS hook (task level; may be NULL): the APRS reader only, after it starts and after it stops
+void hrc_fm_rx_aprs_hook(void (*aprs_rx)(bool on));
 // For a listen hook on a board whose RF chip demodulates FM into the modem's audio input: the modem's FM receive copy
 // on (wide: 25 kHz) with FM playback off, so the speaker keeps the RF chip's own route; off leaves playback off too
 void hrc_fm_rx_copy(bool on, bool wide);
@@ -50,6 +52,7 @@ void hrc_fm_rx_afsk_stop(void);
 #else
 static inline void hrc_fm_rx_attach(hrc7000_t *modem) { (void)modem; }
 static inline void hrc_fm_rx_listen_hook(void (*listen)(bool on)) { (void)listen; }
+static inline void hrc_fm_rx_aprs_hook(void (*aprs_rx)(bool on)) { (void)aprs_rx; }
 #endif
 // Without receive (CONFIG_APRS_RX or the DMR glue's interrupt off): no receive half
 #ifndef HRC_FM_RX_AFSK

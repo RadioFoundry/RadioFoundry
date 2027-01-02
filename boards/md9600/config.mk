@@ -15,8 +15,7 @@ ifeq ($(CONFIG_MD9600_V1V3)$(CONFIG_MD9600_V4)$(CONFIG_MD9600_V5),nnn)
 $(error the MD-9600 needs at least one of CONFIG_MD9600_V1V3, CONFIG_MD9600_V4 and CONFIG_MD9600_V5)
 endif
 # Transmit: FM and DMR, both bands, checked off air (docs/spec/hardware-md9600.md 19.8, 19.9). Built, it still needs
-# the run-time arm for the power cycle, a stored board revision and calibration for the level. n leaves a receive-only
-# image
+# a confirmed board revision and calibration for the level. n leaves a receive-only image
 CONFIG_MD9600_TX ?= y
 CONFIG_MD9600_DMR_TX ?= y
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)

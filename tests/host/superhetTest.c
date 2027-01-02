@@ -81,6 +81,8 @@ static void test_filled(void)
 	}
 	// Every chip drives its band flags (a board without one would hear only one band)
 	CHECK(bk4819_superhet_main.gpio != NULL && fd6818_superhet_main.gpio != NULL);
+	// The BK4819 lets APRS listening turn its receive high-pass off (aprs.md 5.3)
+	CHECK(bk4819_superhet_main.rx_hpf_off != NULL);
 	CHECK(bk4819_superhet_lo.gpio != NULL && fd6818_superhet_lo.gpio != NULL && at1141_superhet_lo.gpio != NULL &&
 	      at1141_superhet_lo_restart.gpio != NULL);
 }
