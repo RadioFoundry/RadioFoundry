@@ -312,7 +312,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
             "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39, "voice_copy": 40,
-            "sig_fm_begin": 41}
+            "sig_fm_begin": 41, "led_scan_pulse": 42, "led_heartbeat": 43}
 
 
 class DebugLinkError(Exception):
